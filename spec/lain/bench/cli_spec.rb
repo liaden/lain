@@ -423,7 +423,7 @@ RSpec.describe Lain::Bench::CLI do
           ),
           toolset: Lain::Toolset.new([]),
           context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 256),
-          journal:
+          instrumentation: Lain::Agent::Instrumentation.new(journal:)
         )
       end
     end
@@ -446,7 +446,8 @@ RSpec.describe Lain::Bench::CLI do
         Lain::Agent.new(
           provider: Lain::Provider::Mock.new(responses: [text_response(texts.shift, model: "claude-sonnet-4")]),
           toolset: Lain::Toolset.new([]),
-          context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 256), journal:
+          context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 256),
+          instrumentation: Lain::Agent::Instrumentation.new(journal:)
         )
       end
 

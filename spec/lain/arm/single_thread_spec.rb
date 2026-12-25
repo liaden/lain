@@ -23,7 +23,7 @@ RSpec.describe Lain::Arm::SingleThread do
         ),
         toolset: Lain::Toolset.new([]),
         context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 256),
-        journal:
+        instrumentation: Lain::Agent::Instrumentation.new(journal:)
       )
     end
   end
@@ -42,7 +42,7 @@ RSpec.describe Lain::Arm::SingleThread do
           provider: Lain::Provider::Mock.new(responses: [text_response("<function=x>", stop_reason: :malformed)]),
           toolset: Lain::Toolset.new([]),
           context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 256),
-          journal:
+          instrumentation: Lain::Agent::Instrumentation.new(journal:)
         )
       end
     end

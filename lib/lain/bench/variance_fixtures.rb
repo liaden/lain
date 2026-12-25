@@ -119,8 +119,9 @@ module Lain
           scribe = SessionRecord::Scribe.new(journal:, context:, toolset:, writer: WRITER,
                                              sections: FixtureSections.for(toolset))
           agent = Agent.new(provider: Provider::Mock.new(responses:),
-                            toolset:, context:, journal:,
-                            model_middleware: journaling_stack(journal))
+                            toolset:, context:,
+                            instrumentation: Agent::Instrumentation.new(journal:,
+                                                                        model_middleware: journaling_stack(journal)))
           agent.ask(TASK)
           scribe.catch_up(agent.timeline).close(reason: :exit)
         end

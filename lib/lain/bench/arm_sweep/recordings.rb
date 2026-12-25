@@ -89,7 +89,7 @@ module Lain
             # agent runtime wants the top-level one.
             session = worker_env ? Lain::Session.new(worker_env:) : Lain::Session.new
             Agent.new(provider: Replay.new(recordings), toolset: Toolset.new([]),
-                      context: Recordings.context, journal:, workspace:,
+                      context: Recordings.context, instrumentation: Agent::Instrumentation.new(journal:), workspace:,
                       timeline: timeline || base_timeline, session:)
           end
         end

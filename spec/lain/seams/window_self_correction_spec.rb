@@ -115,9 +115,11 @@ RSpec.describe "a --num-ctx window self-corrects once its runner is resident", :
 
   def agent(sink: journal)
     @agent ||= Lain::Agent.new(
-      provider: scripted_model, toolset: Lain::Toolset.new([]), journal: sink, turn_middleware: turn_stack,
-      context: backend.context(system_override: "a system prompt"),
-      pipeline_source: backend.pipeline_source(cache_profile: backend.provider.cache_profile, journal:),
+      provider: scripted_model, toolset: Lain::Toolset.new([]),
+      instrumentation: Lain::Agent::Instrumentation.new(
+        journal: sink, turn_middleware: turn_stack, pipeline_source: backend.pipeline_source(cache_profile:
+        backend.provider.cache_profile, journal:)
+      ), context: backend.context(system_override: "a system prompt"),
       context_window: backend.context_window
     )
   end

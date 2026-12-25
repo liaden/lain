@@ -272,8 +272,11 @@ RSpec.describe Lain::Bench::Session do
         text_response("reply #{i}", usage: full)
       end)
       stack = Lain::Middleware::Stack.new([Lain::Middleware::JournalRequests.new(journal:)])
-      agent = Lain::Agent.new(provider:, toolset:, context:, workspace:, session:, pipeline_source: source,
-                              journal: Lain::CLI::JournalTee.new(journal, source), model_middleware: stack)
+      agent = Lain::Agent.new(provider:, toolset:, context:, workspace:, session:,
+                              instrumentation: Lain::Agent::Instrumentation.new(
+                                pipeline_source: source, journal: Lain::CLI::JournalTee.new(journal, source),
+                                model_middleware: stack
+                              ))
       agent.ask("please echo a lot " * 20)
       final_asks.each { |text| agent.ask(text * 10) }
       agent.timeline.to_a.last(pinned_before_idle + 1).first(pinned_before_idle).each do |turn|

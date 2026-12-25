@@ -86,9 +86,14 @@ module Lain
         recorder = Memory::Recorder.new
         Agent.new(provider: @provider, toolset: @toolset, context: @context,
                   timeline: Dag::Factory.timeline(store: Dag::Factory.store), workspace: @workspace,
-                  pipeline_source: @pipeline_source, budget: @budget,
-                  journal: Memory::JournalMemoryRoot.new(journal: @journal, recorder:),
-                  tool_middleware: Middleware::Stack.new([Middleware::RefuseSecretWrites.new(journal: @journal)]))
+                  budget: @budget, instrumentation: instrumentation(recorder))
+      end
+
+      def instrumentation(recorder)
+        Agent::Instrumentation.new(
+          pipeline_source: @pipeline_source, journal: Memory::JournalMemoryRoot.new(journal: @journal, recorder:),
+          tool_middleware: Middleware::Stack.new([Middleware::RefuseSecretWrites.new(journal: @journal)])
+        )
       end
 
       def ask_and_record(agent, prompt)

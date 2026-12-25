@@ -464,8 +464,10 @@ RSpec.describe Lain::SessionRecord::Replay do
       turns = Lain::Middleware::Stack.new([Lain::Middleware::JournalTurns.new(scribe:,
                                                                               timeline: -> { agent.timeline })])
       agent = Lain::Agent.new(provider: Lain::Provider::Mock.new(responses:), toolset:, context:, session:,
-                              turn_middleware: turns,
-                              tool_middleware: Lain::Middleware::Stack.new([ReplaySpecSupport::ErrorOnErr.new]))
+                              instrumentation: Lain::Agent::Instrumentation.new(
+                                turn_middleware: turns, tool_middleware:
+                                Lain::Middleware::Stack.new([ReplaySpecSupport::ErrorOnErr.new])
+                              ))
     end
 
     def disagreements(live, timeline, heads)

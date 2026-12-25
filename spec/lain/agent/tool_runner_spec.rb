@@ -132,6 +132,12 @@ RSpec.describe Lain::Agent::ToolRunner do
     expect(blocks.map { |block| block["content"] }).to eq(["ran tu_1", "ran tu_2"])
   end
 
+  # Unguarded, a nil handler builds fine and fails only at the first tool call, after the model turn is paid for
+  # and committed.
+  it "refuses a nil handler by name" do
+    expect { described_class.new(handler: nil) }.to raise_error(ArgumentError, /handler: was given as nil/)
+  end
+
   it "reports a failed tool as is_error rather than raising past the loop (gate 3)" do
     handler = Lain::Effect::Handler::Mock.new do |_effect, _context|
       Lain::Tool::Result.error("boom")
@@ -702,37 +708,6 @@ RSpec.describe Lain::Agent::ToolRunner do
     it "says nothing when no display was wired" do
       expect { described_class.new(handler: ok_handler).run(tool_response(["tu_1", "echo", {}]), context: nil) }
         .not_to raise_error
-    end
-  end
-
-  # The digest gate, asked of a runner an {Lain::Agent} was HANDED rather than
-  # built. It lives here because this is where a toolset means something: the
-  # harvest that becomes the committed turn's `causal_parents:` reads THIS
-  # object's toolset, so the rule and the reader are one file apart no longer.
-  describe ".refuse_foreign_toolset" do
-    let(:toolset) { Lain::Toolset.new([EchoTool.new]) }
-
-    def runner(over: toolset) = described_class.new(handler: Lain::Effect::Handler::Mock.new, toolset: over)
-
-    it "passes a runner harvesting from the very same Toolset" do
-      expect { described_class.refuse_foreign_toolset(runner, toolset:) }.not_to raise_error
-    end
-
-    # Identity, not equality: the harvest drains per-INSTANCE state, so two
-    # equal toolsets holding different tool objects would harvest the wrong ones.
-    it "refuses a runner built over an equal-but-distinct Toolset" do
-      expect { described_class.refuse_foreign_toolset(runner(over: Lain::Toolset.new([EchoTool.new])), toolset:) }
-        .to raise_error(ArgumentError, /different Toolset/)
-    end
-
-    # This seam exists for duck-typed runners, so the gate has to answer a duck
-    # that cannot be asked. A NoMethodError would be the one crash among
-    # refusals that all say what to do.
-    it "refuses a runner stand-in that cannot answer #toolset, by name" do
-      mute = Class.new { def delivery(_response, context:) = { content: [], causal_parents: [context] } }.new
-
-      expect { described_class.refuse_foreign_toolset(mute, toolset:) }
-        .to raise_error(ArgumentError, /tool_runner:.*#toolset/m)
     end
   end
 

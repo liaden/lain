@@ -315,10 +315,13 @@ RSpec.describe Lain::SessionRecord::Salvage do
         provider = SalvageHandoff::Recorded.new
         source = handoff_source(provider)
         budget = Lain::Middleware::RequestBudget.new(journal:, compaction: source)
-        chat = Lain::Agent.new(provider:, toolset: Lain::Toolset.new([]), journal:,
+        chat = Lain::Agent.new(provider:, toolset: Lain::Toolset.new([]),
+                               instrumentation: Lain::Agent::Instrumentation.new(
+                                 journal:, pipeline_source: source, model_middleware:
+                                 Lain::Middleware::Stack.new([budget])
+                               ),
                                context: Lain::Context.new(model: "qwen3:4b", max_tokens: 64, system: "s"),
-                               session: Lain::Session.new(journal:), pipeline_source: source,
-                               model_middleware: Lain::Middleware::Stack.new([budget]))
+                               session: Lain::Session.new(journal:))
         2.times { |i| chat.ask("question #{i}: #{"the lazy dog slept. " * 20}") }
         on_disk = chat.timeline
         chat.ask("so what is left to do?")

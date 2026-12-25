@@ -85,7 +85,7 @@ RSpec.describe Lain::Arm::OrchestratorWorker do
       ),
       toolset: Lain::Toolset.new([]),
       context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 256),
-      timeline: base_timeline, journal:, session:
+      timeline: base_timeline, instrumentation: Lain::Agent::Instrumentation.new(journal:), session:
     )
   end
 
@@ -324,7 +324,8 @@ RSpec.describe Lain::Arm::OrchestratorWorker do
         Lain::Agent.new(provider: Lain::Provider::Mock.new(responses: []),
                         toolset: Lain::Toolset.new([]),
                         context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 256),
-                        timeline: base_timeline, journal:).tap { boom.call }
+                        timeline: base_timeline,
+                        instrumentation: Lain::Agent::Instrumentation.new(journal:)).tap { boom.call }
       end
 
       run = described_class.new.run("only one subtask", spawn_seam: seam, grader:)

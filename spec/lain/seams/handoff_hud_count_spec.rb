@@ -92,8 +92,9 @@ RSpec.describe "compaction cuts on the HUD", :seam do
       Lain::Agent.new(provider: Lain::Provider::Mock.new(responses: replies),
                       toolset: Lain::Toolset.new([]),
                       context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 1024, system: "a system prompt"),
-                      journal: Lain::CLI::JournalTee.new(chronicle.record_journal, source), session: live_session,
-                      pipeline_source: source)
+                      instrumentation: Lain::Agent::Instrumentation.new(
+                        journal: Lain::CLI::JournalTee.new(chronicle.record_journal, source), pipeline_source: source
+                      ), session: live_session)
     end
 
     it "counts the prepared cut on the HUD exactly as many times as the record holds cuts" do

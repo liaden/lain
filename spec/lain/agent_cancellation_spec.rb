@@ -219,7 +219,8 @@ RSpec.describe "Lain::Agent cancellation" do
       release = Async::Queue.new
       journal = ParkingJournal.new(entered:, release:)
       provider = Lain::Provider::Mock.new(responses: [text_response])
-      agent = Lain::Agent.new(provider:, toolset:, context:, journal:)
+      agent = Lain::Agent.new(provider:, toolset:, context:,
+                              instrumentation: Lain::Agent::Instrumentation.new(journal:))
       returned = :never_returned
 
       Sync do |task|

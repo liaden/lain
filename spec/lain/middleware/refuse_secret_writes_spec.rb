@@ -506,7 +506,7 @@ RSpec.describe Lain::Middleware::RefuseSecretWrites do
         provider: Lain::Provider::Mock.new(responses: [tool_response(creds_write), text_response("done")]),
         toolset:,
         context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 1024),
-        tool_middleware: Lain::Middleware::Stack.new([middleware])
+        instrumentation: Lain::Agent::Instrumentation.new(tool_middleware: Lain::Middleware::Stack.new([middleware]))
       )
 
       agent.ask("please remember this")

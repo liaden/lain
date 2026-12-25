@@ -158,7 +158,8 @@ module Lain
       Agent.new(
         provider: @provider, context: clerk_context, toolset: allowed,
         handler: Effect::Handler::Live.new,
-        timeline: fresh_root, session: clerk_session(view), journal: clerk_journal(view), tool_middleware: guard_stack
+        timeline: fresh_root, session: clerk_session(view),
+        instrumentation: Agent::Instrumentation.new(journal: clerk_journal(view), tool_middleware: guard_stack)
       )
     end
 

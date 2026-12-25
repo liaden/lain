@@ -19,7 +19,8 @@ RSpec.describe "Agent x Journal x Ledger x Compare accounting seam", :seam do
     agent, = record_run([text_response(reply, model:, usage:)],
                         toolset: Lain::Toolset.new,
                         context: Lain::Context.new(model:, max_tokens: 1024),
-                        journal: Lain::Journal.new(io:), prompt: "measure me")
+                        instrumentation: Lain::Agent::Instrumentation.new(journal: Lain::Journal.new(io:)),
+                        prompt: "measure me")
     { agent:, io: }
   end
 

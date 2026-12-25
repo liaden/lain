@@ -75,7 +75,8 @@ RSpec.describe Lain::CLI::Command::Introspect do
          .settle(Lain::Budget::Spent.zero.with(usage: Lain::Usage.new(input_tokens: 700)))
     agent = Lain::Agent.new(provider: Lain::Provider::Mock.new(responses: [usage_response("one", input_tokens: 10)]),
                             toolset: Lain::Toolset.new([]), context_window: book,
-                            context: Lain::Context.new(model:, max_tokens: 64), spend:)
+                            context: Lain::Context.new(model:, max_tokens: 64),
+                            accounting: Lain::Agent::Accounting.new(spend:))
     agent.ask("first")
 
     expect(report(agent)).to include("total input 710")

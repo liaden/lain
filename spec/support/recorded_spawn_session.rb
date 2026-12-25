@@ -99,11 +99,14 @@ class RecordedSpawnSession
   # then its `turn_usage`, land before its tool calls run.
   def parent(responses, toolset, resuming)
     Lain::Agent.new(
-      provider: Lain::Provider::Mock.new(responses:), context: CONTEXT, toolset:, journal: @journal,
-      timeline: resuming.nil? ? CoreGraph.timeline : resuming.first.agent.timeline,
-      turn_middleware: Lain::Middleware::Stack.new(
-        [Lain::Middleware::JournalTurns.new(scribe: @scribe, timeline: -> { @agent.timeline })]
-      )
+      provider: Lain::Provider::Mock.new(responses:), context: CONTEXT, toolset:,
+      instrumentation: Lain::Agent::Instrumentation.new(
+        journal: @journal,
+        turn_middleware: Lain::Middleware::Stack.new(
+          [Lain::Middleware::JournalTurns.new(scribe: @scribe, timeline: -> { @agent.timeline })]
+        )
+      ),
+      timeline: resuming.nil? ? CoreGraph.timeline : resuming.first.agent.timeline
     )
   end
 

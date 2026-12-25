@@ -63,32 +63,6 @@ module Lain
     end
     private_constant :PrefixedTimeline
 
-    # Each of the three objects the loop drives, paired with the legacy
-    # keywords that BUILD it when it is not injected: the clash table
-    # {#refuse_double_wiring} consults. Four of these are {Instrumentation}
-    # members too, so their DEFAULTS come from that value; they stay named here
-    # because the clash rule is keyed on what a caller actually wrote.
-    INGREDIENTS = { model_caller: %i[provider model_middleware],
-                    tool_runner: %i[handler tool_middleware tool_observer round_budget before_effect judge_prefetch
-                                    origin call_sources],
-                    accounting: %i[journal spend] }.freeze
-
-    # The ingredient vocabulary, flat. Public because {#initialize} splits its
-    # own `**instrumented` splat on it, and because {Instrumentation.resolve}
-    # names the half it does not own from it -- one list, so the two refusals
-    # can never quote different keywords.
-    KEYWORDS = INGREDIENTS.values.flatten.freeze
-
-    # "No keyword was written here" -- which `nil` cannot say, because an
-    # explicit nil is a caller MISTAKE this class refuses
-    # ({#refuse_explicit_nil}). A bare frozen object, so nothing a caller could
-    # plausibly pass collides with it. It never escapes the constructor.
-    OMITTED = Object.new.freeze
-
-    MISSING_PROVIDER = "no provider: and no model_caller: -- the Agent needs something to call. Pass either the " \
-                       "provider (and a ModelCaller gets built over it) or a ModelCaller of your own."
-    private_constant :MISSING_PROVIDER
-
     # `request_override` is public on purpose: {CLI::ResendBridge} queues an
     # edited Request through this reader rather than threading its own handle
     # through construction.
@@ -109,72 +83,37 @@ module Lain
     attr_reader :model_caller, :tool_runner, :accounting
     private :model_caller, :tool_runner, :accounting
 
-    # The Agent is the wiring point of the whole harness, and the honest split
-    # is three-way: values that are ALREADY their own collaborators ({Budget},
-    # {Instrumentation}); the collaborators the loop drives; and the mutable run
-    # state it seeds ({#seed_run_state}). A `Wiring` value object grouping the
-    # collaborators was rejected -- it would not remove `seed_run_state` (run
-    # state is orthogonal to collaborators), and it would move a public keyword
-    # surface the `provider_parity` shared group and the state-machine specs
-    # construct against by name, for no reduction in moving parts.
+    # The Agent takes what it talks to (`provider:`, `handler:`) and what it
+    # reports through (`instrumentation:`, `accounting:`, `retrying:`), and
+    # builds the ModelCaller and ToolRunner it drives from them, so the runner
+    # always harvests answered questions from the toolset the Agent renders:
+    # those harvests are digest input.
     #
-    # Each of the three objects the loop drives may be handed over WHOLE
-    # (`model_caller:`, `tool_runner:`, `accounting:`) or as the INGREDIENTS it
-    # is built from (`provider:`, `handler:`, `journal:` and their middleware),
-    # which is what every caller did before they were injectable. The styles
-    # compose ACROSS collaborators -- an injected ToolRunner beside a
-    # `provider:` says nothing contradictory -- and mixing them for ONE
-    # collaborator raises ({#refuse_double_wiring}). {Instrumentation.resolve}
-    # owns the same rule for the seven keywords a run REPORTS through, still
-    # accepted through `**instrumented`.
-    #
-    # The refusals fire in a FIXED order -- instrumentation's vocabulary, then
-    # explicit nil, then double wiring, then a foreign toolset -- so a call with
-    # two mistakes always reports the same one: vocabulary first (a typo makes
-    # every later question meaningless), then the values, then what the values
-    # mean together. `MISSING_PROVIDER` is the exception, firing lazily while
-    # the ModelCaller is built, between the last two.
-    #
-    # Collaborator keywords default to {OMITTED} rather than to their values
-    # because resolution has to tell "not written" from "written", and `nil`
-    # cannot serve: an explicit `nil` is a caller mistake {#refuse_explicit_nil}
-    # refuses rather than reads as a default. The marker never escapes this
-    # constructor.
-    #
+    # @param provider [Provider] what the run's model calls go to
     # @param toolset [Lain::Toolset] the run's capability set, rendered into
-    #   every Request and shared with `tool_runner:` -- construction is refused
-    #   if the two disagree ({ToolRunner.refuse_foreign_toolset}).
+    #   every Request and resolved against by every tool call
     # @param context [Lain::Context] the base rendering strategy, `(Timeline,
     #   Toolset, Workspace) -> Request`. Asked for per turn through
     #   `instrumentation.pipeline_source`, so a strategy that must re-decide
     #   every turn (compaction) has somewhere to stand.
+    # @param handler [Effect::Handler] the tool-effect interpreter; nil is refused
     # @param instrumentation [Instrumentation] where this run's records, phases
     #   and observers go. Defaults to the all-Null value: a run that reports
     #   nowhere.
-    # @param model_caller [ModelCaller] the run's ModelCaller, handed over WHOLE
-    #   rather than built from `provider:`/`model_middleware:`.
-    # @param provider [Provider] the raw provider a ModelCaller gets built over
-    #   when `model_caller:` is not written -- the INGREDIENT half of that same
-    #   collaborator.
-    # @param tool_runner [ToolRunner] the run's ToolRunner, handed over WHOLE
-    #   rather than built from `handler:`/`tool_middleware:`/`tool_observer:`.
-    # @param handler [Effect::Handler] the tool-effect interpreter a ToolRunner
-    #   gets built over when `tool_runner:` is not written.
+    # @param accounting [Agent::Accounting] the run's token roll-up; a caller
+    #   counting a shared spend builds its own over it
+    # @param retrying [#call] re-sends a model round trip whose connection dropped
+    # @param round_budget [Tool::RoundBudget] what a tool round's results may
+    #   cost together, asked each round with this Agent's window and the turn
+    #   that made the calls
     # @param before_effect [BeforeEffect] the hooks called after approval and before a call with
     #   side effects runs
     # @param judge_prefetch [Approval::JudgePrefetch] starts the judge's requests for a turn's gated calls
     #   together, ahead of the first call's run; none by default
-    # @param grace [Integer] iterations the agent may run past its iteration ceiling, so a child
-    #   stopped by it has one last turn to write its handoff; none by default
     # @param origin [CallContext::Origin] who the calls this agent makes are made by; the chat's own
     #   agent by default, a spawn for a child
     # @param call_sources [CallContext::Sources] where each call's grants and marks are read from at dispatch;
     #   none held by default
-    # @param round_budget [Tool::RoundBudget] what a tool round's results may
-    #   cost together, asked each round with this Agent's window and the turn
-    #   that made the calls. Defaults to {Tool::RoundBudget::NONE}.
-    # @param accounting [Agent::Accounting] the run's token roll-up, handed over
-    #   WHOLE rather than built from `journal:`.
     # @param timeline [Ext::Timeline, nil] the run's causal history. `nil` builds an
     #   empty Timeline over a fresh {Ext::Store}; a caller resuming a session hands
     #   one in.
@@ -191,12 +130,15 @@ module Lain
     #   budget stop is the harness deciding to halt, not a model outcome.
     # @param progress [Progress] when a run repeating itself is stopped as stuck;
     #   `Progress.new(repeats: nil, stale_steps: nil)` switches the check off.
-    # @param spend [Budget::Shared] what this agent's children spent and still
-    #   hold, counted against its ceilings beside its own usage; an ingredient
-    #   of `accounting:`
     # @param request_override [RequestOverride] the one-shot slot a frontend
     #   resend queues an edited Request into; the next dispatch sends it
     #   byte-identically and the slot empties itself.
+    # @param snapshot_slot [SnapshotSlot] holds the writer that captures which
+    #   files a turn's tools wrote, as a causal-only Store event; a read-only
+    #   turn lands nothing. A slot rather than a writer, so a posture flip can
+    #   change the writer under a delivery built once.
+    # @param grace [Integer] iterations the agent may run past its iteration ceiling, so a child
+    #   stopped by it has one last turn to write its handoff; none by default
     # @param context_window [#occupancy] the book {#occupancy} measures against.
     #   Constructor state rather than a per-call default because the one caller
     #   that renders the figure to a human ({Frontend::PromptComposer::RunState})
@@ -204,30 +146,25 @@ module Lain
     #   prompt dividing by {ContextWindow::CONSERVATIVE_FALLBACK} while the state
     #   feed divided by the served window, and two surfaces disagreeing about one
     #   turn is worse than both being uniformly wrong.
-    # @param snapshot_slot [SnapshotSlot] holds the writer that captures which
-    #   files a turn's tools wrote, as a causal-only Store event; a read-only
-    #   turn lands nothing. A slot rather than a writer, so a posture flip can
-    #   change the writer under a delivery built once.
     # @param display [#<<] where the human is told which files a tool round wrote
     # @param display_as [String] the role that report names
     # @param line_mask [Sensitivity::LineMask] what a tool-call line is masked with
     # @param turn_landed [#call] told once each model turn is committed and recorded, outside the
     #   region a stop is held off from, so a stop never waits on it; only the chat's own agent
     #   is given one, because a child shares the chat's response log
-    # @param instrumented [Hash{Symbol => Object}] the seven keywords a run
-    #   REPORTS through (`turn_middleware:`, `transition_listener:`, etc.),
-    #   accepted directly so every call site that predates `instrumentation:`
-    #   keeps its meaning. Writing both raises.
-    def initialize(toolset:, context:, instrumentation: OMITTED,
-                   model_caller: OMITTED, provider: OMITTED,
-                   tool_runner: OMITTED, handler: OMITTED, round_budget: OMITTED,
-                   before_effect: OMITTED, judge_prefetch: OMITTED, origin: OMITTED, call_sources: OMITTED,
-                   accounting: OMITTED, spend: OMITTED, timeline: nil, workspace: Workspace.empty,
-                   session: Session.new, mailbox: Context::Mailbox::Null,
-                   budget: Budget.ceilings, progress: Progress::DEFAULT, request_override: RequestOverride::None,
-                   snapshot_slot: SnapshotSlot.new, grace: 0, context_window: ContextWindow.default,
-                   display: Channel::Null.instance, display_as: "lain", line_mask: Sensitivity::LineMask.new,
-                   turn_landed: -> {}, **instrumented)
+    def initialize(provider:, toolset:, context:,
+                   handler: Effect::Handler::Live.new,
+                   instrumentation: Instrumentation.new,
+                   accounting: Accounting.new(journal: instrumentation.journal),
+                   retrying: TransportRetry.new(journal: instrumentation.journal),
+                   round_budget: Tool::RoundBudget::NONE, before_effect: BeforeEffect::NONE,
+                   judge_prefetch: Approval::JudgePrefetch::NONE, origin: CallContext::Origin::MAIN,
+                   call_sources: CallContext::Sources::NULL,
+                   timeline: nil, workspace: Workspace.empty, session: Session.new,
+                   mailbox: Context::Mailbox::Null, budget: Budget.ceilings, progress: Progress::DEFAULT,
+                   request_override: RequestOverride::None, snapshot_slot: SnapshotSlot.new, grace: 0,
+                   context_window: ContextWindow.default, display: Channel::Null.instance, display_as: "lain",
+                   line_mask: Sensitivity::LineMask.new, turn_landed: -> {})
       super() # state_machines sets the initial state through the super chain.
       @toolset = toolset
       @context = context
@@ -235,11 +172,13 @@ module Lain
       @workspace = workspace
       @mailbox = mailbox
       @context_window = context_window
-      @display = display
-      @line_mask = line_mask
       @turn_landed = turn_landed
-      wire_callers(request_override:, instrumentation:, instrumented:, judge_prefetch:, origin:, call_sources:,
-                   model_caller:, tool_runner:, accounting:, spend:, provider:, handler:, round_budget:, before_effect:)
+      @instrumentation = instrumentation
+      @accounting = accounting
+      @request_override = request_override
+      @model_caller = built_model_caller(provider, retrying)
+      @tool_runner = built_tool_runner(handler, display:, line_mask:, round_budget:, before_effect:, judge_prefetch:,
+                                                origin:, call_sources:)
       seed_run_state(session, snapshot_slot, budget, progress, grace:, display:, display_as:)
     end
 
@@ -533,95 +472,14 @@ module Lain
       end
     end
 
-    # {Instrumentation} owns one half of the two-style resolution the
-    # constructor describes and {#resolve_collaborators} the other. Both resolve
-    # EAGERLY, so a wiring mistake raises here and not on the first turn.
-    # `instrumented` reaches the second half too, because four of its members
-    # (`journal`, the model and tool phases, the observer) are also ingredients
-    # and the clash table is keyed on the keywords a caller actually wrote.
-    def wire_callers(request_override:, instrumentation:, instrumented:, **collaborators)
-      @instrumentation = Instrumentation.resolve(instrumentation, instrumented)
-      resolve_collaborators(**collaborators, **instrumented.slice(*KEYWORDS))
-      @request_override = request_override
+    def built_model_caller(provider, retrying)
+      ModelCaller.new(provider:, middleware: @instrumentation.model_middleware, retrying:)
     end
 
-    # The three objects the loop drives, resolved from either construction
-    # style. An unknown keyword never reaches here: every collaborator keyword
-    # is NAMED on {#initialize} and therefore policed by Ruby, and everything
-    # else is swept into `**instrumented`, whose vocabulary
-    # {Instrumentation.refuse_unknown} has already refused.
-    def resolve_collaborators(model_caller:, tool_runner:, accounting:, **ingredients)
-      refuse_explicit_nil({ model_caller:, tool_runner:, accounting:, **ingredients })
-      given = written(ingredients)
-      injected = written({ model_caller:, tool_runner:, accounting: })
-      refuse_double_wiring(injected, given)
-      @model_caller = injected.fetch(:model_caller) { built_model_caller(given) }
-      @tool_runner = injected.fetch(:tool_runner) { built_tool_runner(given) }
-      @accounting = injected.fetch(:accounting) { built_accounting(given) }
-      ToolRunner.refuse_foreign_toolset(@tool_runner, toolset: @toolset)
-    end
-
-    # The keys a caller actually wrote. Unlike a `compact`, this keeps an
-    # explicit nil visible for the check above.
-    def written(wiring) = wiring.reject { |_key, value| OMITTED.equal?(value) }
-
-    # An explicit nil is a mistake, not a request for the default: the way to
-    # take a default is to OMIT the keyword. Loud, because every silent reading
-    # is worse -- `handler: nil` read as a default becomes a LIVE
-    # {Effect::Handler::Live} over the real toolset, a nil that runs tools, and
-    # `journal: nil` would discard the experiment record a caller thought they
-    # had asked for. cli/tool_guard.rb takes the same position.
-    def refuse_explicit_nil(wiring)
-      nils = wiring.select { |_key, value| value.nil? }.keys
-      return if nils.empty?
-
-      raise ArgumentError, "#{labelled(nils)} was given as nil. Omit the keyword to take the default; nil is " \
-                           "not a wiring value, and reading it as one would hide the mistake."
-    end
-
-    # Both styles are valid; mixing them for ONE collaborator is not. A caller
-    # who hands over a {ModelCaller} *and* a `provider:` has stated two answers
-    # to "which provider does this run talk to", and quietly honouring one is
-    # how a bench arm measures an arm nobody configured.
-    def refuse_double_wiring(injected, given)
-      injected.each_key do |collaborator|
-        refuse_clash(collaborator, INGREDIENTS.fetch(collaborator) & given.keys)
-      end
-    end
-
-    def refuse_clash(collaborator, clash)
-      return if clash.empty?
-
-      raise ArgumentError, "#{collaborator}: was passed together with #{labelled(clash)}, which is what it " \
-                           "would have been BUILT from -- two answers to one wiring question. Pass the " \
-                           "collaborator or its ingredients, not both."
-    end
-
-    # `given` is the ingredients a caller actually WROTE, threaded as an
-    # argument rather than held on an ivar: it is construction-time input, and
-    # an Agent that kept it would be carrying dead wiring state for its whole
-    # life. `fetch` with a block keeps the Null-Object posture: the default is
-    # named at the one place that needs it, so nothing downstream tolerates nil.
-    # The four reporting keywords fall back to {Instrumentation}'s members
-    # rather than to a Null written here, so there is ONE statement of what a
-    # run reports through.
-    def built_model_caller(given)
-      ModelCaller.new(provider: given.fetch(:provider) { raise ArgumentError, MISSING_PROVIDER },
-                      middleware: given.fetch(:model_middleware) { @instrumentation.model_middleware },
-                      retrying: TransportRetry.new(journal: @instrumentation.journal))
-    end
-
-    def built_tool_runner(given)
-      ToolRunner.new(handler: given.fetch(:handler) { Effect::Handler::Live.new },
-                     middleware: given.fetch(:tool_middleware) { @instrumentation.tool_middleware },
-                     toolset: @toolset,
-                     observer: given.fetch(:tool_observer) { @instrumentation.tool_observer },
-                     round_budget: given.fetch(:round_budget) { Tool::RoundBudget::NONE },
-                     before_effect: given.fetch(:before_effect) { BeforeEffect::NONE },
-                     judge_prefetch: given.fetch(:judge_prefetch) { Approval::JudgePrefetch::NONE },
-                     origin: given.fetch(:origin) { CallContext::Origin::MAIN },
-                     room: method(:round_room), head: -> { @timeline.head_digest }, journal: @instrumentation.journal,
-                     display: @display, line_mask: @line_mask, **given.slice(:call_sources))
+    def built_tool_runner(handler, **forwarded)
+      ToolRunner.new(handler:, middleware: @instrumentation.tool_middleware, toolset: @toolset,
+                     observer: @instrumentation.tool_observer, room: method(:round_room),
+                     head: -> { @timeline.head_digest }, journal: @instrumentation.journal, **forwarded)
     end
 
     # The input reading is Accounting's, which survives a provider that
@@ -634,10 +492,6 @@ module Lain
                      usage: Usage.new(input_tokens: accounting.last_turn_usage(on: @timeline).to_i,
                                       output_tokens: usage.output_tokens))
     end
-
-    def built_accounting(given) = Accounting.new(journal: @instrumentation.journal, **given.slice(:journal, :spend))
-
-    def labelled(keywords) = keywords.map { |keyword| "#{keyword}:" }.join(", ")
 
     # The mutable run context, kept apart from #initialize because what is there
     # is immutable wiring. The state machine owns its own state (initial:

@@ -120,7 +120,7 @@ RSpec.describe "a tool run torn by a real interrupt", :seam do
                                                                    ["tu_2", "park", {}],
                                                                    ["tu_3", "echo", { "text" => "third" }]),
                                                      text_response]),
-      toolset:, context:, journal:
+      toolset:, context:, instrumentation: Lain::Agent::Instrumentation.new(journal:)
     )
     torn_run(agent)
 
@@ -136,7 +136,7 @@ RSpec.describe "a tool run torn by a real interrupt", :seam do
     agent = Lain::Agent.new(
       provider: Lain::Provider::Mock.new(responses: [tool_response(["tu_1", "echo", { "text" => "a" }]),
                                                      text_response]),
-      toolset:, context:, journal:
+      toolset:, context:, instrumentation: Lain::Agent::Instrumentation.new(journal:)
     )
     agent.ask("hi")
 
@@ -353,18 +353,16 @@ RSpec.describe "a run stopped on either side of the approval gate", :seam do
   let(:entered) { Async::Promise.new }
   let(:journal) { [] }
 
-  def runner_over(toolset, policy)
-    Lain::Agent::ToolRunner.new(
-      handler: Lain::Effect::Handler::Live.new, toolset:,
-      middleware: Lain::Middleware::Stack.new.use(Lain::Middleware::Gate.new(policy:))
-    )
+  def gated(policy)
+    Lain::Agent::Instrumentation.new(journal:,
+                                     tool_middleware: Lain::Middleware::Stack.new.use(Lain::Middleware::Gate.new(policy:)))
   end
 
   def stopped_run(tool, policy)
     toolset = Lain::Toolset.new([tool])
     agent = Lain::Agent.new(
       provider: Lain::Provider::Mock.new(responses: [tool_response(["tu_1", tool.name, {}]), text_response]),
-      toolset:, context:, journal:, tool_runner: runner_over(toolset, policy)
+      toolset:, context:, instrumentation: gated(policy)
     )
     Sync do |task|
       run = task.async { agent.ask("hi") }

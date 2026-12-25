@@ -91,7 +91,9 @@ RSpec.describe "Request name probe", :seam do
     backend = Lain::CLI::Backend.new({ provider: "anthropic", model: "claude-haiku-5-5", max_tokens: 64 }, root: @root)
     backend.attach(board, Lain::Channel.new)
     Lain::Agent.new(provider: backend.provider(journal:), toolset: board.toolset, context:, session:,
-                    tool_middleware: Lain::CLI::ToolGuard.stack(chronicle, board), handler:)
+                    instrumentation: Lain::Agent::Instrumentation.new(
+                      tool_middleware: Lain::CLI::ToolGuard.stack(chronicle, board)
+                    ), handler:)
   end
 
   def named(texts) = texts.map { _1.gsub(@home, "") }.grep(/alice|wonder|liddell/i)

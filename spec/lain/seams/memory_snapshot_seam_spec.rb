@@ -48,7 +48,10 @@ RSpec.describe "Memory snapshot x Journal seam", :seam do
     )
   end
 
-  let(:agent) { Lain::Agent.new(provider:, toolset:, context:, journal:) }
+  let(:agent) do
+    Lain::Agent.new(provider:, toolset:, context:,
+                    instrumentation: Lain::Agent::Instrumentation.new(journal:))
+  end
 
   before { agent.ask("what is the aspirin dosing?") }
 

@@ -2354,12 +2354,13 @@ module Lain
           mailbox = child_mailbox(chain)
           Agent.new(
             provider: @seam.provider, context: child_context(session.worker_env),
-            toolset: @policy.posture.rendered_toolset(union:, allowed:), handler: Effect::Handler::Live.new,
-            timeline: chain.base, turn_middleware: recorded_turns(chain, mailbox),
-            model_middleware: child_budget,
-            tool_middleware: child_stack(session.worker_env, allowed, cell:),
+            toolset: @policy.posture.rendered_toolset(union:, allowed:), timeline: chain.base,
             session:, budget: @budget, grace: Subagent::GRACE_TURNS,
-            accounting: child_accounting(chain, spend), pipeline_source:, mailbox:,
+            instrumentation: Agent::Instrumentation.new(
+              turn_middleware: recorded_turns(chain, mailbox), model_middleware: child_budget,
+              tool_middleware: child_stack(session.worker_env, allowed, cell:), pipeline_source:
+            ),
+            accounting: child_accounting(chain, spend), mailbox:,
             context_window: @seam.context_window, before_effect: @seam.before_effect,
             call_sources: @seam.call_sources, line_mask: child_line_mask,
             origin: CallContext::Origin.child(requester: @payer, task:, spawn: chain.spawn),

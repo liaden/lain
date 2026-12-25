@@ -32,7 +32,7 @@ RSpec.describe Lain::Arm::AdaptiveRouter do
         ),
         toolset: Lain::Toolset.new([]),
         context: Lain::Context.new(model: spawn_opts.fetch(:model), max_tokens: 256),
-        journal:
+        instrumentation: Lain::Agent::Instrumentation.new(journal:)
       )
     end
   end

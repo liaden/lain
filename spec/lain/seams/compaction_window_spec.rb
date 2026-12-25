@@ -57,8 +57,10 @@ RSpec.describe "a guessed context window never authorises a rewrite", :seam do
     end
     agent = Lain::Agent.new(
       provider: Lain::Provider::Mock.new(responses:), toolset: Lain::Toolset.new([]),
-      context: backend.context(system_override: "a system prompt"), journal:,
-      pipeline_source: backend.pipeline_source(cache_profile: backend.provider.cache_profile, journal:)
+      context: backend.context(system_override: "a system prompt"),
+      instrumentation: Lain::Agent::Instrumentation.new(
+        journal:, pipeline_source: backend.pipeline_source(cache_profile: backend.provider.cache_profile, journal:)
+      )
     )
     turns.times { |index| agent.ask("turn #{index}") }
     agent
@@ -194,8 +196,10 @@ RSpec.describe "a guessed context window never authorises a rewrite", :seam do
       chat = backend
       agent = Lain::Agent.new(
         provider: sized_provider, toolset: Lain::Toolset.new([]),
-        context: chat.context(system_override: "a system prompt"), journal:,
-        pipeline_source: chat.pipeline_source(cache_profile: chat.provider.cache_profile, journal:)
+        context: chat.context(system_override: "a system prompt"),
+        instrumentation: Lain::Agent::Instrumentation.new(
+          journal:, pipeline_source: chat.pipeline_source(cache_profile: chat.provider.cache_profile, journal:)
+        )
       )
       turns.times { |index| agent.ask("t#{index}") }
     end
@@ -213,8 +217,10 @@ RSpec.describe "a guessed context window never authorises a rewrite", :seam do
       responses = Array.new(6) { text_response("ok", usage: Lain::Usage.new(input_tokens: 26_211)) }
       agent = Lain::Agent.new(
         provider: Lain::Provider::Mock.new(responses:), toolset: Lain::Toolset.new([]),
-        context: backend.context(system_override: "a system prompt"), journal:,
-        pipeline_source: backend.pipeline_source(cache_profile: backend.provider.cache_profile, journal:)
+        context: backend.context(system_override: "a system prompt"),
+        instrumentation: Lain::Agent::Instrumentation.new(
+          journal:, pipeline_source: backend.pipeline_source(cache_profile: backend.provider.cache_profile, journal:)
+        )
       )
       6.times { |index| agent.ask("t#{index}") }
 
@@ -255,8 +261,10 @@ RSpec.describe "a guessed context window never authorises a rewrite", :seam do
                      text_response("ok", usage: Lain::Usage.new(input_tokens: 9_000))]
         agent = Lain::Agent.new(
           provider: Lain::Provider::Mock.new(responses:), toolset: Lain::Toolset.new([]),
-          context: chat.context(system_override: "a system prompt"), journal:,
-          pipeline_source: chat.pipeline_source(cache_profile: chat.provider.cache_profile, journal:)
+          context: chat.context(system_override: "a system prompt"),
+          instrumentation: Lain::Agent::Instrumentation.new(
+            journal:, pipeline_source: chat.pipeline_source(cache_profile: chat.provider.cache_profile, journal:)
+          )
         )
         2.times { |index| agent.ask("t#{index}") }
       end

@@ -26,7 +26,7 @@ RSpec.describe "tools x Agent loop", :seam do
       toolset:,
       context:,
       handler:,
-      tool_middleware: Lain::Middleware::Stack.new(layers)
+      instrumentation: Lain::Agent::Instrumentation.new(tool_middleware: Lain::Middleware::Stack.new(layers))
     )
   end
 

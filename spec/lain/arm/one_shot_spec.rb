@@ -53,7 +53,9 @@ RSpec.describe Lain::Arm::OneShot do
         ),
         toolset: Lain::Toolset.new([]),
         context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 256),
-        journal:, session: Lain::Session.new(worker_env: worker_env || Lain::WorkerEnv.default)
+        instrumentation: Lain::Agent::Instrumentation.new(
+          journal:
+        ), session: Lain::Session.new(worker_env: worker_env || Lain::WorkerEnv.default)
       )
     end
   end

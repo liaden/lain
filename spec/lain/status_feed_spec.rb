@@ -1304,8 +1304,10 @@ RSpec.describe Lain::StatusFeed do
       def agent_over(*outcomes)
         budget = Lain::Middleware::RequestBudget.new(journal: feed)
         agent = Lain::Agent.new(provider: scripted(*outcomes), toolset: CoreGraph.toolset([EchoTool.new]),
-                                context: CoreGraph.context(model: "qwen3:4b"), journal: feed,
-                                model_middleware: Lain::Middleware::Stack.new([budget]))
+                                context: CoreGraph.context(model: "qwen3:4b"),
+                                instrumentation: Lain::Agent::Instrumentation.new(
+                                  journal: feed, model_middleware: Lain::Middleware::Stack.new([budget])
+                                ))
         feed.bind_store(agent.timeline.store)
         agent
       end

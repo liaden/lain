@@ -32,7 +32,7 @@ RSpec.describe Lain::CLI::ResendBridge do
   def build_agent(provider)
     stack = Lain::Middleware::Stack.new([Lain::Middleware::JournalRequests.new(journal:)])
     Lain::Agent.new(provider:, toolset:, context:, request_override: override,
-                    journal:, model_middleware: stack)
+                    instrumentation: Lain::Agent::Instrumentation.new(journal:, model_middleware: stack))
   end
 
   def journal_types = journal.map(&:journal_type)
@@ -94,7 +94,7 @@ RSpec.describe Lain::CLI::ResendBridge do
       provider = Lain::Provider::Mock.new(responses: [tool_response(["tu_1", "interpose", {}]),
                                                       text_response("done")])
       agent = Lain::Agent.new(provider:, toolset: Lain::Toolset.new([interposer]), context:,
-                              request_override: override, journal:)
+                              request_override: override, instrumentation: Lain::Agent::Instrumentation.new(journal:))
       bridge = described_class.new(agent:, journal:)
 
       agent.ask("hi")
@@ -245,8 +245,9 @@ RSpec.describe Lain::CLI::ResendBridge do
     it "a pre-wire failure (unwired slot) claims neither a rewind nor wire ambiguity" do
       provider = Lain::Provider::Mock.new(responses: [text_response("first")])
       stack = Lain::Middleware::Stack.new([Lain::Middleware::JournalRequests.new(journal:)])
-      agent = Lain::Agent.new(provider:, toolset:, context:, journal:,
-                              request_override: Lain::Agent::RequestOverride::None, model_middleware: stack)
+      agent = Lain::Agent.new(provider:, toolset:, context:,
+                              instrumentation: Lain::Agent::Instrumentation.new(journal:, model_middleware: stack),
+                              request_override: Lain::Agent::RequestOverride::None)
       agent.ask("hi")
       head = agent.timeline.head_digest
 

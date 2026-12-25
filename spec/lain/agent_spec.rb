@@ -496,7 +496,10 @@ RSpec.describe Lain::Agent do
 
     it "moves from awaiting_tools to done on the held event" do
       transitions = T22Instrumentation::Transitions.new
-      described_class.new(provider:, toolset:, context:, transition_listener: transitions).ask("submit it")
+      described_class.new(provider:, toolset:, context:,
+                          instrumentation: Lain::Agent::Instrumentation.new(
+                            transition_listener: transitions
+                          )).ask("submit it")
 
       expect(transitions.events.last).to eq(%i[awaiting_tools done held])
     end
@@ -657,7 +660,7 @@ RSpec.describe Lain::Agent do
       end
       toolset = CoreGraph.toolset([noisy.new])
       a = agent([spoken_tool_response("Here are the paragraphs"), text_response("done")],
-                display:, journal:, toolset:)
+                display:, instrumentation: Lain::Agent::Instrumentation.new(journal:), toolset:)
       a.ask("write")
 
       expected = [Lain::Telemetry::AssistantText.new(text: "Here are the paragraphs")]
@@ -716,7 +719,8 @@ RSpec.describe Lain::Agent do
     it "commits the real results, and journals no cancellation, when every tool had returned" do
       journal = []
       a = agent([tool_response(["tu_1", "echo", { "text" => "a" }]), text_response],
-                tool_observer: T6Interrupts::Cancelling.new, journal:)
+                instrumentation: Lain::Agent::Instrumentation.new(tool_observer: T6Interrupts::Cancelling.new,
+                                                                  journal:))
 
       Sync { |task| task.async { a.ask("hi") }.wait }
 
@@ -730,7 +734,7 @@ RSpec.describe Lain::Agent do
     # so the commit is followed by a re-raise and never by a `return`.
     it "re-raises the interrupt after committing, so the loop takes no further turn" do
       a = agent([tool_response(["tu_1", "echo", { "text" => "a" }]), text_response("second turn")],
-                tool_observer: T6Interrupts::Cancelling.new)
+                instrumentation: Lain::Agent::Instrumentation.new(tool_observer: T6Interrupts::Cancelling.new))
       run = nil
 
       Sync do |task|
@@ -764,9 +768,11 @@ RSpec.describe Lain::Agent do
     it "hands over the committed tool_use turn before any tool runs, and before its usage record" do
       log = []
       a = agent([tool_response(["tu_1", "echo", { "text" => "a" }]), text_response("done")],
-                turn_middleware: Lain::Middleware::Stack.new([settling(log)]),
-                tool_middleware: Lain::Middleware::Stack.new([T22Instrumentation::Tap.new(log, :tool)]),
-                journal: logging_journal(log))
+                instrumentation: Lain::Agent::Instrumentation.new(
+                  turn_middleware: Lain::Middleware::Stack.new([settling(log)]),
+                  tool_middleware: Lain::Middleware::Stack.new([T22Instrumentation::Tap.new(log, :tool)]),
+                  journal: logging_journal(log)
+                ))
 
       a.ask("hi")
 
@@ -779,7 +785,12 @@ RSpec.describe Lain::Agent do
     it "refuses, at construction, a turn member that answers only #call" do
       duck = Class.new { def call(env) = yield(env) }.new
 
-      expect { agent(text_response("done"), turn_middleware: Lain::Middleware::Stack.new([duck])) }
+      expect do
+        agent(text_response("done"),
+              instrumentation: Lain::Agent::Instrumentation.new(
+                turn_middleware: Lain::Middleware::Stack.new([duck])
+              ))
+      end
         .to raise_error(Lain::Middleware::CannotSettle, /settle/)
       expect { Lain::Agent::Instrumentation.new.with(turn_middleware: Lain::Middleware::Stack.new([duck])) }
         .to raise_error(Lain::Middleware::CannotSettle, /settle/)
@@ -793,8 +804,10 @@ RSpec.describe Lain::Agent do
         entered.enqueue(true)
         release.dequeue
       end
-      a = agent(text_response("done"), turn_middleware: Lain::Middleware::Stack.new([parked]),
-                                       journal: logging_journal(log))
+      a = agent(text_response("done"),
+                instrumentation: Lain::Agent::Instrumentation.new(
+                  turn_middleware: Lain::Middleware::Stack.new([parked]), journal: logging_journal(log)
+                ))
       returned = :never_returned
 
       Sync do |task|
@@ -815,8 +828,10 @@ RSpec.describe Lain::Agent do
       log = []
       journal = Class.new { define_method(:<<) { |record| log << record.class } }.new
       a = agent([tool_response(["tu_1", "echo", { "text" => "a" }]), text_response("done")],
-                turn_landed: -> { log << :landed }, journal:,
-                tool_middleware: Lain::Middleware::Stack.new([T22Instrumentation::Tap.new(log, :tool)]))
+                turn_landed: -> { log << :landed },
+                instrumentation: Lain::Agent::Instrumentation.new(
+                  journal:, tool_middleware: Lain::Middleware::Stack.new([T22Instrumentation::Tap.new(log, :tool)])
+                ))
 
       a.ask("hi")
 
@@ -835,7 +850,9 @@ RSpec.describe Lain::Agent do
         end
       end.new
       a = agent(text_response("done"), turn_landed: -> { landed << :landed },
-                                       turn_middleware: Lain::Middleware::Stack.new([parked]))
+                                       instrumentation: Lain::Agent::Instrumentation.new(
+                                         turn_middleware: Lain::Middleware::Stack.new([parked])
+                                       ))
 
       Sync do |task|
         run = task.async { a.ask("hi") }
@@ -1079,7 +1096,7 @@ RSpec.describe Lain::Agent do
         end
         journal = []
         a = described_class.new(provider: CoreGraph.provider(cut_off(:context_full, calls)), toolset:, context:,
-                                journal:)
+                                instrumentation: Lain::Agent::Instrumentation.new(journal:))
         a.ask("hi")
 
         expect(journal.grep(Lain::Telemetry::Exec)).to be_empty
@@ -1368,7 +1385,7 @@ RSpec.describe Lain::Agent do
 
       it "is journaled as the run's allowance" do
         journal = []
-        a = agent([text_response("x")], journal:)
+        a = agent([text_response("x")], instrumentation: Lain::Agent::Instrumentation.new(journal:))
 
         a.allow(Lain::Budget.ceilings(iterations: 103))
 
@@ -1474,7 +1491,8 @@ RSpec.describe Lain::Agent do
     it "holds back the tokens a live child has reserved" do
       spend = Lain::Budget::Shared.new
       spend.reserve { Lain::Budget::Ceilings::UNLIMITED.with(tokens: 400) }
-      a = agent(text_response("unused"), budget: Lain::Budget.ceilings(tokens: 1000), spend:)
+      a = agent(text_response("unused"), budget: Lain::Budget.ceilings(tokens: 1000),
+                                         accounting: Lain::Agent::Accounting.new(spend:))
 
       expect(a.room.tokens).to eq(600)
     end
@@ -1513,7 +1531,8 @@ RSpec.describe Lain::Agent do
 
     it "journals the overshoot of the reply that crosses it before refusing" do
       journal = []
-      a = agent([priced(400), priced(400)], journal:, budget: Lain::Budget.ceilings.with(dollars: BigDecimal("0.015")))
+      a = agent([priced(400), priced(400)], instrumentation: Lain::Agent::Instrumentation.new(journal:),
+                                            budget: Lain::Budget.ceilings.with(dollars: BigDecimal("0.015")))
       a.ask("one")
 
       expect { a.ask("two") }.to raise_error(Lain::Budget::Exceeded)
@@ -1540,7 +1559,8 @@ RSpec.describe Lain::Agent do
 
     it "refuses a reply that passes the ceiling once the children's spend is counted" do
       a = agent(text_response("over", usage: Lain::Usage.new(output_tokens: 300)),
-                budget: Lain::Budget.ceilings(tokens: 1000), spend: spend_of(800))
+                budget: Lain::Budget.ceilings(tokens: 1000),
+                accounting: Lain::Agent::Accounting.new(spend: spend_of(800)))
 
       expect do
         a.ask("go")
@@ -1548,7 +1568,8 @@ RSpec.describe Lain::Agent do
     end
 
     it "is spent as its own usage plus its children's" do
-      a = agent(text_response("done", usage: Lain::Usage.new(output_tokens: 30)), spend: spend_of(800))
+      a = agent(text_response("done", usage: Lain::Usage.new(output_tokens: 30)),
+                accounting: Lain::Agent::Accounting.new(spend: spend_of(800)))
 
       a.ask("go")
 
@@ -1558,7 +1579,7 @@ RSpec.describe Lain::Agent do
     it "pays for no call once the ceiling is reached exactly" do
       provider = CoreGraph.provider(text_response("unpaid"))
       a = described_class.new(provider:, toolset:, context:, budget: Lain::Budget.ceilings(tokens: 100),
-                              spend: spend_of(100))
+                              accounting: Lain::Agent::Accounting.new(spend: spend_of(100)))
 
       expect { a.ask("go") }.to raise_error(Lain::Budget::Exceeded, "spent 100 tokens, ceiling is 100")
       expect(provider.call_count).to eq(0)
@@ -1579,7 +1600,7 @@ RSpec.describe Lain::Agent do
       usage = Lain::Usage.new(input_tokens: 10, output_tokens: 5)
       a = agent(Lain::Response.new(content: [{ "type" => "text", "text" => "hello" }],
                                    stop_reason: :end_turn, model: "claude-opus-4-8", usage:),
-                journal:)
+                instrumentation: Lain::Agent::Instrumentation.new(journal:))
       a.ask("hi")
 
       expect(turn_usage_records.size).to eq(1)
@@ -1595,7 +1616,7 @@ RSpec.describe Lain::Agent do
 
     it "journals one record per MODEL call in a tool loop, none for the tool_result user turn" do
       a = agent([tool_response(["tu_1", "echo", { "text" => "x" }]), text_response],
-                journal:)
+                instrumentation: Lain::Agent::Instrumentation.new(journal:))
       a.ask("hi")
 
       assistant_digests = a.timeline.to_a.select { |turn| turn.role == "assistant" }.map(&:digest)
@@ -1613,7 +1634,7 @@ RSpec.describe Lain::Agent do
         Lain::Response.new(content: [{ "type" => "text", "text" => "same answer" }],
                            stop_reason: :end_turn, usage:)
       end
-      a = agent([same_answer.call, same_answer.call], journal:)
+      a = agent([same_answer.call, same_answer.call], instrumentation: Lain::Agent::Instrumentation.new(journal:))
       a.ask("hi")
       a.rewind(1)
       a.run
@@ -1655,7 +1676,7 @@ RSpec.describe Lain::Agent do
       a = agent(Lain::Response.new(content: [{ "type" => "text", "text" => "expensive" }],
                                    stop_reason: :end_turn, usage:),
                 budget: Lain::Budget.ceilings(tokens: 50),
-                journal:)
+                instrumentation: Lain::Agent::Instrumentation.new(journal:))
 
       expect { a.ask("hi") }.to raise_error(Lain::Budget::Exceeded)
       expect(a.timeline.to_a.map(&:role)).to eq(%w[user assistant])
@@ -1860,7 +1881,8 @@ RSpec.describe Lain::Agent do
           reading.call(record.stop_reason) if record.is_a?(Lain::Telemetry::TurnUsage)
         end
       end.new
-      subject = described_class.new(provider:, toolset: CoreGraph.toolset([tool]), context:, journal:)
+      subject = described_class.new(provider:, toolset: CoreGraph.toolset([tool]), context:,
+                                    instrumentation: Lain::Agent::Instrumentation.new(journal:))
 
       subject.ask("hi")
 
@@ -2045,7 +2067,8 @@ RSpec.describe Lain::Agent do
       def handing_off(*answers) = A1PipelineSources::HandingOff.new(*answers)
 
       def agent_with(source, *outcomes)
-        described_class.new(provider: scripted(*outcomes), toolset:, context:, pipeline_source: source)
+        described_class.new(provider: scripted(*outcomes), toolset:, context:,
+                            instrumentation: Lain::Agent::Instrumentation.new(pipeline_source: source))
       end
 
       it "retries the refused render once and answers the ask" do
@@ -2131,7 +2154,10 @@ RSpec.describe Lain::Agent do
 
       def agent_with(source, *outcomes)
         provider = counting(*outcomes)
-        [described_class.new(provider:, toolset:, context:, pipeline_source: source), provider]
+        [
+          described_class.new(provider:, toolset:, context:,
+                              instrumentation: Lain::Agent::Instrumentation.new(pipeline_source: source)), provider
+        ]
       end
 
       it "re-renders once and answers the ask, with 2 requests sent" do
@@ -2183,7 +2209,9 @@ RSpec.describe Lain::Agent do
       it "raises the refusal rather than failing on a request that was never named" do
         refused = refusal
         a = described_class.new(provider: scripted(text_response("never sent")), toolset:, context:,
-                                pipeline_source: A1PipelineSources::RefusingRender.new(refused))
+                                instrumentation: Lain::Agent::Instrumentation.new(
+                                  pipeline_source: A1PipelineSources::RefusingRender.new(refused)
+                                ))
 
         expect { a.ask("a prompt that does not fit") }.to raise_error(refused)
       end
@@ -2199,7 +2227,8 @@ RSpec.describe Lain::Agent do
             outcome.is_a?(Exception) ? raise(outcome) : outcome
           end
         end.new
-        [described_class.new(provider:, toolset:, context:, pipeline_source: source), -> { sent }]
+        instrumentation = Lain::Agent::Instrumentation.new(pipeline_source: source)
+        [described_class.new(provider:, toolset:, context:, instrumentation:), -> { sent }]
       end
 
       it "asks the handoff and answers the ask when it makes room" do
@@ -2356,7 +2385,7 @@ RSpec.describe Lain::Agent do
 
     def retrying_agent(provider)
       retrying = Lain::Agent::TransportRetry.new(journal:, sleeper: ->(seconds) { slept << seconds })
-      described_class.new(model_caller: Lain::Agent::ModelCaller.new(provider:, retrying:), journal:, toolset:,
+      described_class.new(provider:, retrying:, instrumentation: Lain::Agent::Instrumentation.new(journal:), toolset:,
                           context:)
     end
 
@@ -2370,7 +2399,8 @@ RSpec.describe Lain::Agent do
 
     it "retries through the Agent's own construction, journaling to the run's journal" do
       allow(Kernel).to receive(:sleep)
-      a = described_class.new(provider: scripted(-> { ssl_eof }, text_response("answered")), journal:, toolset:,
+      provider = scripted(-> { ssl_eof }, text_response("answered"))
+      a = described_class.new(provider:, instrumentation: Lain::Agent::Instrumentation.new(journal:), toolset:,
                               context:)
 
       expect(a.ask("hi").text).to eq("answered")
@@ -2521,7 +2551,10 @@ RSpec.describe Lain::Agent do
           downstream.call(env)
         end
       end.new
-      agent = described_class.new(provider:, toolset:, context:, model_middleware: Lain::Middleware::Stack.new.use(probe))
+      agent = described_class.new(provider:, toolset:, context:,
+                                  instrumentation: Lain::Agent::Instrumentation.new(
+                                    model_middleware: Lain::Middleware::Stack.new.use(probe)
+                                  ))
       agent.ask("hi")
       agent.ask("again")
 
@@ -2613,7 +2646,9 @@ RSpec.describe Lain::Agent do
     it "renders through the Context the source returns, so its pipeline decides what is sent" do
       provider = CoreGraph.provider(tool_response(["tu_1", "echo", { "text" => "x" }]), text_response)
       a = described_class.new(provider:, toolset:, context:,
-                              pipeline_source: A1PipelineSources::Pruning.new(keep_last: 2))
+                              instrumentation: Lain::Agent::Instrumentation.new(
+                                pipeline_source: A1PipelineSources::Pruning.new(keep_last: 2)
+                              ))
       a.ask("hi")
 
       expect(provider.requests.last.messages.size).to eq(2)
@@ -2628,7 +2663,10 @@ RSpec.describe Lain::Agent do
         tool_response(["tu_2", "echo", { "text" => "y" }]),
         text_response
       )
-      a = described_class.new(provider:, toolset:, context:, pipeline_source: A1PipelineSources::Widening.new)
+      a = described_class.new(provider:, toolset:, context:,
+                              instrumentation: Lain::Agent::Instrumentation.new(
+                                pipeline_source: A1PipelineSources::Widening.new
+                              ))
       a.ask("hi")
 
       expect(provider.requests.map { |request| request.messages.size }).to eq([1, 2, 3])
@@ -2647,7 +2685,8 @@ RSpec.describe Lain::Agent do
                                                         cache_read_input_tokens: 2))
       provider = CoreGraph.provider(first, text_response)
       recorder = A1PipelineSources::Recording.new
-      a = described_class.new(provider:, toolset:, context:, pipeline_source: recorder)
+      a = described_class.new(provider:, toolset:, context:,
+                              instrumentation: Lain::Agent::Instrumentation.new(pipeline_source: recorder))
       a.ask("hi")
 
       expect(recorder.calls.map { |call| call[:usage] }).to eq([nil, 42])
@@ -2659,7 +2698,7 @@ RSpec.describe Lain::Agent do
     it "hands the source the byte size of the system text and tool schemas" do
       recorder = A1PipelineSources::Recording.new
       described_class.new(provider: CoreGraph.provider(text_response), toolset:, context:,
-                          pipeline_source: recorder).ask("hi")
+                          instrumentation: Lain::Agent::Instrumentation.new(pipeline_source: recorder)).ask("hi")
 
       expect(recorder.calls.map { |call| call[:fixed_bytes] })
         .to eq([Lain::Canonical.dump([context.system, toolset.to_schema]).bytesize])
@@ -2668,7 +2707,8 @@ RSpec.describe Lain::Agent do
     it "measures the fixed part once across turns that share a toolset and system" do
       recorder = A1PipelineSources::Recording.new
       a = described_class.new(provider: CoreGraph.provider(text_response, text_response, text_response),
-                              toolset:, context:, pipeline_source: recorder)
+                              toolset:, context:,
+                              instrumentation: Lain::Agent::Instrumentation.new(pipeline_source: recorder))
       fixed = [context.system, toolset.to_schema]
       measured = 0
       allow(Lain::Canonical).to receive(:dump).and_wrap_original do |original, value, *rest|
@@ -2688,7 +2728,8 @@ RSpec.describe Lain::Agent do
     it "keeps every per-turn Context Ractor-shareable" do
       source = A1PipelineSources::Pruning.new(keep_last: 2)
       provider = CoreGraph.provider(tool_response(["tu_1", "echo", { "text" => "x" }]), text_response)
-      described_class.new(provider:, toolset:, context:, pipeline_source: source).ask("hi")
+      described_class.new(provider:, toolset:, context:,
+                          instrumentation: Lain::Agent::Instrumentation.new(pipeline_source: source)).ask("hi")
 
       # The size check is what makes this about the Context RENDERED THROUGH and
       # not merely the one the source happened to build: two renders, and the
@@ -2704,7 +2745,8 @@ RSpec.describe Lain::Agent do
       recorder = A1PipelineSources::Recording.new
       provider = CoreGraph.provider(text_response)
       override = Lain::Agent::RequestOverride.new
-      a = described_class.new(provider:, toolset:, context:, pipeline_source: recorder,
+      a = described_class.new(provider:, toolset:, context:,
+                              instrumentation: Lain::Agent::Instrumentation.new(pipeline_source: recorder),
                               request_override: override)
       override.queue(context.render(timeline: CoreGraph.timeline
                                                        .commit(role: :user, content: [{ "type" => "text",
@@ -2722,7 +2764,8 @@ RSpec.describe Lain::Agent do
   # a line typed meanwhile must render through the cut rather than race it.
   describe "#prepare_idle" do
     def preparing_agent(source, responses = [text_response], **overrides)
-      described_class.new(provider: CoreGraph.provider(*responses), toolset:, context:, pipeline_source: source,
+      described_class.new(provider: CoreGraph.provider(*responses), toolset:, context:,
+                          instrumentation: Lain::Agent::Instrumentation.new(pipeline_source: source),
                           **overrides)
     end
 
@@ -2796,7 +2839,8 @@ RSpec.describe Lain::Agent do
         def complete(*, **) = raise(Lain::Error, "connection reset by peer")
       end.new
       source = A1PipelineSources::Preparing.new
-      a = described_class.new(provider: exploding, toolset:, context:, pipeline_source: source)
+      a = described_class.new(provider: exploding, toolset:, context:,
+                              instrumentation: Lain::Agent::Instrumentation.new(pipeline_source: source))
       expect { a.ask("hi") }.to raise_error(Lain::Error)
       expect(described_class::QUIESCENT).not_to include(a.state)
 
@@ -2811,7 +2855,8 @@ RSpec.describe Lain::Agent do
                                             usage: Lain::Usage.new(input_tokens: 100, output_tokens: 100)),
                          digest: earlier.head_digest)
       source = A1PipelineSources::Preparing.new
-      a = described_class.new(toolset:, context:, accounting:, pipeline_source: source,
+      a = described_class.new(toolset:, context:, accounting:,
+                              instrumentation: Lain::Agent::Instrumentation.new(pipeline_source: source),
                               provider: CoreGraph.provider(text_response),
                               budget: Lain::Budget.ceilings(tokens: 50))
       expect(described_class::QUIESCENT).to include(a.state)
@@ -2886,7 +2931,8 @@ RSpec.describe Lain::Agent do
         gate = Async::Queue.new
         source = A1PipelineSources::Preparing.new(gate:)
         provider = CoreGraph.provider(text_response("answered"))
-        a = described_class.new(provider:, toolset:, context:, pipeline_source: source)
+        a = described_class.new(provider:, toolset:, context:,
+                                instrumentation: Lain::Agent::Instrumentation.new(pipeline_source: source))
 
         Sync do
           preparing = Async { a.prepare_idle }
@@ -3001,7 +3047,8 @@ RSpec.describe Lain::Agent do
       it "renders through the very Context the per-turn source returned, and folds nothing" do
         witness = LiveNotes::Witness.new
         provider = CoreGraph.provider(tool_response(["tu_1", "echo", { "text" => "x" }]), text_response)
-        a = described_class.new(provider:, toolset:, context:, pipeline_source: witness)
+        a = described_class.new(provider:, toolset:, context:,
+                                instrumentation: Lain::Agent::Instrumentation.new(pipeline_source: witness))
         a.ask("hi")
 
         expect(witness.renders).to eq(provider.requests.size)
@@ -3060,7 +3107,7 @@ RSpec.describe Lain::Agent do
 
       it "folds behind the pipeline the per-turn source chose, not the class default" do
         provider = CoreGraph.provider(text_response)
-        a = live_agent(provider, pipeline_source: LiveNotes::Tagging.new)
+        a = live_agent(provider, instrumentation: Lain::Agent::Instrumentation.new(pipeline_source: LiveNotes::Tagging.new))
         post("note")
         a.ask("first")
 
@@ -3162,19 +3209,6 @@ RSpec.describe Lain::Agent do
   # into ToolRunner, and defaults to the Null so an Agent built without one
   # behaves byte-identically.
   describe "the tool-result observer" do
-    it "hands each completed tool_result block to an injected observer" do
-      seen = []
-      observer = Class.new do
-        def initialize(seen) = @seen = seen
-
-        def observe(block, tool_name) = @seen << "#{tool_name}:#{block["tool_use_id"]}"
-      end.new(seen)
-      provider = CoreGraph.provider(tool_response(["tu_1", "echo", { "text" => "x" }]), text_response)
-      described_class.new(provider:, toolset:, context:, tool_observer: observer).ask("hi")
-
-      expect(seen).to eq(["echo:tu_1"])
-    end
-
     it "observes nothing by default, leaving the delivered results byte-identical" do
       provider = CoreGraph.provider(tool_response(["tu_1", "echo", { "text" => "x" }]), text_response)
       a = described_class.new(provider:, toolset:, context:)
@@ -3185,230 +3219,43 @@ RSpec.describe Lain::Agent do
     end
   end
 
-  # The Agent accepts the three objects it drives -- ModelCaller,
-  # ToolRunner, Accounting -- instead of only the ingredients it builds them
-  # from. Additive: the legacy keywords stay, and every existing call site
-  # keeps its meaning. Mixing the two styles for ONE collaborator is the loud
-  # case, because it states two answers to a single wiring question.
-  describe "collaborator injection" do
-    # One value per wiring keyword, so the clash table below can name a
-    # collaborator and an ingredient and get a constructible pair. Built per
-    # call: an Agent must never be handed a collaborator another Agent drives.
-    def wiring_value(keyword)
-      { model_caller: Lain::Agent::ModelCaller.new(provider: CoreGraph.provider),
-        tool_runner: Lain::Agent::ToolRunner.new(handler: Lain::Effect::Handler::Mock.new),
-        accounting: Lain::Agent::Accounting.new,
-        provider: CoreGraph.provider,
-        model_middleware: Lain::Middleware::Stack.new,
-        handler: Lain::Effect::Handler::Mock.new,
-        tool_middleware: Lain::Middleware::Stack.new,
-        tool_observer: Lain::Agent::ToolRunner::Observer::Null.new,
-        round_budget: Lain::Tool::RoundBudget.window,
-        before_effect: Lain::Agent::BeforeEffect::NONE,
-        judge_prefetch: Lain::Approval::JudgePrefetch::NONE,
-        origin: Lain::CallContext::Origin::MAIN,
-        call_sources: Lain::CallContext::Sources::NULL,
-        journal: RecordingChannel.new, spend: Lain::Budget::Shared.new }.fetch(keyword)
+  describe "construction" do
+    it "answers a misspelt keyword with Ruby's own error, naming it" do
+      expect { described_class.new(provider: CoreGraph.provider, providr: nil, toolset:, context:) }
+        .to raise_error(ArgumentError, /unknown keyword: :providr/)
     end
 
-    it "drives injected collaborators, with no provider:, journal: or middleware keyword" do
-      provider = CoreGraph.provider(tool_response(["tu_1", "echo", { "text" => "x" }]), text_response("bye"))
-      journal = RecordingChannel.new
-      a = described_class.new(
-        toolset:, context:,
-        model_caller: Lain::Agent::ModelCaller.new(provider:),
-        # `toolset:` on the runner too: it must harvest from the same set the
-        # Agent renders, or the committed digest moves (see the digest group).
-        tool_runner: Lain::Agent::ToolRunner.new(
-          handler: Lain::Effect::Handler::Mock.new(results: { "echo" => "from the injected runner" }), toolset:
-        ),
-        accounting: Lain::Agent::Accounting.new(journal:)
-      )
-      response = a.ask("hi")
-
-      expect(response.text).to eq("bye")
-      # The injected runner's handler answered, so dispatch went through IT and
-      # not through a ToolRunner the Agent built over the real toolset.
-      expect(a.timeline.to_a[2].content.map { |block| block["content"] }).to eq(["from the injected runner"])
-      expect(journal.events.map(&:class)).to eq([Lain::Telemetry::TurnUsage, Lain::Telemetry::TurnUsage])
+    it "cannot be built without a provider" do
+      expect { described_class.new(toolset:, context:) }
+        .to raise_error(ArgumentError, /missing keyword: :provider/)
     end
 
-    # The sharpest statement that the ledger is the caller's object and not a
-    # fresh one: a resumed run's spend survives construction.
-    it "reports the injected Accounting's running total, not a fresh ledger" do
+    # Unguarded, a nil handler builds fine and fails only at the first tool call, after the model turn is paid
+    # for and committed.
+    it "refuses a nil handler by name before any tool can run" do
+      expect { described_class.new(provider: CoreGraph.provider, toolset:, context:, handler: nil) }
+        .to raise_error(ArgumentError, /handler: was given as nil/)
+    end
+
+    # A resumed run's spend survives construction.
+    it "reports the given Accounting's running total, not a fresh ledger" do
       accounting = Lain::Agent::Accounting.new
       accounting.observe(text_response(usage: Lain::Usage.new(input_tokens: 40, output_tokens: 2)), digest: "seed")
-      a = described_class.new(toolset:, context:, accounting:,
-                              model_caller: Lain::Agent::ModelCaller.new(provider: CoreGraph.provider))
+      a = described_class.new(provider: CoreGraph.provider, toolset:, context:, accounting:)
 
-      expect(a.usage.input_tokens).to eq(40)
+      expect(a.usage).to equal(accounting.usage)
     end
 
-    it "still builds all three from the legacy keywords, journaling through the given channel" do
-      journal = RecordingChannel.new
-      a = agent([tool_response(["tu_1", "echo", { "text" => "x" }]),
-                 text_response(usage: Lain::Usage.new(input_tokens: 12, output_tokens: 2))], journal:)
-      a.ask("hi")
-
-      # The default-built ToolRunner still dispatches over the real toolset,
-      # and the default-built Accounting still rolls up over the given journal.
-      expect(a.timeline.to_a[2].content.map { |block| block["content"] }).to eq(["x"])
-      expect(journal.events.size).to eq(2)
-      expect(a.usage.input_tokens).to eq(12)
-    end
-
-    # The clash rule is PER collaborator, so the two styles compose: an injected
-    # ToolRunner beside a `provider:` says nothing contradictory. `toolset:` is
-    # shared besides -- the Agent renders it and the runner harvests answered
-    # questions from it -- so it is never exclusive to a collaborator either.
-    it "mixes the two styles across different collaborators" do
-      tool_runner = Lain::Agent::ToolRunner.new(handler: Lain::Effect::Handler::Mock.new, toolset:)
-      a = described_class.new(toolset:, context:, provider: wiring_value(:provider), tool_runner:)
-
-      expect(a.send(:tool_runner)).to be(tool_runner)
-      expect(a.send(:model_caller).provider).to be_a(Lain::Provider::Mock)
-    end
-
-    # The default-built runner's handler is LIVE, resolving calls against the
-    # Agent's own toolset, which is what makes `handler:` an ingredient rather
-    # than a requirement.
-    it "builds a ToolRunner whose Live handler runs what the Agent's own toolset resolves" do
-      runner = described_class.new(toolset:, context:, provider: wiring_value(:provider)).send(:tool_runner)
-
-      expect(runner.handler).to be_a(Lain::Effect::Handler::Live)
-      expect(runner.toolset).to be(toolset)
-    end
-
-    # The vocabulary the constructor polices, named once and read by
-    # {Lain::Agent::Instrumentation}'s own refusal so the two halves of one
-    # wiring surface cannot list different keywords.
-    it "names the ingredient vocabulary its refusals are keyed on" do
-      expect(described_class::KEYWORDS)
-        .to contain_exactly(:provider, :model_middleware, :handler, :tool_middleware, :tool_observer, :round_budget,
-                            :before_effect, :judge_prefetch, :origin, :call_sources, :journal, :spend)
-      expect(described_class::OMITTED).to be_frozen
-    end
-
-    it "demands a provider when no model_caller is injected" do
-      expect { described_class.new(toolset:, context:) }
-        .to raise_error(ArgumentError, /provider/)
-    end
-
-    it "still refuses an unknown keyword, so a typo cannot be swallowed as wiring" do
-      expect { described_class.new(toolset:, context:, provider: wiring_value(:provider), providr: nil) }
-        .to raise_error(ArgumentError, /providr/)
-    end
-
-    # Both styles are valid; mixing them for one collaborator is not. Driven
-    # off the Agent's own table rather than a copy of it, so a new ingredient
-    # cannot gain a clash rule with no example.
-    described_class::INGREDIENTS.each do |collaborator, ingredients|
-      ingredients.each do |ingredient|
-        it "refuses #{collaborator}: passed alongside #{ingredient}:" do
-          expect do
-            described_class.new(toolset:, context:, collaborator => wiring_value(collaborator),
-                                ingredient => wiring_value(ingredient))
-          end.to raise_error(ArgumentError, /#{collaborator}.*#{ingredient}/m)
-        end
-      end
-    end
-
-    # An explicit nil is a caller mistake, not a request for the default: the way
-    # to take a default is to omit the keyword. It has to be loud, because every
-    # silent reading is worse. `handler: nil` used to propagate and crash on
-    # dispatch; resolved to a default it would quietly become a LIVE handler over
-    # the real toolset -- a nil that runs tools. `journal: nil` would quietly
-    # become the Null channel and throw away the experiment record a caller
-    # thought they had asked for.
-    %i[model_caller provider model_middleware tool_runner handler tool_middleware
-       tool_observer accounting journal].each do |keyword|
-      it "refuses an explicit #{keyword}: nil rather than reading it as the default" do
-        expect { described_class.new(toolset:, context:, keyword => nil) }
-          .to raise_error(ArgumentError, /#{keyword}.*nil/m)
-      end
+    it "keeps model_caller, tool_runner and accounting off Agent's public surface" do
+      expect(described_class.public_instance_methods(false)).not_to include(:model_caller, :tool_runner,
+                                                                            :accounting)
+      expect(described_class.private_instance_methods(false)).to include(:model_caller, :tool_runner, :accounting)
     end
   end
 
-  # The correctness gate, and the one place the two construction styles could
-  # diverge in BYTES. A {Agent::ToolRunner} harvests answered questions from ITS
-  # OWN toolset and the Agent commits them as the turn's `causal_parents:`, which
-  # are Merkle digest input -- so a runner looking at a different capability set
-  # than the Agent renders writes a different Timeline for the same conversation.
-  # `Canonical` bytes serve turn hashing AND prompt-cache stability, so the
-  # symptom would be a mysterious cache miss, never an error. Measured on both
-  # paths here rather than reasoned about.
-  describe "the committed digest across construction styles" do
-    # The hand-over duck, exactly as Tools::AskHuman answers it: one drain, then
-    # empty. A Struct rather than a Tool subclass because the harvest is the only
-    # behaviour under test and `respond_to?(:take_answered_questions)` is the
-    # whole selection rule ToolRunner applies.
-    def handover_toolset(digest)
-      tool = Struct.new(:name).new("ask_human")
-      queue = [digest]
-      tool.define_singleton_method(:take_answered_questions) { queue.slice!(0..) }
-      tool.define_singleton_method(:parallel_safe?) { false }
-      tool.define_singleton_method(:side_effects?) { false }
-      tool.define_singleton_method(:to_schema) do
-        { "name" => "ask_human", "description" => "probe", "input_schema" => { "type" => "object" } }
-      end
-      CoreGraph.toolset([tool])
-    end
-
-    def handover_agent(style, tools:, provider:, timeline:)
-      handler = Lain::Effect::Handler::Mock.new(results: { "ask_human" => "the answer" })
-      wiring = case style
-               when :legacy then { provider:, handler: }
-               when :injected then { model_caller: Lain::Agent::ModelCaller.new(provider:),
-                                     tool_runner: Lain::Agent::ToolRunner.new(handler:, toolset: tools) }
-               end
-      described_class.new(toolset: tools, context:, timeline:, **wiring)
-    end
-
-    def seeded_timeline
-      CoreGraph.timeline
-               .commit(role: :user, content: [{ "type" => "text", "text" => "hi" }])
-    end
-
-    # The delivery turn: the one user message holding every tool_result, whose
-    # causal_parents carry the harvest.
-    def tool_result_turn(agent)
-      agent.timeline.to_a.find { |event| event.content.any? { |block| block["type"] == "tool_result" } }
-    end
-
-    def handover_turn(style)
-      seeded = seeded_timeline
-      provider = CoreGraph.provider(tool_response(["tu_1", "ask_human", {}]), text_response)
-      agent = handover_agent(style, tools: handover_toolset(seeded.head_digest), provider:, timeline: seeded)
-      agent.ask("go")
-      tool_result_turn(agent)
-    end
-
-    it "is byte-identical, and both paths really do harvest the consumption edge" do
-      turns = %i[legacy injected].map { |style| handover_turn(style) }
-
-      # Non-empty on BOTH, so the equality below is two harvests agreeing and
-      # not two omissions agreeing.
-      expect(turns.map { |turn| turn.causal_parents.size }).to eq([1, 1])
-      expect(turns.map(&:digest).uniq.size).to eq(1)
-    end
-
-    # The guard that makes the parity above impossible to lose quietly: the
-    # Agent cannot hand its toolset to a runner it did not build, so a runner
-    # over a different one is refused at construction instead of silently
-    # writing a different digest.
-    it "refuses an injected ToolRunner built over a toolset that is not the Agent's" do
-      expect do
-        described_class.new(toolset:, context:, provider: CoreGraph.provider,
-                            tool_runner: Lain::Agent::ToolRunner.new(handler: Lain::Effect::Handler::Mock.new))
-      end.to raise_error(ArgumentError, /toolset/)
-    end
-  end
-
-  # The seven keywords a run REPORTS through -- the journal, the three
+  # The seven things a run REPORTS through -- the journal, the three
   # middleware phases, the tool observer, the transition listener and the
-  # per-turn Context source -- travel as ONE {Lain::Agent::Instrumentation}
-  # value. They were seven slots on this constructor and three Hash reifications
-  # in the CLI, each poking at the Hash with `.fetch`/`.slice`/`.merge`.
+  # per-turn Context source -- travel as ONE {Lain::Agent::Instrumentation}.
   describe "instrumentation" do
     let(:log) { [] }
     let(:journal) { RecordingChannel.new }
@@ -3456,150 +3303,6 @@ RSpec.describe Lain::Agent do
       expect { a.ask("hi") }.not_to raise_error
       expect(a.timeline.to_a.size).to eq(2)
     end
-
-    # Both styles are valid; saying the same thing twice is not. The refusal is
-    # flat, because the value carries every one of the seven.
-    %i[journal model_middleware tool_middleware turn_middleware
-       tool_observer transition_listener pipeline_source].each do |member|
-      it "refuses instrumentation: passed alongside the legacy #{member}:" do
-        expect do
-          described_class.new(toolset:, context:, provider: CoreGraph.provider,
-                              instrumentation: Lain::Agent::Instrumentation.new,
-                              member => Lain::Agent::Instrumentation.new.public_send(member))
-        end.to raise_error(ArgumentError, /instrumentation:.*#{member}:/m)
-      end
-    end
-
-    # Every wiring keyword this constructor does not name lands in the
-    # instrumentation resolver, which is therefore the only place a wiring typo
-    # can be answered. It has to answer with the route to the fix: naming
-    # `providr:` back at the caller without naming `provider:` is what Ruby's
-    # own `unknown keyword:` does. It is also the ONLY vocabulary refusal
-    # reachable from here: the collaborator keywords are named on the signature,
-    # so Ruby polices them and nothing behind them can ever be tripped.
-    it "answers a typo with the keyword the caller meant, not just the typo" do
-      message = begin
-        described_class.new(toolset:, context:, providr: CoreGraph.provider)
-        raise "expected an ArgumentError, and none was raised"
-      rescue ArgumentError => e
-        e.message
-      end
-
-      expect(message).to include("providr:")
-      expect(message).to include("provider:", "journal:", "pipeline_source:")
-    end
-
-    # `handler:` and `provider:` are NOT instrumentation members -- they are
-    # collaborator INGREDIENTS -- so naming them beside a value that carries
-    # the phases those collaborators run in is the ordinary wiring, not a clash.
-    it "composes with the collaborator ingredients it is not one of" do
-      a = described_class.new(
-        toolset:, context:, provider: echoing_provider,
-        handler: Lain::Effect::Handler::Mock.new(results: { "echo" => "from the mock" }),
-        instrumentation: Lain::Agent::Instrumentation.new(
-          tool_middleware: Lain::Middleware::Stack.new([T22Instrumentation::Tap.new(log, :tool)])
-        )
-      )
-      a.ask("hi")
-
-      expect(log).to eq([:tool])
-      expect(a.timeline.to_a[2].content.map { |block| block["content"] }).to eq(["from the mock"])
-    end
-
-    # The compatibility statement, measured in BYTES rather than reasoned about:
-    # the legacy keywords build the same value, so the two construction styles
-    # commit the same Timeline. `Canonical` bytes serve turn hashing AND
-    # prompt-cache stability, so a divergence here would surface as an
-    # unexplained cache miss and never as an error.
-    it "commits a byte-identical Timeline whether written as one value or as the legacy keywords" do
-      digests = %i[value legacy].map do |style|
-        wiring = case style
-                 when :value then { instrumentation: Lain::Agent::Instrumentation.new(journal:) }
-                 when :legacy then { journal: }
-                 end
-        a = described_class.new(toolset:, context:, provider: echoing_provider, **wiring)
-        a.ask("hi")
-        a.timeline.to_a.map(&:digest)
-      end
-
-      # Four turns on BOTH -- user, tool_use, tool_result, text -- so the
-      # equality is two real conversations agreeing, not two empty walks.
-      expect(digests.map(&:size)).to eq([4, 4])
-      expect(digests.uniq.size).to eq(1)
-    end
-  end
-
-  # `#wire_callers` resolves both halves of the two construction styles onto
-  # plain readers -- @model_caller/@tool_runner/@accounting -- kept private for
-  # the reason the public surface at the top of this file is a curated list:
-  # what the loop drives is not part of it.
-  describe "wire_callers" do
-    # The point of resolving eagerly (agent.rb wire_callers' comment) is that a
-    # wiring mistake is an error AT CONSTRUCTION, never deferred to the first
-    # turn. No #ask happens in this example -- the raise has to come out of
-    # `described_class.new` itself, which is only possible if #wire_callers
-    # resolves both halves there rather than lazily on first use.
-    it "still raises during initialize, before any turn runs, on a wiring mistake" do
-      expect do
-        described_class.new(toolset:, context:, provider: CoreGraph.provider,
-                            instrumentation: Lain::Agent::Instrumentation.new,
-                            journal: RecordingChannel.new)
-      end.to raise_error(ArgumentError, /instrumentation:.*journal:/m)
-    end
-
-    # The instrumentation clash above resolves inside `Instrumentation.resolve`,
-    # which runs FIRST -- so it raises even if the collaborator half were
-    # resolved lazily, and does not by itself prove that half is eager. This
-    # example trips a mistake in the collaborator half instead (model_caller:
-    # alongside the provider: it would have been built from, INGREDIENTS's own
-    # clash table) and demands the same thing: no #ask, the raise comes out of
-    # `described_class.new` itself.
-    it "still raises during initialize on a double-wiring mistake between collaborators" do
-      model_caller = Lain::Agent::ModelCaller.new(provider: CoreGraph.provider)
-
-      expect do
-        described_class.new(toolset:, context:, model_caller:,
-                            provider: CoreGraph.provider)
-      end.to raise_error(ArgumentError, /model_caller.*provider/m)
-    end
-
-    # The readers answer the same objects a caller injected -- not
-    # copies, not rebuilt ones. Private (constraint 2), so reached with #send
-    # rather than a public call, same as the two other specs (subagent_spec.rb,
-    # wiring_spec.rb) that reach this seam from outside.
-    it "answers model_caller, tool_runner and accounting as the injected doubles" do
-      model_caller = Lain::Agent::ModelCaller.new(provider: CoreGraph.provider)
-      tool_runner = Lain::Agent::ToolRunner.new(handler: Lain::Effect::Handler::Mock.new, toolset:)
-      accounting = Lain::Agent::Accounting.new
-      a = described_class.new(toolset:, context:, model_caller:, tool_runner:, accounting:)
-
-      expect(a.send(:model_caller)).to equal(model_caller)
-      expect(a.send(:tool_runner)).to equal(tool_runner)
-      expect(a.send(:accounting)).to equal(accounting)
-    end
-
-    it "still delegates #usage to the injected accounting's cumulative usage" do
-      accounting = Lain::Agent::Accounting.new
-      accounting.observe(text_response(usage: Lain::Usage.new(input_tokens: 40, output_tokens: 2)), digest: "seed")
-      a = described_class.new(toolset:, context:, accounting:,
-                              model_caller: Lain::Agent::ModelCaller.new(
-                                provider: CoreGraph.provider
-                              ))
-
-      expect(a.usage).to equal(accounting.usage)
-    end
-
-    # Constraint 2's ask, verified rather than assumed: the delegation must not
-    # widen Agent's public surface as a side effect of a private-wiring
-    # readability refactor. `public_instance_methods(false)`/
-    # `private_instance_methods(false)` are scoped to methods `delegate`
-    # defines directly on Agent (not inherited ones), which is exactly where a
-    # stray public delegate would show up.
-    it "keeps model_caller, tool_runner and accounting off Agent's public surface" do
-      expect(described_class.public_instance_methods(false)).not_to include(:model_caller, :tool_runner,
-                                                                            :accounting)
-      expect(described_class.private_instance_methods(false)).to include(:model_caller, :tool_runner, :accounting)
-    end
   end
 
   describe "a round budget" do
@@ -3618,7 +3321,8 @@ RSpec.describe Lain::Agent do
     end
 
     def window_agent(*responses)
-      described_class.new(provider: CoreGraph.provider(*responses), journal:,
+      described_class.new(provider: CoreGraph.provider(*responses),
+                          instrumentation: Lain::Agent::Instrumentation.new(journal:),
                           toolset: CoreGraph.toolset([Lain::Tools::ReadFile.new, Lain::Tools::EditFile.new]),
                           context: CoreGraph.context(model: "qwen3-coder:30b", max_tokens: 16_384),
                           context_window: Lain::ContextWindow.new(windows: { "qwen3" => 32_768 }),
@@ -3657,7 +3361,8 @@ RSpec.describe Lain::Agent do
         rooms << room
         Lain::Tool::RoundBudget::Limit.new(bytes: 1_000_000, scope: "spy")
       end
-      a = described_class.new(provider: CoreGraph.provider(fifteen_reads, text_response), journal:,
+      a = described_class.new(provider: CoreGraph.provider(fifteen_reads, text_response),
+                              instrumentation: Lain::Agent::Instrumentation.new(journal:),
                               toolset: CoreGraph.toolset([Lain::Tools::ReadFile.new]),
                               context: CoreGraph.context(model: "qwen3-coder:30b", max_tokens: 16_384),
                               context_window: Lain::ContextWindow.new(windows: { "qwen3" => 32_768 }),
@@ -3716,7 +3421,9 @@ RSpec.describe Lain::Agent do
 
     def run_round(**options)
       agent = described_class.new(provider:, toolset: CoreGraph.toolset([EchoTool.new]), context:, handler:,
-                                  tool_middleware: Lain::Middleware::Stack.new([probe]), **options)
+                                  instrumentation: Lain::Agent::Instrumentation.new(
+                                    tool_middleware: Lain::Middleware::Stack.new([probe])
+                                  ), **options)
       agent.ask("go")
       agent
     end

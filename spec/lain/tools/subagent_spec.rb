@@ -2732,7 +2732,9 @@ RSpec.describe Lain::Tools::Subagent do
       Lain::Agent.new(provider: mock(*responses), toolset: Lain::Toolset.new([EchoTool.new, tool]),
                       context: Lain::Context.new(model: "parent", max_tokens: 256),
                       timeline: Lain::Dag::Factory.timeline(store:),
-                      budget: Lain::Budget.ceilings(tokens:).with(depth: 1), spend: Lain::Budget::Shared.new, journal:)
+                      budget: Lain::Budget.ceilings(tokens:).with(depth: 1),
+                      accounting: Lain::Agent::Accounting.new(journal:, spend: Lain::Budget::Shared.new),
+                      instrumentation: Lain::Agent::Instrumentation.new(journal:))
     end
 
     it "counts a child's tokens against the parent's ceiling" do
@@ -4253,7 +4255,7 @@ RSpec.describe Lain::Tools::Subagent do
       # nested spawner's stop keeps no pin past the close.
       it "drops a nested spawner's snapshot pin at close, and keeps the run's own", :seam do
         repo = File.join(leases_root, "repo")
-        FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", FileUtils.mkdir_p(repo).first)
+        SeedRepo.into(repo, {})
         worktrees = SubagentSpecGitWorktrees.new(repo, File.join(leases_root, "w"))
         git_leases = Lain::Isolation::Leases.new(backend: worktrees)
         root = build_subagent(provider: mock(*cwd_rounds("r0", "r1")), toolset: cwd_only,
@@ -4977,9 +4979,11 @@ RSpec.describe Lain::Tools::Subagent do
         agent = Lain::Agent.new(
           provider: mock(tool_response(["tu_1", "subagent", { "prompt" => "go" }]), text_response("parent done")),
           context: session_context, toolset: Lain::Toolset.new([tool]), timeline: Lain::Dag::Factory.timeline(store:),
-          turn_middleware: Lain::Middleware::Stack.new([Lain::Middleware::JournalTurns.new(
-            scribe:, timeline: -> { agent.timeline }
-          )])
+          instrumentation: Lain::Agent::Instrumentation.new(
+            turn_middleware: Lain::Middleware::Stack.new([Lain::Middleware::JournalTurns.new(
+              scribe:, timeline: -> { agent.timeline }
+            )])
+          )
         )
 
         agent.ask("spawn one")
@@ -5868,7 +5872,7 @@ RSpec.describe Lain::Tools::Subagent do
 
     # A repository on an issue branch two commits over `epic/demo`, leased as the checkout the reviewer is cut in.
     def issue_branch_over_epic(dir)
-      FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", dir)
+      SeedRepo.into(dir, {})
       SeedRepo.git(dir, "branch", "epic/demo")
       SeedRepo.git(dir, "switch", "--quiet", "-c", "issue/a")
       FileUtils.mkdir_p(File.join(dir, "docs"))
@@ -5936,7 +5940,7 @@ RSpec.describe Lain::Tools::Subagent do
 
     it "adds nothing when the issue branch changes nothing over the epic" do
       Dir.mktmpdir("lain-reviewer-change") do |dir|
-        FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", dir)
+        SeedRepo.into(dir, {})
         SeedRepo.git(dir, "branch", "epic/demo")
 
         expect(prompt_text_of(dir, answer:)).to eq("review it")
@@ -5948,7 +5952,7 @@ RSpec.describe Lain::Tools::Subagent do
 
       it "reads a binary file, a rename and a name with a tab sensibly" do
         Dir.mktmpdir("lain-reviewer-change") do |dir|
-          FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", dir)
+          SeedRepo.into(dir, {})
           File.write(File.join(dir, "old.txt"), "1\n2\n3\n4\n5\n6\n")
           commit_all(dir, "old")
           SeedRepo.git(dir, "branch", "epic/demo")
@@ -5965,7 +5969,7 @@ RSpec.describe Lain::Tools::Subagent do
 
       it "caps the list and says how many files it leaves out" do
         Dir.mktmpdir("lain-reviewer-change") do |dir|
-          FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", dir)
+          SeedRepo.into(dir, {})
           SeedRepo.git(dir, "branch", "epic/demo")
           57.times { |n| File.write(File.join(dir, format("f%02d.txt", n)), "x\n") }
           commit_all(dir, "many")
@@ -6359,14 +6363,14 @@ RSpec.describe Lain::Tools::Subagent do
     end
 
     it "starts a child's model stack with the configured middleware" do
-      stack = children_built(middleware: configured).first[:model_middleware]
+      stack = children_built(middleware: configured).first[:instrumentation].model_middleware
 
       expect(stack.to_a.map(&:class))
         .to eq([stamp, Lain::Middleware::RequestBudget, Lain::Middleware::ResolveAttachments])
     end
 
     it "starts a child's turn stack with the configured middleware" do
-      stack = children_built(middleware: configured).first[:turn_middleware]
+      stack = children_built(middleware: configured).first[:instrumentation].turn_middleware
 
       expect(stack.to_a.map(&:class)).to eq([stamp, Lain::Middleware::WrapUp, Lain::Middleware::JournalTurns])
     end
@@ -6375,7 +6379,7 @@ RSpec.describe Lain::Tools::Subagent do
       tool = build_subagent(provider: mock(text_response("one"), text_response("two")), middleware: configured)
       stacks = []
       allow(Lain::Agent).to receive(:new).and_wrap_original do |original, **kwargs|
-        original.call(**kwargs).tap { stacks << kwargs[:model_middleware].to_a.first }
+        original.call(**kwargs).tap { stacks << kwargs[:instrumentation].model_middleware.to_a.first }
       end
 
       2.times { tool.run("look") }
@@ -6391,9 +6395,9 @@ RSpec.describe Lain::Tools::Subagent do
     end
 
     it "keeps today's stacks for a seam built with no middleware" do
-      built = children_built.first
+      built = children_built.first[:instrumentation]
 
-      expect([built[:model_middleware].to_a.map(&:class), built[:turn_middleware].to_a.map(&:class)])
+      expect([built.model_middleware.to_a.map(&:class), built.turn_middleware.to_a.map(&:class)])
         .to eq([[Lain::Middleware::RequestBudget, Lain::Middleware::ResolveAttachments],
                 [Lain::Middleware::WrapUp, Lain::Middleware::JournalTurns]])
     end

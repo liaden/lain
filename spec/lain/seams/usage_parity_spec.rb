@@ -56,7 +56,7 @@ RSpec.describe "StatusFeed x Agent::Accounting token parity", :seam do
                              usage: usage(input: 1_400, output: 60, cache_creation: 300))],
       toolset: Lain::Toolset.new([EchoTool.new]),
       context: Lain::Context.new(model: "claude-x", max_tokens: 1024),
-      journal: feed, prompt: "echo hi"
+      instrumentation: Lain::Agent::Instrumentation.new(journal: feed), prompt: "echo hi"
     )
 
     expect(agent.usage.total_tokens).to eq(2_820)

@@ -160,7 +160,7 @@ RSpec.describe Lain::Arm::Driver do
         ),
         toolset: Lain::Toolset.new([]),
         context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 256),
-        timeline: base_timeline || timeline, workspace:, journal:
+        timeline: base_timeline || timeline, workspace:, instrumentation: Lain::Agent::Instrumentation.new(journal:)
       )
     end
   end
@@ -198,7 +198,7 @@ RSpec.describe Lain::Arm::Driver do
         provider: Lain::Provider::Mock.new(responses: [text_response("done", model: response_model, usage:)]),
         toolset: Lain::Toolset.new([]),
         context: Lain::Context.new(model:, max_tokens: 256),
-        timeline: base_timeline || timeline, workspace:, journal:
+        timeline: base_timeline || timeline, workspace:, instrumentation: Lain::Agent::Instrumentation.new(journal:)
       )
     end
   end
@@ -428,7 +428,7 @@ RSpec.describe Lain::Arm::Driver do
           provider: Lain::Provider::Mock.new(responses: [text_response("done", model: "claude-sonnet-4", usage:)]),
           toolset: Lain::Toolset.new([]),
           context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 256),
-          timeline: base_timeline || timeline, workspace:, journal:
+          timeline: base_timeline || timeline, workspace:, instrumentation: Lain::Agent::Instrumentation.new(journal:)
         )
       end
     end
@@ -470,7 +470,7 @@ RSpec.describe Lain::Arm::Driver do
           provider: Lain::Provider::Mock.new(responses: [text_response("done", model: "claude-sonnet-4", usage:)]),
           toolset: Lain::Toolset.new([]),
           context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 256),
-          timeline: base_timeline || timeline, workspace:, journal:
+          timeline: base_timeline || timeline, workspace:, instrumentation: Lain::Agent::Instrumentation.new(journal:)
         )
       end
 
@@ -718,7 +718,7 @@ RSpec.describe Lain::Arm::Driver do
           provider: Lain::Provider::Mock.new(responses: [text_response(queue.shift, model: "claude-sonnet-4")]),
           toolset: Lain::Toolset.new([]),
           context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 256),
-          timeline: base_timeline || timeline, workspace:, journal:
+          timeline: base_timeline || timeline, workspace:, instrumentation: Lain::Agent::Instrumentation.new(journal:)
         )
       end
     end
@@ -824,7 +824,7 @@ END")
           provider: Lain::Provider::Mock.new(responses: [text_response(text, stop_reason:)]),
           toolset: Lain::Toolset.new([]),
           context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 256),
-          timeline: base_timeline || timeline, workspace:, journal:
+          timeline: base_timeline || timeline, workspace:, instrumentation: Lain::Agent::Instrumentation.new(journal:)
         )
       end
     end

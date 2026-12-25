@@ -365,7 +365,7 @@ END", model: "claude-sonnet-4",
         )
         Lain::Agent.new(provider:, toolset: Lain::Toolset.new([]),
                         context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 128),
-                        journal:, workspace:, timeline:)
+                        instrumentation: Lain::Agent::Instrumentation.new(journal:), workspace:, timeline:)
       end
     end
     let(:grader) { Lain::Grader::Fixture.new("open") { |fixture| fixture.check("never") { |_timeline| false } } }

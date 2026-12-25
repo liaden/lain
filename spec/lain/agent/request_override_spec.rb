@@ -195,7 +195,8 @@ RSpec.describe Lain::Agent::RequestOverride do
   describe "Scenario: commit semantics unchanged" do
     def run(events, request_override:)
       provider = Lain::Provider::Mock.new(responses:)
-      agent = Lain::Agent.new(provider:, toolset:, context:, journal: events, request_override:)
+      agent = Lain::Agent.new(provider:, toolset:, context:,
+                              instrumentation: Lain::Agent::Instrumentation.new(journal: events), request_override:)
       agent.ask("hi")
       agent
     end

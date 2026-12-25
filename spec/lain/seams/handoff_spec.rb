@@ -269,8 +269,10 @@ RSpec.describe "a handoff when no cut can make room", :seam do
 
   def agent(pipeline_source)
     budget = Lain::Middleware::RequestBudget.new(journal:, compaction: pipeline_source)
-    Lain::Agent.new(provider:, toolset:, context:, session:, journal:, pipeline_source:,
-                    model_middleware: Lain::Middleware::Stack.new([budget]))
+    Lain::Agent.new(provider:, toolset:, context:, session:,
+                    instrumentation: Lain::Agent::Instrumentation.new(
+                      journal:, pipeline_source:, model_middleware: Lain::Middleware::Stack.new([budget])
+                    ))
   end
 
   # Two exchanges, none of them droppable under keep_last twenty. The next

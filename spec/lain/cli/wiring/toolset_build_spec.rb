@@ -267,7 +267,8 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       spend.reserve { Lain::Budget::Ceilings::UNLIMITED }
            .settle(Lain::Budget::Spent.zero.with(usage: Lain::Usage.new(input_tokens: 700)))
       chat = Lain::Agent.new(provider: Lain::Provider::Mock.new, toolset: Lain::Toolset.new([]),
-                             context: Lain::Context.new(model: "m", max_tokens: 64), spend:)
+                             context: Lain::Context.new(model: "m", max_tokens: 64),
+                             accounting: Lain::Agent::Accounting.new(spend:))
 
       reported = build_with({}, agent: -> { chat }).build(recorder, ask_human:).fetch("session_usage").call({}, nil)
 
@@ -1692,7 +1693,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
 
       it "runs a leased child's bash in the lease's own unit, with the chat's checkout absent" do
         bwrapped
-        FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", root)
+        SeedRepo.into(root, {})
         worktrees = Lain::Isolation::Worktree.new(
           repo_root: root, root: File.join(paths.state_home, "worktrees"), paths:,
           base: Lain::Isolation::WorkingBranch.checked_out(repo_root: root)
@@ -1782,7 +1783,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       end
 
       def seeded_worktrees
-        FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", root)
+        SeedRepo.into(root, {})
         Lain::Isolation::Worktree.new(repo_root: root, root: File.join(paths.state_home, "worktrees"), paths:,
                                       base: Lain::Isolation::WorkingBranch.checked_out(repo_root: root))
       end
@@ -1834,7 +1835,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
 
       it "runs an epic issue child's bash in its lease's own unit" do
         bwrapped
-        FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", root)
+        SeedRepo.into(root, {})
         worktrees = Lain::Isolation::Worktree.new(
           repo_root: root, root: File.join(paths.state_home, "worktrees"), paths:,
           base: Lain::Isolation::WorkingBranch.checked_out(repo_root: root)
@@ -2196,14 +2197,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
                                            text_response("APPROVE"), text_response("settled")])
     end
     let(:judged_backend) do
-      Class.new(Lain::CLI::Backend) do
-        def initialize(options, mock:, **)
-          super(options, **)
-          @mock = mock
-        end
-
-        def provider(**) = @mock
-      end.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider, root: project_root)
+      OfflineBackend.over(provider, root: project_root)
     end
 
     before do
@@ -2422,7 +2416,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
 
     def commit_all(dir) = SeedRepo.git(dir, "commit", "-qam", "seed")
 
-    def committed_repo(dir) = FileUtils.cp_r("#{SeedRepo.at("seed.rb" => "1\n")}/.", dir)
+    def committed_repo(dir) = SeedRepo.into(dir, { "seed.rb" => "1\n" })
 
     def spawned(ordinal) = Lain::Isolation::WorkerId.spawned(role: "subagent", ordinal:).to_s
 
@@ -2782,16 +2776,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         end
       end
 
-      let(:offline_backend_class) do
-        Class.new(Lain::CLI::Backend) do
-          def initialize(options, mock:, root: Dir.pwd)
-            super(options, root:)
-            @mock = mock
-          end
-
-          def provider(**) = @mock
-        end
-      end
+      in_tmpdir :@offline_root, prefix: "lain-offline-backend"
       let(:wired_provider) do
         Lain::Provider::Mock.new(responses: [tool_response(["r1", "subagent", { "prompt" => "go deeper" }]),
                                              text_response("looked")])
@@ -2802,7 +2787,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal), options: { grace: 5 }, chronicle: Lain::CLI::Chronicle::Null.new,
                                        status_feed: instance_double(Lain::StatusFeed, bind_store: nil))
         recorder, session = wiring.run_state(nil)
-        backend = offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: wired_provider)
+        backend = OfflineBackend.over(wired_provider, root: @offline_root)
         [wiring.wire_agent(channel: Lain::Channel.new, recorder:, session:, backend:), wiring.send(:toolset_build)]
       end
 

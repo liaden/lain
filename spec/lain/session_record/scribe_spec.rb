@@ -42,9 +42,9 @@ RSpec.describe Lain::SessionRecord::Scribe do
     agent = Lain::Agent.new(
       provider: Lain::Provider::Mock.new(responses:), context:, toolset:,
       timeline: Lain::Dag::Factory.timeline(store:),
-      turn_middleware: Lain::Middleware::Stack.new(
+      instrumentation: Lain::Agent::Instrumentation.new(turn_middleware: Lain::Middleware::Stack.new(
         [Lain::Middleware::JournalTurns.new(scribe:, timeline: -> { agent.timeline })]
-      )
+      ))
     )
   end
 

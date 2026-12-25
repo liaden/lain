@@ -76,7 +76,7 @@ RSpec.describe "a session does not dirty the project it runs in", :seam do
     journal = Lain::CLI::JournalTee.new(Lain::Journal.new(io: StringIO.new), feed)
     record_run([text_response("done", usage: Lain::Usage.new(input_tokens: 12, output_tokens: 3))],
                toolset: Lain::Toolset.new, context: Lain::Context.new(model: "sonnet", max_tokens: 256),
-               journal:, prompt: "say done")
+               instrumentation: Lain::Agent::Instrumentation.new(journal:), prompt: "say done")
     feed
   end
 

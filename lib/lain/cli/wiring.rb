@@ -595,9 +595,7 @@ module Lain
                         budget: backend.ceilings.with(depth: 1), # one level of children below the chat
                         **shown(board, channel), mailbox: notes.mailbox, judge_prefetch: board.judge_prefetch,
                         **snapshotting(board, session:, journal: chronicle.record_journal, channel:),
-                        **backing(backend, channel, -> { agent.timeline }, board:)).tap do |built|
-          agent = built
-        end
+                        **backing(backend, channel, -> { agent.timeline }, board:)).tap { |built| agent = built }
       end
 
       def live_handler(board, channel, views)
@@ -668,11 +666,15 @@ module Lain
         window = backend.context_window
         telemetry = mount.instrumentation
         # `turn_landed` is the chat agent's alone, because a child shares the response log its provider spools into.
-        { provider:, context_window: window, spend: backend.attachment.spend, turn_landed: -> { chronicle.turn_landed },
+        { provider:, context_window: window, turn_landed: -> { chronicle.turn_landed },
+          accounting: books(telemetry, backend),
           instrumentation: telemetry.with(tool_middleware: ToolGuard.stack(chronicle, board),
                                           turn_middleware: turn_phase(timeline, window, backend.middleware),
                                           model_middleware: model_phase(telemetry, backend.middleware)) }
       end
+
+      # The chat's usage lands where its turns do, and counts against the run's one shared spend.
+      def books(telemetry, backend) = Agent::Accounting.new(journal: telemetry.journal, spend: backend.attachment.spend)
 
       # The model stack, with the request budget OUTERMOST, so the refusal it
       # translates is the one every other member has already let pass. Composed

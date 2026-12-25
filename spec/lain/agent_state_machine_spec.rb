@@ -30,7 +30,7 @@ RSpec.describe Lain::Agent do
   describe "declared moves" do
     it "starts in awaiting_user without announcing a transition" do
       listener = recording_listener.new
-      a = agent(text_response, transition_listener: listener)
+      a = agent(text_response, instrumentation: Lain::Agent::Instrumentation.new(transition_listener: listener))
 
       expect(a.state).to eq(:awaiting_user)
       expect(listener.seen).to be_empty
@@ -131,7 +131,7 @@ RSpec.describe Lain::Agent do
     it "fires with from/to/event for each move of a tool-using run" do
       listener = recording_listener.new
       a = agent([tool_response(["tu_1", "echo", { "text" => "x" }]), text_response],
-                transition_listener: listener)
+                instrumentation: Lain::Agent::Instrumentation.new(transition_listener: listener))
       a.ask("hi")
 
       expect(listener.seen).to eq(
@@ -147,7 +147,7 @@ RSpec.describe Lain::Agent do
     it "announces pause and re-dispatch on a paused turn" do
       listener = recording_listener.new
       a = agent([text_response("", stop_reason: :pause_turn), text_response("finished")],
-                transition_listener: listener)
+                instrumentation: Lain::Agent::Instrumentation.new(transition_listener: listener))
       a.ask("hi")
 
       events = listener.seen.map { |t| t[:event] }

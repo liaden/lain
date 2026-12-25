@@ -61,7 +61,9 @@ RSpec.describe Lain::CLI::ReplMiddleware do
       agent = Lain::Agent.new(
         provider: CoreGraph.provider(tool_response(["tu_1", "echo", { "text" => "a" }])),
         toolset: CoreGraph.toolset([EchoTool.new]), context: CoreGraph.context,
-        tool_middleware: Lain::Middleware::Stack.new([SpecRaisingToolMember.new])
+        instrumentation: Lain::Agent::Instrumentation.new(
+          tool_middleware: Lain::Middleware::Stack.new([SpecRaisingToolMember.new])
+        )
       )
       ask = Lain::CLI::Repl::Ask.new(agent:, tty:, chronicle:)
 

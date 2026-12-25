@@ -53,8 +53,11 @@ RSpec.describe Lain::Bench::Session::Lineages do
       end
       Lain::Agent.new(
         provider: Lain::Provider::Mock.new(responses: [*script, text_response("done")]),
-        context: RecordedSpawnSession::CONTEXT, toolset:, journal:, timeline: CoreGraph.timeline,
-        turn_middleware: Lain::Middleware::Stack.new([Lain::Middleware::JournalTurns.new(scribe:, timeline: parent)])
+        context: RecordedSpawnSession::CONTEXT, toolset:, timeline: CoreGraph.timeline,
+        instrumentation: Lain::Agent::Instrumentation.new(
+          journal:, turn_middleware: Lain::Middleware::Stack.new([Lain::Middleware::JournalTurns.new(scribe:,
+                                                                                                     timeline: parent)])
+        )
       )
     end
 

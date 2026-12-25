@@ -47,6 +47,11 @@ RSpec.describe "Project memory across chats", :seam do
 
   def chronicle_over(io) = Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io:))
 
+  def remembering(chronicle, recorder)
+    Lain::Agent::Instrumentation.new(journal: Lain::Memory::JournalMemoryRoot.new(journal: chronicle.durable_journal,
+                                                                                  recorder:))
+  end
+
   # One chat, start to close: the real view, the real journal decoration, the
   # real memory_write tool, and the recorded NDJSON it leaves behind.
   def chat(responses, io: StringIO.new, resumed: nil)
@@ -57,8 +62,7 @@ RSpec.describe "Project memory across chats", :seam do
     chronicle.start(context:, toolset:, resumed: resumed_start(resumed), sections: SessionSections.complete)
     provider = Lain::Provider::Mock.new(responses:)
     agent = Lain::Agent.new(provider:, context:, toolset:, session:,
-                            journal: Lain::Memory::JournalMemoryRoot.new(journal: chronicle.durable_journal,
-                                                                         recorder:),
+                            instrumentation: remembering(chronicle, recorder),
                             timeline: resumed&.timeline || Lain::Dag::Factory.timeline(store: Lain::Dag::Factory.store))
     agent.ask("go")
     chronicle.catch_up(agent.timeline)

@@ -67,15 +67,17 @@ end
 # is made inside the launch block, while the lease is live, because that is the
 # work a reap has to save.
 class WiringSpecCrashedWorker
+  include SeedGit
+
   attr_reader :commit
 
   def initialize(worker_env)
     @worker_env = worker_env
     dir = worker_env.cwd
     File.write(File.join(dir, "crashed.txt"), "work a crash left behind\n")
-    git(dir, "add", "-A")
-    git(dir, "commit", "-q", "-m", "crashed work")
-    @commit = git(dir, "rev-parse", "HEAD")
+    seed_git(dir, "add", "-A")
+    seed_git(dir, "commit", "-q", "-m", "crashed work")
+    @commit = seed_git(dir, "rev-parse", "HEAD")
     @stopped = false
   end
 
@@ -90,10 +92,6 @@ class WiringSpecCrashedWorker
   def stopped? = @stopped
 
   def dead? = true
-
-  private
-
-  def git(dir, *) = SeedRepo.git(dir, *).stdout.strip
 end
 
 # Counts the calls to `#start` and is otherwise the chronicle it wraps. The
@@ -368,16 +366,6 @@ RSpec.describe Lain::CLI::Wiring do
   # Backend's; only the network edge swaps for Provider::Mock, so the whole
   # chat assembly is exercised offline exactly as the exe wires it (the
   # extracted Repl is constructible without the exe).
-  let(:offline_backend_class) do
-    Class.new(Lain::CLI::Backend) do
-      def initialize(options, mock:, root: Dir.pwd, **)
-        super(options, root:, **)
-        @mock = mock
-      end
-
-      def provider(**) = @mock
-    end
-  end
 
   # What the default Context asks of a provider, read off a Context rather than
   # a snapshot: the answer belongs to the pipeline in effect.
@@ -391,8 +379,7 @@ RSpec.describe Lain::CLI::Wiring do
   end
   let(:backend_root) { project_dir }
   let(:backend) do
-    offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: mock_provider,
-                                                                                  root: backend_root)
+    OfflineBackend.over(mock_provider, root: backend_root)
   end
   # A provider that answers BOTH questions the occupancy pin below needs of
   # one: what window it is serving (`Provider#context_window_tokens`, which the
@@ -438,8 +425,7 @@ RSpec.describe Lain::CLI::Wiring do
   # A second Wiring in one example needs its own Backend: a Backend's egress
   # literals bind once, to the first board's secrets source.
   def fresh_backend
-    offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: mock_provider,
-                                                                                  root: backend_root)
+    OfflineBackend.over(mock_provider, root: backend_root)
   end
 
   describe "the session header of a plain launch" do
@@ -519,8 +505,7 @@ RSpec.describe Lain::CLI::Wiring do
             define_method(:tags) { Struct.new(:body).new({ "models" => models.call(model) }) }
             define_method(:process_status) { Struct.new(:body).new({ "models" => [] }) }
           end.new
-          offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 },
-                                    mock: Lain::Provider::Ollama.new(transport:), root: backend_root)
+          OfflineBackend.over(Lain::Provider::Ollama.new(transport:), root: backend_root)
         end
 
         def weights_of(models)
@@ -549,8 +534,7 @@ RSpec.describe Lain::CLI::Wiring do
         end
 
         it "records the effort the context was launched with" do
-          effortful = offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64, effort: "low" },
-                                                mock: mock_provider, root: backend_root)
+          effortful = OfflineBackend.over(mock_provider, root: backend_root, options: { effort: "low" })
           wiring = new_wiring(options: { grace: 5 }, chronicle:, status_feed:)
           recorder, session = wiring.run_state(nil)
           wiring.wire_agent(channel:, recorder:, session:, backend: effortful)
@@ -567,8 +551,7 @@ RSpec.describe Lain::CLI::Wiring do
                                                journal_path: File.join(state_dir, "session.ndjson"))
           wiring = new_wiring(options: { grace: 5 }, chronicle: recording, status_feed:)
           recorder, session = wiring.run_state(nil)
-          own_backend = offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 },
-                                                  mock: mock_provider, root: backend_root)
+          own_backend = OfflineBackend.over(mock_provider, root: backend_root)
           wiring.wire_agent(channel:, recorder:, session:, backend: own_backend)
           journal_records(io).find { |r| r["type"] == "session" }.fetch("provenance")
         end
@@ -595,8 +578,7 @@ RSpec.describe Lain::CLI::Wiring do
           middleware = Lain::Config::Middleware.new(tool: [Lain::Config::Middleware::Registration.new(
             factory: WiringSpecToolStamp, args: [], kwargs: {}, block: nil, at: "/spec/config.rb:1"
           )]).trusted_by("project", "d1")
-          offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: mock_provider,
-                                                                                        root: backend_root, middleware:)
+          OfflineBackend.over(mock_provider, root: backend_root, middleware:)
         end
 
         it "holds whose trust admitted it" do
@@ -1088,8 +1070,7 @@ RSpec.describe Lain::CLI::Wiring do
         it "approves a commit in the lease the chat is rooted at", :seam do
           offering_every_layer
           upstream = File.join(File.dirname(@root), "upstream")
-          FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", upstream.tap { FileUtils.mkdir_p(_1) })
-          SeedRepo.git(upstream, "branch", "-M", "main")
+          SeedRepo.into(upstream, {})
           lease = Lain::CLI::IsolationBackend.resolve("worktree", root: upstream).acquire("wired")
           @root = lease.origin.path
 
@@ -1360,7 +1341,7 @@ RSpec.describe Lain::CLI::Wiring do
     def asked_twice(history)
       mock = Lain::Provider::Mock.new(responses: script(["t1", "curl -s http://one.invalid/x"],
                                                         ["t2", "curl -s http://two.invalid/x"]))
-      judging = offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock:, root: project_dir)
+      judging = OfflineBackend.over(mock, root: project_dir)
       recording = Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io: StringIO.new), journal_path: "history.ndjson")
       auto = new_wiring(options: { grace: 5, approval: "auto", **history }, chronicle: recording, status_feed:)
       recorder, session = auto.run_state(nil)
@@ -1390,7 +1371,7 @@ RSpec.describe Lain::CLI::Wiring do
     def judged(responses, max_cost:)
       mock = Lain::Provider::Mock.new(responses:)
       options = { provider: "ollama", model: nil, max_tokens: 64, max_cost: }
-      judging = offline_backend_class.new(options, mock:, root: project_dir)
+      judging = OfflineBackend.over(mock, root: project_dir, options:)
       auto = new_wiring(options: { grace: 5, approval: "auto" }, chronicle:, status_feed:)
       recorder, session = auto.run_state(nil)
       [auto.wire_agent(channel:, recorder:, session:, backend: judging), judging, mock]
@@ -1551,9 +1532,8 @@ RSpec.describe Lain::CLI::Wiring do
       end.new(responses: [Lain::Response.new(content: [{ "type" => "text", "text" => "settled" }],
                                              stop_reason: :end_turn)])
       recorder, session = wiring.run_state(nil)
-      agent = wiring.wire_agent(channel:, recorder:, session:, backend: offline_backend_class.new(
-        { provider: "ollama", model: nil, max_tokens: 64 }, mock: probing, root: backend_root
-      ))
+      agent = wiring.wire_agent(channel:, recorder:, session:,
+                                backend: OfflineBackend.over(probing, root: backend_root))
       turns = agent.instance_variable_get(:@instrumentation).turn_middleware
 
       agent.ask("ping", iterations: 25)
@@ -1573,9 +1553,8 @@ RSpec.describe Lain::CLI::Wiring do
       end.new(responses: [Lain::Response.new(content: [{ "type" => "text", "text" => "settled" }],
                                              stop_reason: :end_turn)])
       recorder, session = wiring.run_state(nil)
-      agent = wiring.wire_agent(channel:, recorder:, session:, backend: offline_backend_class.new(
-        { provider: "ollama", model: nil, max_tokens: 64 }, mock: probing, root: backend_root
-      ))
+      agent = wiring.wire_agent(channel:, recorder:, session:,
+                                backend: OfflineBackend.over(probing, root: backend_root))
       turns = agent.instance_variable_get(:@instrumentation).turn_middleware
       posted = []
       mailbox = wiring.send(:notes).mailbox
@@ -1644,8 +1623,7 @@ RSpec.describe Lain::CLI::Wiring do
       )
       recorder, session = wiring.run_state(nil)
       agent = wiring.wire_agent(channel:, recorder:, session:,
-                                backend: offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 },
-                                                                   mock: spending))
+                                backend: OfflineBackend.over(spending, root: backend_root))
       agent.ask("ping")
 
       report = agent.toolset.fetch("session_usage").call({}, nil)
@@ -1701,8 +1679,7 @@ RSpec.describe Lain::CLI::Wiring do
     # provider is asked, exactly as production asks it.
     it "hands the built Agent the run's own book, so #occupancy needs no keyword" do
       recorder, session = wiring.run_state(nil)
-      backend = offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 },
-                                          mock: serving_provider)
+      backend = OfflineBackend.over(serving_provider, root: backend_root)
 
       agent = wiring.wire_agent(channel:, recorder:, session:, backend:)
       agent.ask("ping")
@@ -1829,8 +1806,7 @@ RSpec.describe Lain::CLI::Wiring do
       recording_wiring = new_wiring(options: { grace: 5 }, chronicle: recording, status_feed:)
       recorder, session = recording_wiring.run_state(nil)
       recording_wiring.wire_agent(channel:, recorder:, session:,
-                                  backend: offline_backend_class.new({ provider: "ollama", model: nil,
-                                                                       max_tokens: 64 }, mock: lacking))
+                                  backend: OfflineBackend.over(lacking, root: backend_root))
 
       degraded = journal_records(io)
                  .select { |record| record["type"] == "capability_degraded" }
@@ -1954,8 +1930,7 @@ RSpec.describe Lain::CLI::Wiring do
       # own local model shares its runner, so the batch size has to follow the
       # judge onto the wire or every judgement reloads the chat's model.
       it "hands the judge the chat's runner knobs when the chat runs the judge's own model" do
-        tuned = offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64, num_batch: 2048 },
-                                          mock: mock_provider)
+        tuned = OfflineBackend.over(mock_provider, root: backend_root, options: { num_batch: 2048 })
 
         tier = wiring.secret_surface(tuned).instance_variable_get(:@oracle).instance_variable_get(:@inner)
         expect(tier.instance_variable_get(:@extra)).to eq("num_batch" => 2048)
@@ -2513,7 +2488,7 @@ RSpec.describe Lain::CLI::Wiring do
                                ])
     end
     let(:backend) do
-      offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: credential_provider)
+      OfflineBackend.over(credential_provider, root: backend_root)
     end
 
     def build_agent_and_recorder
@@ -2575,7 +2550,7 @@ RSpec.describe Lain::CLI::Wiring do
     # WAL path, and a Provider::Mock run never writes a frame.
     let(:chronicle) { Lain::CLI::Chronicle.new(journal:, journal_path: "b4-spec-fake-session.ndjson") }
     let(:backend) do
-      offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: dispatching_provider)
+      OfflineBackend.over(dispatching_provider, root: backend_root)
     end
     let(:dispatching_provider) do
       Lain::Provider::Mock.new(responses: [
@@ -2687,7 +2662,7 @@ RSpec.describe Lain::CLI::Wiring do
                                ])
     end
     let(:backend) do
-      offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: streaming_provider)
+      OfflineBackend.over(streaming_provider, root: backend_root)
     end
     # The TTY leg, recorded rather than a real SizedQueue: nothing drains it here.
     let(:channel) { RecordingChannel.new }
@@ -2844,6 +2819,13 @@ RSpec.describe Lain::CLI::Wiring do
       expect(of_type("exec").map { |arm| arm["tool_use_id"] }).to eq(["tu_bash"])
     end
 
+    it "journals the turn and runs the call through the chat's tool middleware" do
+      converse("run it")
+
+      expect(of_type("turn_usage").size).to eq(2)
+      expect(of_type("escalation").map { |record| record["tool_use_id"] }.uniq).to eq(["tu_bash"])
+    end
+
     # A chat launched without --nvim still tees onto the status feed whenever it
     # journals. The arm record is nothing that feed folds, so it must go round
     # the tee rather than through it.
@@ -2922,6 +2904,31 @@ RSpec.describe Lain::CLI::Wiring do
           end
 
           expect([rebuilt, feed.observed["run_tokens"]]).to eq([725, 725])
+        end
+      end
+
+      context "when the child spends past the chat's --max-cost" do
+        let(:mock_provider) do
+          spawn_call = ["s1", "subagent", { "prompt" => "look around", "role" => "researcher" }]
+          Lain::Provider::Mock.new(responses: [
+                                     tool_response(spawn_call, model: "qwen3:4b"),
+                                     text_response("child done", model: "claude-opus-5-5",
+                                                                 usage: Lain::Usage.new(input_tokens: 10_000)),
+                                     text_response("parent done", model: "qwen3:4b")
+                                   ])
+        end
+        let(:backend) do
+          OfflineBackend.over(mock_provider, root: backend_root, options: { max_cost: 0.01 })
+        end
+
+        it "counts the child's spend in the chat's and refuses the chat's next step" do
+          recorder, session = wiring.run_state(nil)
+          agent = wiring.wire_agent(channel:, recorder:, session:, backend:)
+          wiring.instance_variable_get(:@switchboard)
+                .mode_switch.switch(Lain::Mode.new(approval: :bypass), surface: "spec")
+
+          expect { agent.ask("look around") }.to raise_error(Lain::Budget::Exceeded)
+          expect([agent.spend.spent.dollars.amount, mock_provider.requests.size]).to eq([BigDecimal("0.04"), 2])
         end
       end
 
@@ -3061,7 +3068,7 @@ RSpec.describe Lain::CLI::Wiring do
     end
 
     let(:served_backend) do
-      offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: refusing_provider)
+      OfflineBackend.over(refusing_provider, root: backend_root)
     end
 
     def asker(over: chronicle)
@@ -3111,8 +3118,7 @@ RSpec.describe Lain::CLI::Wiring do
       end)
     end
     let(:chatty_backend) do
-      offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: chatty_provider,
-                                                                                    root: backend_root)
+      OfflineBackend.over(chatty_provider, root: backend_root)
     end
     let(:recording) do
       Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io: StringIO.new), journal_path: "prefix-chain-spec.ndjson")
@@ -3477,7 +3483,7 @@ RSpec.describe Lain::CLI::Wiring do
       # is identical every time (see {SeedRepo}). A method, not a constant --
       # a constant inside a top-level `RSpec.describe do ... end` lands on Object,
       # where a second spec file spelling the same name silently clobbers it.
-      def seed_repo(dir) = FileUtils.cp_r("#{SeedRepo.at(seed_files)}/.", dir)
+      def seed_repo(dir) = SeedRepo.into(dir, seed_files)
 
       def seed_files = { "README" => "seed\n" }
 
@@ -3619,8 +3625,7 @@ RSpec.describe Lain::CLI::Wiring do
           root, result, tip, pending = in_throwaway_repo do |repo|
             on_feat(repo)
             answer = spawn_dev(wiring_with("worktree"),
-                               backend: offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 },
-                                                                  mock: committing_provider, root: repo))
+                               backend: OfflineBackend.over(committing_provider, root: repo))
             home = Lain::Isolation::MergeCoordinator::Home.for(repo_root: repo, branch: "feat")
             [repo, answer, git_out(repo, "rev-parse", "feat"),
              Lain::Isolation::MergeCoordinator::Spool.new(home).pending]
@@ -3707,8 +3712,7 @@ RSpec.describe Lain::CLI::Wiring do
           in_throwaway_repo do |repo, _state|
             on_feat(repo, config: %(isolation lint: ["sh", "-c", "#{lint_before_rebase}"]\n))
             spawn_dev(wiring_with("worktree"),
-                      backend: offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 },
-                                                         mock: committing_provider, root: repo))
+                      backend: OfflineBackend.over(committing_provider, root: repo))
           end
 
           expect(handbacks.map(&:sync)).to eq([:synced])
@@ -3883,16 +3887,14 @@ RSpec.describe Lain::CLI::Wiring do
         wiring.conductor.close(reason: :exit)
       end
 
-      def git(*args) = SeedRepo.git(project_dir, *args).stdout
-
-      def locked_worktrees = git("worktree", "list", "--porcelain").lines.grep(/\Alocked/)
+      def locked_worktrees = seed_git(project_dir, "worktree", "list", "--porcelain").lines.grep(/\Alocked/)
 
       it "leaves no plan branch and no locked worktree in a git project" do
-        FileUtils.cp_r("#{SeedRepo.at({ "a.rb" => "one\n" })}/.", project_dir)
+        SeedRepo.into(project_dir, { "a.rb" => "one\n" })
 
         socket_tmpdir("lain-wiring-quit") { |state| quit_in_plan(File.realpath(state)) }
 
-        expect([git("for-each-ref", "refs/heads/lain/plan/"), locked_worktrees]).to eq(["", []])
+        expect([seed_git(project_dir, "for-each-ref", "refs/heads/lain/plan/"), locked_worktrees]).to eq(["", []])
         expect(opened.sole).to be_closed
       end
 
@@ -5118,8 +5120,7 @@ RSpec.describe Lain::CLI::Wiring do
         notices = []
         Lain::Provider::Admission.reset!
         with_env("OLLAMA_API_KEY" => "sk-ollama-test", "LAIN_PROVIDER_CONCURRENCY" => nil) do
-          cloud_backend = offline_backend_class.new({ provider:, model: nil, max_tokens: 64 },
-                                                    mock: mock_provider, root: backend_root)
+          cloud_backend = OfflineBackend.over(mock_provider, root: backend_root, options: { provider: })
           seen = []
           socket_tmpdir do |dir|
             wiring = new_wiring(options: { grace: 5 }, chronicle:, status_feed:,
@@ -5665,7 +5666,7 @@ RSpec.describe Lain::CLI::Wiring do
         # admissible.
         def in_repo(slug: "alpha")
           socket_tmpdir do |dir|
-            FileUtils.cp_r(File.join(SeedRepo.at("README" => "seed\n"), "."), dir)
+            SeedRepo.into(dir, {})
             commit(dir)
             create_epic(dir, slug)
             socket_tmpdir("lain-epic-state") do |state|
@@ -5830,7 +5831,7 @@ RSpec.describe Lain::CLI::Wiring do
       socket_tmpdir("lain-wiring-readers") do |dir|
         base = File.realpath(dir)
         root = File.join(base, "repo")
-        FileUtils.cp_r("#{SeedRepo.at({ "README.md" => "seed\n" })}/.", root)
+        SeedRepo.into(root, { "README.md" => "seed\n" })
         paths = Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(base, "s"), "HOME" => File.join(base, "h") })
         write_config(root, "approval timeout: 900\ntests preset: :rspec, source_roots: %w[app]\n", paths:)
         seen = []
@@ -5845,8 +5846,7 @@ RSpec.describe Lain::CLI::Wiring do
                              stdin: StringIO.new("quit\n"))
 
         with_env("HOME" => base, "XDG_STATE_HOME" => base, "XDG_CONFIG_HOME" => base) do
-          owned = offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: mock_provider,
-                                                                                                root:, paths:)
+          owned = OfflineBackend.over(mock_provider, root:, paths:)
           wiring.run(backend: owned, resumed: nil, nvim: nil)
           wiring.conductor.close(reason: :exit)
         end
@@ -6083,8 +6083,7 @@ RSpec.describe Lain::CLI::Wiring do
         middleware = Lain::Config::Middleware.new(tool: [Lain::Config::Middleware::Registration.new(
           factory: WiringSpecToolStamp, args: [], kwargs: {}, block: nil, at: "/spec/config.rb:1"
         )])
-        configured = offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 },
-                                               mock: mock_provider, root:, middleware:)
+        configured = OfflineBackend.over(mock_provider, root:, middleware:)
         wiring = wiring_over(options: { grace: 5 }, chronicle:, status_feed:,
                              project: Lain::Project.new(root:, cwd: root, kind: :project, detected_by: :flag))
         recorder, session = wiring.run_state(nil)
@@ -6108,8 +6107,7 @@ RSpec.describe Lain::CLI::Wiring do
 
     def configured_backend(root, **areas)
       middleware = configured_middleware(**areas)
-      offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 },
-                                mock: mock_provider, root:, middleware:)
+      OfflineBackend.over(mock_provider, root:, middleware:)
     end
 
     def configured_wiring(root)
@@ -6155,8 +6153,7 @@ RSpec.describe Lain::CLI::Wiring do
         spawning = Lain::Provider::Mock.new(responses: [tool_response(spawn_call),
                                                         text_response("child done"), text_response("parent done")])
         middleware = configured_middleware(model: WiringSpecInstanceStamp)
-        backend = offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 },
-                                            mock: spawning, root:, middleware:)
+        backend = OfflineBackend.over(spawning, root:, middleware:)
         wiring = configured_wiring(root)
         recorder, session = wiring.run_state(nil)
         wiring.wire_agent(channel:, recorder:, session:, backend:).ask("spawn one")
@@ -6183,8 +6180,7 @@ RSpec.describe Lain::CLI::Wiring do
         registration = Lain::Config::Middleware::Registration.new(factory: nil, args: [], kwargs: {}, block: upcase,
                                                                   at: "/spec/config.rb:1")
         middleware = Lain::Config::Middleware.new(repl: [registration])
-        backend = offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 },
-                                            mock: mock_provider, root:, middleware:)
+        backend = OfflineBackend.over(mock_provider, root:, middleware:)
         socket_tmpdir do |dir|
           wiring = wiring_over(options: { grace: 5 }, chronicle:, status_feed:,
                                stdin: StringIO.new("hi\nquit\n"),
@@ -7147,16 +7143,7 @@ RSpec.describe Lain::CLI::Wiring, "the Agent build" do
 
   describe "the switchboard memo Wiring keeps" do
     let(:status_feed) { instance_double(Lain::StatusFeed) }
-    let(:wired_backend) do
-      Class.new(Lain::CLI::Backend) do
-        def initialize(options, mock:, root: Dir.pwd)
-          super(options, root:)
-          @mock = mock
-        end
-
-        def provider(**) = @mock
-      end.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: mock_provider)
-    end
+    let(:wired_backend) { OfflineBackend.over(mock_provider, root: @root) }
 
     def wire
       recorder, session = wiring.run_state(nil)
@@ -7470,7 +7457,7 @@ RSpec.describe Lain::CLI::Wiring, "the handback a worker's work comes home on", 
     end
   end
 
-  def init_repo(dir) = FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", dir)
+  def init_repo(dir) = SeedRepo.into(dir, {})
 
   # The fleet backend a `--isolation worktree` chat resolves, reached through
   # the wiring rather than built beside it: what is under test is the handback

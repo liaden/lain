@@ -126,9 +126,9 @@ RSpec.describe Lain::Tools::AskHuman do
         provider: Lain::Provider::Mock.new(responses: [tool_response(["tu_1", "ask_human", { "question" => "db?" }]),
                                                        text_response("done")]),
         context:, toolset:, timeline: Lain::Dag::Factory.timeline(store:),
-        turn_middleware: Lain::Middleware::Stack.new(
+        instrumentation: Lain::Agent::Instrumentation.new(turn_middleware: Lain::Middleware::Stack.new(
           [Lain::Middleware::JournalTurns.new(scribe:, timeline: -> { agent.timeline })]
-        )
+        ))
       )
 
       Sync do |task|

@@ -98,7 +98,7 @@ RSpec.describe Lain::CLI::Shutdown do
 
   def build_agent(park_on:, entered:, release:, responses:, journal: Lain::Channel::Null.instance)
     provider = ControllableProvider.new(park_on:, entered:, release:, responses:)
-    Lain::Agent.new(provider:, toolset:, context:, journal:)
+    Lain::Agent.new(provider:, toolset:, context:, instrumentation: Lain::Agent::Instrumentation.new(journal:))
   end
 
   def build_coordinator(run_task:, agent:, clock:, grace: 60, **rest)

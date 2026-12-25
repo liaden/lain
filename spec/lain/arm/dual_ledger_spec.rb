@@ -19,7 +19,7 @@ RSpec.describe Lain::Arm::DualLedger do
       captured_workspaces << workspace
       Lain::Agent.new(provider: step_provider, toolset: Lain::Toolset.new([]),
                       context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 128),
-                      journal:, workspace:, timeline:)
+                      instrumentation: Lain::Agent::Instrumentation.new(journal:), workspace:, timeline:)
     end
   end
 
@@ -39,7 +39,7 @@ RSpec.describe Lain::Arm::DualLedger do
       step += 1
       Lain::Agent.new(provider: step_provider(texts[step] || texts.last), toolset: Lain::Toolset.new([]),
                       context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 128),
-                      journal:, workspace:, timeline:)
+                      instrumentation: Lain::Agent::Instrumentation.new(journal:), workspace:, timeline:)
     end
   end
 
@@ -139,7 +139,7 @@ RSpec.describe Lain::Arm::DualLedger do
       lambda do |journal:, workspace: Lain::Workspace.empty, timeline: nil, **|
         Lain::Agent.new(provider:, toolset: Lain::Toolset.new([]),
                         context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 128),
-                        journal:, workspace:, timeline:)
+                        instrumentation: Lain::Agent::Instrumentation.new(journal:), workspace:, timeline:)
       end
     end
 

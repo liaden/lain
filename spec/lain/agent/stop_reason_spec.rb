@@ -322,7 +322,7 @@ RSpec.describe Lain::Agent::StopReason, ".dropped? on a real TLS wire", :seam do
     kept = ENV.fetch("SSL_CERT_FILE", nil)
     ENV["SSL_CERT_FILE"] = cert_file
     provider = Lain::Provider::Ollama.local(api_base: "https://localhost:#{port}")
-    agent = Lain::Agent.new(model_caller: Lain::Agent::ModelCaller.new(provider:), toolset: Lain::Toolset.new([]),
+    agent = Lain::Agent.new(provider:, retrying: Lain::Agent::TransportRetry::NONE, toolset: Lain::Toolset.new([]),
                             context: Lain::Context.new(model: "m", max_tokens: 64))
     NetworkAccess.permit_loopback(port) { agent.ask("hi") }
     raise "the wire answered; nothing dropped"

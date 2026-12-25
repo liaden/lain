@@ -9,9 +9,8 @@ module Lain
     # than the tool round trip's. Agent decides WHEN to call the model (the
     # state machine's `dispatch!`); this decides HOW.
     class ModelCaller
-      # Readable so an Agent handed collaborators it did not build can check
-      # what it was wired to.
-      attr_reader :provider, :middleware
+      # The model phase, readable so a wiring's stack order can be inspected.
+      attr_reader :middleware
 
       # @param provider [Provider]
       # @param middleware [Middleware::Stack] the model phase

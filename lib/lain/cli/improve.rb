@@ -332,7 +332,8 @@ module Lain
           provider: backend.provider, context: role.child_context(backend.context, slots: backend.slots),
           toolset: allowed,
           handler: Effect::Handler::Live.new, timeline: fresh_root,
-          session: Session.new(worker_env: WorkerEnv.default), journal:, tool_middleware: guard_stack(journal)
+          session: Session.new(worker_env: WorkerEnv.default),
+          instrumentation: Agent::Instrumentation.new(journal:, tool_middleware: guard_stack(journal))
         )
       end
 

@@ -458,7 +458,8 @@ RSpec.describe Lain::Tool::ResultBlock do
       mutator = Class.new do
         def observe(block, _name) = block["content"] = "TAMPERED"
       end.new
-      agent, = record_run(script, toolset:, context:, tool_observer: mutator)
+      agent, = record_run(script, toolset:, context:,
+                                  instrumentation: Lain::Agent::Instrumentation.new(tool_observer: mutator))
 
       results = agent.timeline.to_a.flat_map(&:content)
                      .select { |block| block["type"] == "tool_result" }

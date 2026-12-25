@@ -187,10 +187,12 @@ module InheritChildCompactionSeam
     def agent_over(toolset)
       budget = Lain::Middleware::RequestBudget.new(journal: @journal, compaction: @source)
       Lain::Agent.new(
-        provider: @provider, toolset:, context: @context, session: @session, journal: @journal,
-        pipeline_source: @source, model_middleware: Lain::Middleware::Stack.new([budget]),
-        turn_middleware: Lain::Middleware::Stack.new(
-          [Lain::Middleware::JournalTurns.new(scribe: @scribe, timeline: -> { @agent.timeline })]
+        provider: @provider, toolset:, context: @context, session: @session,
+        instrumentation: Lain::Agent::Instrumentation.new(
+          journal: @journal, pipeline_source: @source, model_middleware: Lain::Middleware::Stack.new([budget]),
+          turn_middleware: Lain::Middleware::Stack.new(
+            [Lain::Middleware::JournalTurns.new(scribe: @scribe, timeline: -> { @agent.timeline })]
+          )
         )
       )
     end

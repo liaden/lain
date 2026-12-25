@@ -58,7 +58,9 @@ RSpec.describe Lain::CLI::Repl::IdleCompaction, :seam do
     Lain::Agent.new(provider: Lain::Provider::Mock.new(responses: replies + [text_response("welcome back")]),
                     toolset: Lain::Toolset.new([]),
                     context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 1024, system: "a system prompt"),
-                    journal: Lain::CLI::JournalTee.new(journal, source), session:, pipeline_source: source)
+                    instrumentation: Lain::Agent::Instrumentation.new(
+                      journal: Lain::CLI::JournalTee.new(journal, source), pipeline_source: source
+                    ), session:)
   end
 
   def types = journal_records(journal_io).map { |record| record["type"] }

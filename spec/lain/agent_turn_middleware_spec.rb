@@ -37,7 +37,7 @@ RSpec.describe "Agent turn_middleware" do
       text_response("done")
     ]
 
-    agent(responses, turn_middleware: stack).ask("hi")
+    agent(responses, instrumentation: Lain::Agent::Instrumentation.new(turn_middleware: stack)).ask("hi")
 
     expect(calls).to eq([0, 1, 2])
   end
@@ -55,7 +55,7 @@ RSpec.describe "Agent turn_middleware" do
       end
     end.new
 
-    agent(text_response, turn_middleware: Lain::Middleware::Stack.new.use(probe)).ask("hi")
+    agent(text_response, instrumentation: Lain::Agent::Instrumentation.new(turn_middleware: Lain::Middleware::Stack.new.use(probe))).ask("hi")
 
     expect(seen[:iteration]).to eq(0)
     expect(seen[:timeline]).to be_a(Lain::Dag::Factory.timeline(store: Lain::Dag::Factory.store).class)
@@ -69,7 +69,8 @@ RSpec.describe "Agent turn_middleware" do
       stack = Lain::Middleware::Stack.new.use(counting_middleware(calls))
       responses = Array.new(5) { text_response("", stop_reason: :pause_turn) }
 
-      a = agent(responses, budget: Lain::Budget.ceilings(iterations: 3), turn_middleware: stack)
+      a = agent(responses, budget: Lain::Budget.ceilings(iterations: 3),
+                           instrumentation: Lain::Agent::Instrumentation.new(turn_middleware: stack))
 
       expect { a.ask("hi") }.to raise_error(Lain::Budget::Exceeded, /3 iterations/)
       # The budget check itself lives inside the wrapped body (#step), so the
@@ -81,7 +82,8 @@ RSpec.describe "Agent turn_middleware" do
 
     it "does not conflate a budget stop with a refusal, through the turn phase" do
       stack = Lain::Middleware::Stack.new.use(Lain::Middleware::Base.new)
-      a = agent(text_response("", stop_reason: :refusal), turn_middleware: stack)
+      a = agent(text_response("", stop_reason: :refusal),
+                instrumentation: Lain::Agent::Instrumentation.new(turn_middleware: stack))
 
       expect { a.ask("hi") }.not_to raise_error
       expect(a).to be_failed
@@ -113,7 +115,9 @@ RSpec.describe "Agent turn_middleware" do
       a = Lain::Agent.new(
         provider:, toolset:, context:,
         budget: Lain::Budget.ceilings(iterations: 0),
-        turn_middleware: Lain::Middleware::Stack.new.use(short_circuit)
+        instrumentation: Lain::Agent::Instrumentation.new(
+          turn_middleware: Lain::Middleware::Stack.new.use(short_circuit)
+        )
       )
 
       # A max_iterations of 0 would raise on the very first #step if it ran;

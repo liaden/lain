@@ -44,10 +44,6 @@ RSpec.describe "the hosts a child was shown", :seam do
     )
   end
 
-  def runner(toolset)
-    Lain::Agent::ToolRunner.new(handler: Lain::Effect::Handler::Live.new, toolset:, display: journal)
-  end
-
   def journaling(timeline)
     Lain::Middleware::Stack.new([Lain::Middleware::JournalTurns.new(scribe:, timeline:)])
   end
@@ -57,8 +53,9 @@ RSpec.describe "the hosts a child was shown", :seam do
     tools = [SeenHostsProbe.new, yield(-> { agent.timeline })]
     toolset = Lain::Toolset.new(tools)
     agent = Lain::Agent.new(
-      provider: Lain::Provider::Mock.new(responses:), context:, toolset:, tool_runner: runner(toolset),
-      timeline: Lain::Dag::Factory.timeline(store:), turn_middleware: journaling(-> { agent.timeline })
+      provider: Lain::Provider::Mock.new(responses:), context:, toolset:, display: journal,
+      timeline: Lain::Dag::Factory.timeline(store:),
+      instrumentation: Lain::Agent::Instrumentation.new(turn_middleware: journaling(-> { agent.timeline }))
     )
     agent.ask("look around")
     scribe.catch_up(agent.timeline)

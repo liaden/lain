@@ -129,7 +129,7 @@ RSpec.describe Lain::Arm do
           provider: Lain::Provider::Mock.new(responses: [text_response("ok")]),
           toolset: Lain::Toolset.new([]),
           context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 256),
-          journal:
+          instrumentation: Lain::Agent::Instrumentation.new(journal:)
         )
       end
       grader = Lain::Grader::Fixture.new("s") { |f| f.check("a") { |timeline| !timeline.to_a.empty? } }
@@ -245,7 +245,8 @@ RSpec.describe Lain::Arm do
     def seam
       lambda do |journal:, **spawn_opts|
         spawns << spawn_opts
-        Lain::Agent.new(provider:, toolset: Lain::Toolset.new([]), journal:,
+        Lain::Agent.new(provider:, toolset: Lain::Toolset.new([]),
+                        instrumentation: Lain::Agent::Instrumentation.new(journal:),
                         context: Lain::Context.new(model: "m", max_tokens: 64),
                         timeline: spawn_opts[:timeline] || spawn_opts[:base_timeline])
       end

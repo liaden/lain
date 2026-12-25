@@ -433,7 +433,7 @@ module LiveSweepSession
                                              sections: SessionSections.complete)
     stack = Lain::Middleware::Stack.new([Lain::Middleware::JournalRequests.new(journal:)])
     agent = Lain::Agent.new(provider: Lain::Provider::Mock.new(responses: responses(topics)), toolset:, context:,
-                            journal:, model_middleware: stack)
+                            instrumentation: Lain::Agent::Instrumentation.new(journal:, model_middleware: stack))
     agent.ask("read the ledgers")
     scribe.catch_up(agent.timeline).close(reason: :exit)
     path

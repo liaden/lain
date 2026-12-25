@@ -82,7 +82,8 @@ RSpec.describe "a compaction summary laundering a tool result", :seam do
   end
 
   def compacted_chat
-    chat = Lain::Agent.new(provider:, toolset:, context:, session:, journal:, pipeline_source: source)
+    chat = Lain::Agent.new(provider:, toolset:, context:, session:,
+                           instrumentation: Lain::Agent::Instrumentation.new(journal:, pipeline_source: source))
     chat.ask("read the notes")
     2.times { |index| chat.ask("follow-up #{index}: #{"the lazy dog slept. " * 20}") }
     chat

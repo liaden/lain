@@ -116,7 +116,8 @@ RSpec.describe Lain::Arm::PlanOnly do
                                                usage: Lain::Usage.new(input_tokens: 60, output_tokens: 10))]
         ),
         toolset: Lain::Toolset.new([]),
-        context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 256), journal:
+        context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 256),
+        instrumentation: Lain::Agent::Instrumentation.new(journal:)
       )
     end
   end

@@ -240,7 +240,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     def build_agent(provider)
       stack = Lain::Middleware::Stack.new([Lain::Middleware::JournalRequests.new(journal:)])
       Lain::Agent.new(provider:, toolset: Lain::Toolset.new, context:, request_override: override,
-                      model_middleware: stack)
+                      instrumentation: Lain::Agent::Instrumentation.new(model_middleware: stack))
     end
 
     def edit_buffer(&edit)

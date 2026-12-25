@@ -330,16 +330,7 @@ RSpec.describe Lain::CLI::Repl do
   # StringIO stand in for the live edges; the Repl is constructed AND run
   # through Lain::CLI::Wiring#run -- the exe's own assembly path, minus the exe
   # -- via the injected tty seam (no send(:build_repl), no ivar pokes).
-  let(:offline_backend_class) do
-    Class.new(Lain::CLI::Backend) do
-      def initialize(options, mock:, root: Dir.pwd)
-        super(options, root:)
-        @mock = mock
-      end
-
-      def provider(**) = @mock
-    end
-  end
+  in_tmpdir :@backend_root, prefix: "lain-repl-backend"
 
   let(:mock_provider) do
     Lain::Provider::Mock.new(responses: [
@@ -347,7 +338,7 @@ RSpec.describe Lain::CLI::Repl do
                                                   stop_reason: :end_turn)
                              ])
   end
-  let(:backend) { offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: mock_provider) }
+  let(:backend) { OfflineBackend.over(mock_provider, root: @backend_root) }
 
   # A tool turn primes the chat's snapshot slot, and the default posture keeps
   # its shadow store under the state home -- so each chat gets a throwaway one.
@@ -422,7 +413,7 @@ RSpec.describe Lain::CLI::Repl do
 
     def run_headless(prompt, dir:, provider: mock_provider)
       output = StringIO.new
-      headless = offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider)
+      headless = OfflineBackend.over(provider, root: @backend_root)
       wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :none),
                                      options: { grace: 5, prompt:, non_interactive: true },
                                      chronicle: Lain::CLI::Chronicle::Null.new,
@@ -661,8 +652,7 @@ RSpec.describe Lain::CLI::Repl do
     end
 
     it "leaves nothing unsynced after an ask the provider tore" do
-      torn = offline_backend_class.new({ provider: "ollama", model: nil, max_tokens: 64 },
-                                       mock: Lain::Provider::Mock.new(responses: []))
+      torn = OfflineBackend.over(Lain::Provider::Mock.new(responses: []), root: @backend_root)
       Dir.mktmpdir { |dir| run_chat("hello?\n", dir:, chronicle:, backend: torn) }
 
       expect(before_close.last).to eq([:fsync])
@@ -2731,7 +2721,8 @@ RSpec.describe Lain::CLI::Repl do
         def context_for(base:, **) = base
       end.new
       provider = Lain::Provider::Mock.new(responses: [text_response("answered")])
-      agent = Lain::Agent.new(provider:, toolset: Lain::Toolset.new([]), context:, mailbox:, pipeline_source: source)
+      agent = Lain::Agent.new(provider:, toolset: Lain::Toolset.new([]), context:, mailbox:,
+                              instrumentation: Lain::Agent::Instrumentation.new(pipeline_source: source))
       idle = Thread.new { agent.prepare_idle }
       Thread.pass until agent.preparing?
       releaser = Thread.new do

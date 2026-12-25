@@ -41,18 +41,20 @@ module MockRecording
   # `responses`. Returns [agent, provider] -- the provider retains the Requests
   # it was actually handed, the recorded baseline. Extra kwargs flow to
   # Agent.new.
-  def record_run(responses, toolset:, context:, prompt: "please echo hi", **agent_options)
+  def record_run(responses, toolset:, context:, prompt: "please echo hi", instrumentation: Lain::Agent::Instrumentation.new,
+                 **agent_options)
     provider = Lain::Provider::Mock.new(responses:)
-    agent = Lain::Agent.new(provider:, toolset:, context:, **agent_options)
+    agent = Lain::Agent.new(provider:, toolset:, context:, instrumentation:, **agent_options)
     agent.ask(prompt)
     [agent, provider]
   end
 
   # The full record-a-session wiring: the Agent journals turn_usage, and an
   # INNERMOST JournalRequests records the bytes the provider actually received.
-  def record_journaled_run(responses, journal:, **)
+  def record_journaled_run(responses, journal:, pipeline_source: Lain::Agent::PipelineSource::Null, **)
     stack = Lain::Middleware::Stack.new([Lain::Middleware::JournalRequests.new(journal:)])
-    record_run(responses, journal:, model_middleware: stack, **)
+    record_run(responses, instrumentation: Lain::Agent::Instrumentation.new(journal:, model_middleware: stack,
+                                                                            pipeline_source:), **)
   end
 
   # What `lain chat --compact-strategy <strategy> --compact-keep <keep>` builds its compaction
@@ -78,8 +80,9 @@ module MockRecording
   def record_compacted_chat(journal:, session:, toolset:, context:, backend: compacting_backend, **)
     provider = Lain::Provider::Mock.new(responses: Array.new(6) { |index| text_response("an answer #{index} " * 40) })
     stack = Lain::Middleware::Stack.new([Lain::Middleware::JournalRequests.new(journal:)])
-    agent = Lain::Agent.new(provider:, toolset:, context:, journal:, session:, model_middleware: stack,
-                            pipeline_source: backend.pipeline_source(cache_profile: { ttl: nil }, journal:), **)
+    pipeline_source = backend.pipeline_source(cache_profile: { ttl: nil }, journal:)
+    instrumentation = Lain::Agent::Instrumentation.new(journal:, model_middleware: stack, pipeline_source:)
+    agent = Lain::Agent.new(provider:, toolset:, context:, instrumentation:, session:, **)
     6.times { |index| agent.ask("turn #{index} " * 40) }
     [agent, provider]
   end

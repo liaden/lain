@@ -96,7 +96,7 @@ RSpec.describe Lain::Middleware::JournalRequests do
         provider:,
         toolset: Lain::Toolset.new([EchoTool.new]),
         context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 1024),
-        model_middleware: Lain::Middleware::Stack.new([middleware])
+        instrumentation: Lain::Agent::Instrumentation.new(model_middleware: Lain::Middleware::Stack.new([middleware]))
       )
     end
 
@@ -135,7 +135,9 @@ RSpec.describe Lain::Middleware::JournalRequests do
         cut = Lain::Context.new(model: "claude-opus-4-8", max_tokens: 1024)
                            .with_pipeline(Lain::Context::Prune.new(keep_last: 1))
         pruned = Lain::Agent.new(provider:, toolset: Lain::Toolset.new([EchoTool.new]), context: cut,
-                                 model_middleware: Lain::Middleware::Stack.new([middleware]))
+                                 instrumentation: Lain::Agent::Instrumentation.new(
+                                   model_middleware: Lain::Middleware::Stack.new([middleware])
+                                 ))
         2.times { pruned.ask("hi") }
         expected = last_assistant_digest(pruned)
         pruned.ask("again")
