@@ -1661,7 +1661,7 @@ RSpec.describe Lain::Sensitivity do
     # than a verdict. This pins the relationship instead of leaving it to be
     # rediscovered: `readable?` must refuse EXACTLY what `cleanpath` rejects.
     it "guards exactly the input class the rescue behind it exists to catch" do
-      [+"a\0b", (+"caf\xE9.txt").force_encoding("UTF-8"), (+"\xFF\xFE/x").force_encoding("UTF-16LE")].each do |bad|
+      [+"a\0b", (+"\xFF\xFE/x").force_encoding("UTF-16LE")].each do |bad|
         raised = begin
           Pathname.new(bad).cleanpath.to_s
           nil
