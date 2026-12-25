@@ -293,9 +293,15 @@ RSpec.describe Lain::Epic::Submission do
 
     def unheard = Lain::Epic::Gate::Unheard
 
-    ["deny: the summarizer question needs a benchmark first", "no, the summarizer question needs a benchmark first",
-     "n - the summarizer question needs a benchmark first"].each do |reply|
-      it "reads #{reply.inspect} as the human's denial carrying the words after the denial word" do
+    where(:reply) do
+      [
+        ["deny: the summarizer question needs a benchmark first"],
+        ["no, the summarizer question needs a benchmark first"],
+        ["n - the summarizer question needs a benchmark first"]
+      ]
+    end
+    with_them do
+      it "reads that reply as the human's denial carrying the words after the denial word" do
         result = answer(reply)
 
         expect([result.approved?, result.surface,
@@ -322,8 +328,9 @@ RSpec.describe Lain::Epic::Submission do
       expect(answer("No. too broad").reason).to eq("too broad")
     end
 
-    ["deny:", "deny: ", "n,"].each do |reply|
-      it "reads #{reply.inspect}, a separator and nothing after it, as a reasonless denial" do
+    where(:reply) { [["deny:"], ["deny: "], ["n,"]] }
+    with_them do
+      it "reads that reply, a separator and nothing after it, as a reasonless denial" do
         result = answer(reply)
 
         expect([result.surface, result.reason]).to eq(["human", nil])
@@ -377,14 +384,25 @@ RSpec.describe Lain::Epic::Submission do
       expect(answer(nil).surface).to eq(described_class::UNANSWERED)
     end
 
-    ["yes but trim the scope", "approve it", "nothing to add", "lgtm", "holding on", "waiter"].each do |reply|
-      it "hears #{reply.inspect} as no verdict at all, carrying the words" do
+    where(:reply) do
+      [
+        ["yes but trim the scope"],
+        ["approve it"],
+        ["nothing to add"],
+        ["lgtm"],
+        ["holding on"],
+        ["waiter"]
+      ]
+    end
+    with_them do
+      it "hears that reply as no verdict at all, carrying the words" do
         expect(answer(reply)).to eq(unheard.new(words: reply, why: nil))
       end
     end
 
-    ["hold", "wait", "stop", "Hold.", "  WAIT! \n", "stop?"].each do |reply|
-      it "reads #{reply.inspect} as a held answer, approving nothing and carrying no note" do
+    where(:reply) { [["hold"], ["wait"], ["stop"], ["Hold."], ["  WAIT! \n"], ["stop?"]] }
+    with_them do
+      it "reads that reply as a held answer, approving nothing and carrying no note" do
         result = answer(reply)
 
         expect([result.verdict, result.surface]).to eq([Lain::Approval::Verdict::Hold.new, "human"])

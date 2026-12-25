@@ -120,7 +120,7 @@ RSpec.describe Lain::Sensitivity::Display do
     end
 
     it "shows no line of a private key split across two writes" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         key = OpenSSL::PKey::RSA.new(1024).to_pem
         File.write(File.join(dir, "key.pem"), key)
         half = key.bytesize / 2
@@ -143,7 +143,7 @@ RSpec.describe Lain::Sensitivity::Display do
     end
 
     it "masks an unterminated key at exit rather than flushing it raw" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         body = Array.new(1000) { |line| "#{format("%06d", line)}#{"Q" * 64}\n" }.join
         File.write(File.join(dir, "held.txt"), "-----BEGIN PRIVATE KEY-----\n#{body}")
         run_masked("cat #{dir}/held.txt")
@@ -168,7 +168,7 @@ RSpec.describe Lain::Sensitivity::Display do
     end
 
     it "streams an output past the bound masked, and still refuses it to the model" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         File.write(File.join(dir, "big.txt"), "#{"#{"a" * 99}\n" * 200}#{token}\n")
         result = run_masked("cat #{dir}/big.txt")
 

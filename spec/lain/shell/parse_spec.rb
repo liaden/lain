@@ -109,8 +109,9 @@ RSpec.describe Lain::Shell::Parse do
   # came back as four terms where bash passes ONE. Reporting them as uncovered is
   # what keeps the two readings from silently disagreeing.
   describe "a whitespace byte bash does not split on" do
-    { "\r" => "carriage return", "\f" => "form feed", "\v" => "vertical tab" }.each do |byte, name|
-      it "reports the #{name} as uncovered, since only IFS separates words" do
+    where(:byte, :name) { [["\r", "carriage return"], ["\f", "form feed"], ["\v", "vertical tab"]] }
+    with_them do
+      it "reports that name as uncovered, since only IFS separates words" do
         result = result_for("echo a#{byte}b")
         expect(result).not_to be_broken
         expect(result).not_to be_covered
@@ -231,8 +232,9 @@ RSpec.describe Lain::Shell::Parse do
   # `#dup` and `#bytesize` are messages a non-String does not answer, and they
   # run before the query does -- so the rescue has to sit outside them too.
   describe "an argument that is not a String" do
-    [nil, 42, :ls, [], { a: 1 }].each do |argument|
-      it "refuses #{argument.inspect} rather than raising" do
+    where(:argument) { [[nil], [42], [:ls], [[]], [{ a: 1 }]] }
+    with_them do
+      it "refuses that argument rather than raising" do
         result = nil
         expect { result = parse.call(argument) }.not_to raise_error
         expect(result.breakages.map(&:kind)).to eq([:unparseable])

@@ -168,8 +168,9 @@ RSpec.describe Lain::Gateway::Upstream do
       end
     end
 
-    { "a tab" => "gateway\tkey", "a carriage return" => "gateway-key\r" }.each do |shape, key|
-      it "refuses a key holding #{shape}, never quoting it" do
+    where(:shape, :key) { [["a tab", "gateway\tkey"], ["a carriage return", "gateway-key\r"]] }
+    with_them do
+      it "refuses a key of that shape, never quoting it" do
         with_env("OLLAMA_API_KEY" => key) do
           expect { ollama.forward("/api/chat", body) }.to raise_error(described_class::MissingKey) do |raised|
             expect(raised.message).to withhold(key)

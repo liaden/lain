@@ -150,7 +150,7 @@ end
 RSpec.describe Lain::Config do
   describe "the [approval] table through Config.load" do
     it "is empty when the file has no approval table" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics home: :repo\n")
 
         expect(described_class.load(root:, paths: Lain::Paths.new).approval).to eq(Lain::Config::Answers.empty)
@@ -158,7 +158,7 @@ RSpec.describe Lain::Config do
     end
 
     it "raises a named error carrying the path when an entry is misshapen" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "approval do\n  allow \"read_file\", \"README.md\"\nend\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }
@@ -167,7 +167,7 @@ RSpec.describe Lain::Config do
     end
 
     it "reads the remembered answers alongside [epics]" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, <<~RUBY)
           epics home: :repo
           approval do

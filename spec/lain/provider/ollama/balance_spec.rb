@@ -34,9 +34,18 @@ RSpec.describe Lain::Provider::Ollama::Balance do
     expect(reset_of(body(session: window(40, session_reset), weekly: window(60, weekly_reset)))).to be_nil
   end
 
-  [nil, "", [], {}, { "included" => "x" },
-   { "included" => { "session" => { "remaining_percent" => 0, "resets_at" => "soon" } } }].each do |bad|
-    it "names no reset for the unreadable body #{bad.inspect}" do
+  where(:bad) do
+    [
+      [nil],
+      [""],
+      [[]],
+      [{}],
+      [{ "included" => "x" }],
+      [{ "included" => { "session" => { "remaining_percent" => 0, "resets_at" => "soon" } } }]
+    ]
+  end
+  with_them do
+    it "names no reset for that unreadable body" do
       expect(reset_of(bad)).to be_nil
     end
   end

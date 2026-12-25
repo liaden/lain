@@ -95,9 +95,19 @@ RSpec.describe Lain::Agent::Instrumentation do
 
     # The way to take a default is to OMIT the keyword. `pipeline_source: nil`
     # used to be accepted and crash on the first render instead.
-    %i[journal model_middleware tool_middleware turn_middleware
-       tool_observer transition_listener pipeline_source].each do |member|
-      it "refuses an explicit #{member}: nil rather than reading it as the default" do
+    where(:member) do
+      [
+        [:journal],
+        [:model_middleware],
+        [:tool_middleware],
+        [:turn_middleware],
+        [:tool_observer],
+        [:transition_listener],
+        [:pipeline_source]
+      ]
+    end
+    with_them do
+      it "refuses an explicit member: nil rather than reading it as the default" do
         expect { described_class.new(member => nil) }.to raise_error(ArgumentError, /#{member}.*nil/m)
       end
     end

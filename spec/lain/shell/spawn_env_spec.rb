@@ -194,7 +194,7 @@ RSpec.describe "Shell::Out spawn sites" do
   let(:allowed) { SpawnEnvScan::ALLOWLIST.transform_values(&:first) }
 
   def scan(source)
-    Dir.mktmpdir do |dir|
+    in_tmpdir do |dir|
       File.write(File.join(dir, "a.rb"), "class A\n  def q\n#{source}\n  end\nend\n")
       SpawnEnvScan.sites(dir)
     end
@@ -213,7 +213,7 @@ RSpec.describe "Shell::Out spawn sites" do
   end
 
   it "reports a planted spawn with no environment" do
-    Dir.mktmpdir do |dir|
+    in_tmpdir do |dir|
       File.write(File.join(dir, "planted.rb"), <<~RUBY)
         class Planted
           def run = Shell::Out.new("git", "log").run_command
@@ -229,7 +229,7 @@ RSpec.describe "Shell::Out spawn sites" do
   end
 
   it "reports an env-less spawn through each widened receiver" do
-    Dir.mktmpdir do |dir|
+    in_tmpdir do |dir|
       File.write(File.join(dir, "widened.rb"), <<~RUBY)
         class Widened
           def a = @shell.call("git", "log")
@@ -243,7 +243,7 @@ RSpec.describe "Shell::Out spawn sites" do
   end
 
   it "does not report a widened receiver that passes an environment" do
-    Dir.mktmpdir do |dir|
+    in_tmpdir do |dir|
       File.write(File.join(dir, "clean.rb"), <<~RUBY)
         class Clean
           def run(git) = git.new("git", environment: {})
@@ -255,7 +255,7 @@ RSpec.describe "Shell::Out spawn sites" do
   end
 
   it "does not report a spawn that passes an environment" do
-    Dir.mktmpdir do |dir|
+    in_tmpdir do |dir|
       File.write(File.join(dir, "clean.rb"), <<~RUBY)
         class Clean
           def run = Shell::Out.new("git", "log", environment: {}).run_command
@@ -266,24 +266,59 @@ RSpec.describe "Shell::Out spawn sites" do
     end
   end
 
-  [
-    "Open3.capture2e(*argv)", 'Process.spawn(*argv, chdir: "/")', 'system("true")', 'IO.popen(["true"])',
-    "IO.popen(*argv)", "IO.popen(argv)", "`true`", "`true \#{x}`", "%x(true)",
-    'Kernel.spawn("x")', 'Kernel.system("x")', 'Kernel.exec("x")', 'Kernel.`("x")',
-    "::Process.spawn(*argv)", "::Open3.capture2e(*argv)", "::IO.popen(argv)",
-    'spawn("x")', 'exec("x")', 'self.system("x")', 'PTY.spawn("x")', "Process&.spawn(*argv)",
-    "Open3.popen3(*x)", "Open3.pipeline_start(x)",
-    "Open3.capture2e(*argv_from_env)", "Open3.capture2e(*envelope)", "Process.spawn(*respawn_argv)",
-    "Process.spawn(env_command)", "Process.spawn(@env_cmd)", "Process.spawn(environment_script)",
-    'Process.spawn("env", "x")', 'Process.spawn("/usr/bin/env ruby")', 'system("env X=1 x")',
-    "Process.spawn(\"\#{x}\")", "Process.spawn(ENV.fetch('EDITOR'), f)", "Process.spawn(@opener)",
-    'Process.spawn({ "A" => "1" }, "x")', 'Process.spawn({}, "x")', "Process.spawn(ENV.to_h, 'x')",
-    "Process.spawn(*[env, *argv])",
-    "Open3.method(:capture2e)", "Process.method(:spawn)", "Process.public_method(:spawn)",
-    "Open3.public_method(:capture2e)", "Kernel.method(:system)", "method(:system)", "method(:spawn)",
-    "IO.method(:popen)"
-  ].each do |source|
-    it "reports #{source}" do
+  where(:source) do
+    [
+      ["Open3.capture2e(*argv)"],
+      ['Process.spawn(*argv, chdir: "/")'],
+      ['system("true")'],
+      ['IO.popen(["true"])'],
+      ["IO.popen(*argv)"],
+      ["IO.popen(argv)"],
+      ["`true`"],
+      ["`true \#{x}`"],
+      ["%x(true)"],
+      ['Kernel.spawn("x")'],
+      ['Kernel.system("x")'],
+      ['Kernel.exec("x")'],
+      ['Kernel.`("x")'],
+      ["::Process.spawn(*argv)"],
+      ["::Open3.capture2e(*argv)"],
+      ["::IO.popen(argv)"],
+      ['spawn("x")'],
+      ['exec("x")'],
+      ['self.system("x")'],
+      ['PTY.spawn("x")'],
+      ["Process&.spawn(*argv)"],
+      ["Open3.popen3(*x)"],
+      ["Open3.pipeline_start(x)"],
+      ["Open3.capture2e(*argv_from_env)"],
+      ["Open3.capture2e(*envelope)"],
+      ["Process.spawn(*respawn_argv)"],
+      ["Process.spawn(env_command)"],
+      ["Process.spawn(@env_cmd)"],
+      ["Process.spawn(environment_script)"],
+      ['Process.spawn("env", "x")'],
+      ['Process.spawn("/usr/bin/env ruby")'],
+      ['system("env X=1 x")'],
+      ["Process.spawn(\"\#{x}\")"],
+      ["Process.spawn(ENV.fetch('EDITOR'), f)"],
+      ["Process.spawn(@opener)"],
+      ['Process.spawn({ "A" => "1" }, "x")'],
+      ['Process.spawn({}, "x")'],
+      ["Process.spawn(ENV.to_h, 'x')"],
+      ["Process.spawn(*[env, *argv])"],
+      ["Open3.method(:capture2e)"],
+      ["Process.method(:spawn)"],
+      ["Process.public_method(:spawn)"],
+      ["Open3.public_method(:capture2e)"],
+      ["Kernel.method(:system)"],
+      ["method(:system)"],
+      ["method(:spawn)"],
+      ["IO.method(:popen)"]
+    ]
+  end
+  with_them do
+    it "reports that source" do
       expect(scan(source)).to eq(["a.rb#q"])
     end
   end

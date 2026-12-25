@@ -196,7 +196,7 @@ RSpec.describe Lain::Tools::FileSymbols do
     it "honors an absolute path as given, whatever the WorkerEnv cwd" do
       path = write("thing.rb", "class Thing\nend\n")
 
-      Dir.mktmpdir do |elsewhere|
+      in_tmpdir do |elsewhere|
         result = tool.call({ path:, language: "ruby" }, invocation_with(session_at(elsewhere)))
 
         expect(result.ok?).to be(true)

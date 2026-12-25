@@ -34,8 +34,9 @@ RSpec.describe Lain::Config::VerbLine do
   end
 
   describe "control bytes" do
-    ["a\0b", "a\x04b", "a\x1ab"].each do |bytes|
-      it "refuses #{bytes.inspect}, which no config line holds" do
+    where(:bytes) { [["a\0b"], ["a\x04b"], ["a\x1ab"]] }
+    with_them do
+      it "refuses those bytes, which no config line holds" do
         expect(refusal_of("think \"#{bytes}\"")).to include("control")
       end
     end
@@ -140,9 +141,17 @@ RSpec.describe Lain::Config::VerbLine do
   end
 
   describe "a line appended to a file" do
-    ["approval judge_timeout: 60", "think \"low\"\n__END__", "approval judge_timeout: 60 \\\n",
-     "think \"low\" # trailing", "approval do allow \"bash\", command: \"ls\" end"].each do |line|
-      it "is refused or leaves the next line in force: #{line.inspect}" do
+    where(:line) do
+      [
+        ["approval judge_timeout: 60"],
+        ["think \"low\"\n__END__"],
+        ["approval judge_timeout: 60 \\\n"],
+        ["think \"low\" # trailing"],
+        ["approval do allow \"bash\", command: \"ls\" end"]
+      ]
+    end
+    with_them do
+      it "is refused or leaves the next line in force" do
         outcome = check(line).refusal ||
                   Lain::Config::Builder.evaluate("#{line}\nisolation retain_days: 3\n", path: "/x/.lain/config.rb")
                                        .isolation.retain_days

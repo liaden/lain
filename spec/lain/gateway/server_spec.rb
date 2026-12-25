@@ -106,8 +106,9 @@ RSpec.describe Lain::Gateway::Server, :seam do
       expect { connect.close }.not_to raise_error
     end
 
-    %w[0.0.0.0 ::1].each do |bind|
-      it "refuses to bind to #{bind}" do
+    where(:bind) { [["0.0.0.0"], ["::1"]] }
+    with_them do
+      it "refuses to bind to that address" do
         expect do
           described_class.new(bind:, port: 0, upstream:, inspection:, console:, journal:, token:)
         end.to raise_error(ArgumentError, /loopback/)
@@ -128,14 +129,17 @@ RSpec.describe Lain::Gateway::Server, :seam do
       expect(post(body, head: "Host: LocalHost:#{server.port}\r\n")[:status]).to eq(200)
     end
 
-    {
-      "another host" => "Host: rebound.example:%<port>d\r\n",
-      "loopback on another port" => "Host: 127.0.0.1:1\r\n",
-      "no port" => "Host: 127.0.0.1\r\n",
-      "no Host at all" => "",
-      "an Origin" => "Host: 127.0.0.1:%<port>d\r\nOrigin: http://127.0.0.1:%<port>d\r\n"
-    }.each do |shape, head|
-      it "refuses a request with #{shape} before the console" do
+    where(:case_name, :head) do
+      [
+        ["another host", "Host: rebound.example:%<port>d\r\n"],
+        ["loopback on another port", "Host: 127.0.0.1:1\r\n"],
+        ["no port", "Host: 127.0.0.1\r\n"],
+        ["no Host at all", ""],
+        ["an Origin", "Host: 127.0.0.1:%<port>d\r\nOrigin: http://127.0.0.1:%<port>d\r\n"]
+      ]
+    end
+    with_them do
+      it "refuses the request before the console" do
         reply = post(body, head: format(head, port: server.port))
 
         expect(reply[:status]).to eq(403)

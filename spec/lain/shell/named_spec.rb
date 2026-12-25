@@ -1342,7 +1342,7 @@ RSpec.describe Lain::Shell::Named do
     end
 
     it "stays opaque over a tracked name that word splitting turns into a path outside the pattern" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         carrier = File.join(dir, "d/x /home/alice/.ssh/id_ed25519 y.rb")
         FileUtils.mkdir_p(File.dirname(carrier))
         File.write(carrier, "")

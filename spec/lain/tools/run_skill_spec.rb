@@ -8,7 +8,7 @@ RSpec.describe Lain::Tools::RunSkill do
   # way the repl's SkillDispatch does (scaffold, then args after a blank line),
   # and the spec exercises the real renderer rather than a stub of it.
   def with_renderer(shipped:)
-    Dir.mktmpdir do |root|
+    in_tmpdir do |root|
       shipped_dir = File.join(root, "shipped")
       shipped.each { |path, body| write(File.join(shipped_dir, path), body) }
       catalog = Lain::Skill::Catalog.load(root:, shipped_dir:)

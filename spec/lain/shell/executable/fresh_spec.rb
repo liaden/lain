@@ -217,8 +217,9 @@ RSpec.describe Lain::Shell::Executable::Fresh do
     end
 
     intact = { "type" => "venv_built", "tool_use_id" => "tu_sync", "path" => "/r/.venv/bin/pytest", "ctime" => 1 }
-    [{ "path" => nil }, { "ctime" => "soon" }].each do |tear|
-      it "degrades a resumed lineage whose build record is torn as #{tear.inspect}" do
+    where(:tear) { [[{ "path" => nil }], [{ "ctime" => "soon" }]] }
+    with_them do
+      it "degrades a resumed lineage whose build record has that field damaged" do
         torn = intact.merge(tear)
         file = session_file("s1.ndjson", torn, start: before_every_file)
 

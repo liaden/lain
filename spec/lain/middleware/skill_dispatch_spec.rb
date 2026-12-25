@@ -83,7 +83,7 @@ RSpec.describe Lain::Middleware::SkillDispatch do
   # in its own block below).
   def with_dispatch(shipped: {}, role_spawn: SkillDispatchFakeRoleSpawn.new, outbox: SkillDispatchRound.new(nil),
                     allowance: Lain::Budget::Allowance::NONE, &block)
-    Dir.mktmpdir do |root|
+    in_tmpdir do |root|
       shipped_dir = File.join(root, "shipped")
       shipped.each { |path, body| write(File.join(shipped_dir, path), body) }
       catalog = Lain::Skill::Catalog.load(root:, shipped_dir:)
@@ -358,7 +358,7 @@ RSpec.describe Lain::Middleware::SkillDispatch do
   # Store, never in the parent's rendered conversation).
   describe "the fold renders but never moves the parent head (real seam)" do
     def with_real_seam(roles: Lain::Config::Roles.empty, provider: nil, skill_front_matter: nil, &block)
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         catalog, renderer = real_catalog_and_renderer(root, skill_front_matter)
         parent = two_turn_parent
         seam = real_seam(parent:, slots: Lain::Prompt::Slots.load(root:), roles:, provider:)
@@ -571,8 +571,9 @@ RSpec.describe Lain::Middleware::SkillDispatch do
         end
       end
 
-      %w[0 99 abc].each do |count|
-        it "refuses critics=#{count} while preparing, before the held round is read or anything spawns" do
+      where(:count) { [["0"], ["99"], ["abc"]] }
+      with_them do
+        it "refuses that critics= count while preparing, before the held round is read or anything spawns" do
           spawn = SkillDispatchCritiqueSpawn.new
           round = SkillDispatchRound.new(nil)
           with_dispatch(shipped: critique_skill, role_spawn: spawn, outbox: round) do |dispatch|

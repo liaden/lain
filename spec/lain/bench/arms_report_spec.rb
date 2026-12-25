@@ -10,6 +10,7 @@
 # Every example here is driven through Provider::Mock: this entry point spends
 # real money in production, so its specs must never resolve a live provider.
 RSpec.describe Lain::Bench::CLI do
+  in_tmpdir(:@root)
   subject(:cli) { described_class.new }
 
   def fixture_path = File.join(__dir__, "..", "..", "fixtures", "arms", "tasks.yml")
@@ -51,7 +52,7 @@ RSpec.describe Lain::Bench::CLI do
   # declared default.
   def backend(**options)
     Lain::CLI::Backend.new(
-      { provider: "anthropic", max_tokens: Lain::Bench::SpawnSeam::DEFAULT_MAX_TOKENS, **options }, root: Dir.pwd
+      { provider: "anthropic", max_tokens: Lain::Bench::SpawnSeam::DEFAULT_MAX_TOKENS, **options }, root: @root
     )
   end
 
@@ -518,7 +519,7 @@ RSpec.describe Lain::Bench::CLI do
     end
 
     it "refuses a suite whose tasks share a prompt, before any arm runs" do
-      Dir.mktmpdir("lain-arm-tasks") do |dir|
+      in_tmpdir(prefix: "lain-arm-tasks") do |dir|
         path = write_fixture(dir, ["do the thing", "do the thing"])
 
         expect { cli.arms_report(fixture_path: path, backend:, provider:, tools: toolless) }
@@ -528,7 +529,7 @@ RSpec.describe Lain::Bench::CLI do
     end
 
     it "refuses a 1-task suite in words, before any arm runs or record is written" do
-      Dir.mktmpdir("lain-arm-tasks") do |dir|
+      in_tmpdir(prefix: "lain-arm-tasks") do |dir|
         path = write_fixture(dir, ["only one"])
         journal = Lain::Channel.new
 
@@ -542,7 +543,7 @@ RSpec.describe Lain::Bench::CLI do
     end
 
     it "accepts a suite whose prompts are all distinct" do
-      Dir.mktmpdir("lain-arm-tasks") do |dir|
+      in_tmpdir(prefix: "lain-arm-tasks") do |dir|
         path = write_fixture(dir, ["do the thing", "do the other thing"])
 
         expect(cli.arms_report(fixture_path: path, backend:, provider:, tools: toolless))

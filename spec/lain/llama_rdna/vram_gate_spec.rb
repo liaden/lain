@@ -89,29 +89,35 @@ RSpec.describe Lain::LlamaRdna::VramGate do
     expect(gate.used_mib).to eq(21_000)
   end
 
-  [
-    ["a zero total", "0\n", "0\n"],
-    ["used above total", "200\n", "100\n"],
-    ["a negative used", "-5\n", "100\n"],
-    ["a negative total", "5\n", "-100\n"]
-  ].each do |label, used, total|
-    it "is not a reading with #{label}" do
+  where(:label, :used, :total) do
+    [
+      ["a zero total", "0\n", "0\n"],
+      ["used above total", "200\n", "100\n"],
+      ["a negative used", "-5\n", "100\n"],
+      ["a negative total", "5\n", "-100\n"]
+    ]
+  end
+  with_them do
+    it "finds no GPU reading in those counters, naming the card" do
       add_raw_card("card0", used:, total:)
 
       expect { gate.check! }.to raise_error(described_class::NoGpu, /card0/)
     end
   end
 
-  [
-    ["empty", ""],
-    ["garbage", "abc\n"],
-    ["hex", "0x10\n"],
-    ["a trailing word", "123 bytes\n"],
-    ["two lines", "1\n2\n"],
-    ["a plus sign", "+5\n"],
-    ["underscored digits", "1_000\n"]
-  ].each do |label, junk|
-    it "raises NoGpu naming the path when used is #{label}" do
+  where(:label, :junk) do
+    [
+      ["empty", ""],
+      ["garbage", "abc\n"],
+      ["hex", "0x10\n"],
+      ["a trailing word", "123 bytes\n"],
+      ["two lines", "1\n2\n"],
+      ["a plus sign", "+5\n"],
+      ["underscored digits", "1_000\n"]
+    ]
+  end
+  with_them do
+    it "raises NoGpu naming the path when used is that value" do
       add_raw_card("card0", used: junk, total: "#{24_560 * 1024 * 1024}\n")
 
       expect { gate.check! }.to raise_error(described_class::NoGpu, %r{card0/device/mem_info_vram_used})

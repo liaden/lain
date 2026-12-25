@@ -297,7 +297,7 @@ RSpec.describe Lain::Sensitivity::Policy do
     subject(:null) { described_class.instance }
 
     it "holds a taint a run's scan can write to, though it gates nothing" do
-      Dir.mktmpdir("lain-null-taint") do |dir|
+      in_tmpdir(prefix: "lain-null-taint") do |dir|
         secrets = Struct.new(:known) { def for_reads(_context) = known }.new(["synthetic-leaf-4f9a2c"])
         scan = null.taint.scan(root: dir, since: Time.now + 60, refs: {}, secrets:)
 
@@ -1095,7 +1095,7 @@ RSpec.describe Lain::Sensitivity::Policy do
     end
 
     it "gates and withholds a file whose name names a secret, on one table" do
-      Dir.mktmpdir("lain-policy-name") do |dir|
+      in_tmpdir(prefix: "lain-policy-name") do |dir|
         root = File.realpath(dir)
         File.write(File.join(root, "password.txt"), "hunter2\n")
         named = described_class.new(sensitivity: Lain::Sensitivity.new(home:, cwd: root, root:))
@@ -1110,7 +1110,7 @@ RSpec.describe Lain::Sensitivity::Policy do
     # A leased worker and `/mode plan` run in a checkout outside the root, so
     # the call's cwd is a base too, for the gate, the listing and bash alike.
     it "agrees with bash in a checkout outside the root", :seam do
-      Dir.mktmpdir("lain-policy-checkout") do |dir|
+      in_tmpdir(prefix: "lain-policy-checkout") do |dir|
         base = File.realpath(dir)
         home = File.join(base, "home")
         root = File.join(home, "app")
@@ -1144,7 +1144,7 @@ RSpec.describe Lain::Sensitivity::Policy do
     end
 
     it "gates the project's own Ruby in a checkout outside the root, by the checkout's spelling", :seam do
-      Dir.mktmpdir("lain-policy-ruby") do |dir|
+      in_tmpdir(prefix: "lain-policy-ruby") do |dir|
         base = File.realpath(dir)
         home = File.join(base, "home")
         root = File.join(home, "app")
@@ -1164,7 +1164,7 @@ RSpec.describe Lain::Sensitivity::Policy do
     end
 
     it "leaves a .lain below the root ordinary in a session whose cwd is that subdirectory", :seam do
-      Dir.mktmpdir("lain-policy-subdir") do |dir|
+      in_tmpdir(prefix: "lain-policy-subdir") do |dir|
         root = File.realpath(dir)
         sub = File.join(root, "packages", "web")
         FileUtils.mkdir_p(File.join(sub, ".lain"))

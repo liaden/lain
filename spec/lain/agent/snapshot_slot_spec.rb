@@ -65,7 +65,7 @@ RSpec.describe Lain::Agent::SnapshotSlot do
 
     # A written file the slot's root does not reach, for the length of an example.
     def elsewhere
-      Dir.mktmpdir("lain-slot-elsewhere") do |dir|
+      in_tmpdir(prefix: "lain-slot-elsewhere") do |dir|
         escape = File.join(dir, "escape.txt")
         File.binwrite(escape, "escapee")
         yield escape
@@ -122,7 +122,7 @@ RSpec.describe Lain::Agent::SnapshotSlot do
   # blocked entry is never popped.
   describe "a plan-scope spike the slot later leaves", :seam do
     it "leaves /undo addressing the newest reversible turn" do
-      Dir.mktmpdir("lain-slot-spike") do |spike|
+      in_tmpdir(prefix: "lain-slot-spike") do |spike|
         put("kept.txt", "the human's own\n")
         filled = slot(scope: :shadow_git)
         filled.rebind(root: spike).arm.prime
@@ -428,7 +428,7 @@ RSpec.describe Lain::Agent::SnapshotSlot do
     it "roots the next snapshot at a new root, keeping the scope" do
       filled = slot
       filled.write(timeline: turn, paths: [put("a.rb", "one")])
-      Dir.mktmpdir("lain-slot-spike") do |spike|
+      in_tmpdir(prefix: "lain-slot-spike") do |spike|
         filled.rebind(root: spike)
         File.write(File.join(spike, "b.rb"), "two")
         event = filled.write(timeline: turn("in the spike"), paths: [File.join(spike, "b.rb")])

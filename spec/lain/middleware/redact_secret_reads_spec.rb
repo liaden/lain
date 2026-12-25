@@ -219,14 +219,16 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
 
     # read_file refuses a UTF-16 file behind a byte order mark as not text, so what reaches masking is
     # UTF-16 with none, which reads as valid UTF-8.
-    [Encoding::UTF_16LE, Encoding::UTF_16BE].each do |order|
-      it "masks a credential in #{order} with no byte order mark" do
-        path = File.join(dir, "settings.txt").tap { File.binwrite(_1, one_secret.encode(order)) }
+    where(:order) { [["UTF-16LE"], ["UTF-16BE"]] }
+    with_them do
+      it "masks a credential in that byte order with no byte order mark" do
+        encoding = Encoding.find(order)
+        path = File.join(dir, "settings.txt").tap { File.binwrite(_1, one_secret.encode(encoding)) }
 
         content = read(path).fetch(:result).content
 
-        expect(content.b).not_to include(api_key.encode(order).b)
-        expect(content.b).to start_with("API_KEY=<redacted:1>\n".encode(order).b)
+        expect(content.b).not_to include(api_key.encode(encoding).b)
+        expect(content.b).to start_with("API_KEY=<redacted:1>\n".encode(encoding).b)
       end
     end
 

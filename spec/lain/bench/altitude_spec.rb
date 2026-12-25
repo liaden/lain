@@ -336,7 +336,7 @@ RSpec.describe Lain::Bench::Altitude do
     # Two tasks at one size, pointing at the COMMITTED subject projects by
     # absolute path, so the suite is real without copying fixtures around.
     def with_subjects
-      Dir.mktmpdir("lain-altitude-subjects") do |dir|
+      in_tmpdir(prefix: "lain-altitude-subjects") do |dir|
         path = File.join(dir, "tasks.yml")
         File.write(path, YAML.dump("tasks" => two_small_tasks))
         yield path
@@ -409,7 +409,7 @@ RSpec.describe Lain::Bench::Altitude do
     def committed(name) = File.expand_path("../../fixtures/altitude/subjects/#{name}", __dir__)
 
     def with_task
-      Dir.mktmpdir("lain-altitude-tamper") do |dir|
+      in_tmpdir(prefix: "lain-altitude-tamper") do |dir|
         path = File.join(dir, "tasks.yml")
         tasks = [{ "id" => "a", "size" => "small", "subject" => committed("order-total"),
                    "level" => "unit", "prompt" => "add a refund" },
@@ -452,7 +452,7 @@ RSpec.describe Lain::Bench::Altitude do
     def order_total = File.expand_path("../../fixtures/altitude/subjects/order-total", __dir__)
 
     def with_three_arm_tasks
-      Dir.mktmpdir("lain-altitude-three-arm") do |dir|
+      in_tmpdir(prefix: "lain-altitude-three-arm") do |dir|
         path = File.join(dir, "tasks.yml")
         tasks = %w[a b].map do |id|
           { "id" => id, "size" => "small", "subject" => order_total, "level" => "unit",
@@ -492,7 +492,7 @@ RSpec.describe Lain::Bench::Altitude do
     end
 
     it "refuses a grader it does not know, before any arm runs" do
-      Dir.mktmpdir("lain-altitude-grader") do |dir|
+      in_tmpdir(prefix: "lain-altitude-grader") do |dir|
         path = File.join(dir, "tasks.yml")
         entry = { "id" => "a", "size" => "small", "level" => "unit", "prompt" => "go", "grader" => "vibes",
                   "subject" => order_total }
@@ -512,7 +512,7 @@ RSpec.describe Lain::Bench::Altitude do
     def with_mutation_tasks(mutations: patches.map do |patch|
       { "name" => File.basename(patch, ".patch"), "patch" => patch }
     end)
-      Dir.mktmpdir("lain-altitude-mutation") do |dir|
+      in_tmpdir(prefix: "lain-altitude-mutation") do |dir|
         path = File.join(dir, "tasks.yml")
         tasks = %w[a b].map do |id|
           { "id" => id, "size" => "small", "subject" => tally, "level" => "unit", "prompt" => "write tests",
@@ -564,7 +564,7 @@ RSpec.describe Lain::Bench::Altitude do
   # and a row graded over one must not look as protected as the others.
   describe "a level that keeps its tests in the source", :seam do
     def with_cargo_task
-      Dir.mktmpdir("lain-altitude-inline") do |dir|
+      in_tmpdir(prefix: "lain-altitude-inline") do |dir|
         subject_dir = File.join(dir, "crate")
         FileUtils.mkdir_p(File.join(subject_dir, "src"))
         FileUtils.mkdir_p(File.join(subject_dir, "tests"))
@@ -659,7 +659,7 @@ RSpec.describe Lain::Bench::Altitude do
 
   describe "a suite it refuses" do
     def with_fixture(tasks, &block)
-      Dir.mktmpdir("lain-altitude-fixture") do |dir|
+      in_tmpdir(prefix: "lain-altitude-fixture") do |dir|
         path = File.join(dir, "tasks.yml")
         File.write(path, YAML.dump("tasks" => tasks))
         yield path
@@ -713,7 +713,7 @@ RSpec.describe Lain::Bench::Altitude do
     # and `[].fetch("tasks")` is a TypeError naming neither the file nor what it
     # wanted -- so it is refused like every other malformed fixture.
     it "refuses a fixture whose root is a sequence rather than a mapping" do
-      Dir.mktmpdir("lain-altitude-fixture") do |dir|
+      in_tmpdir(prefix: "lain-altitude-fixture") do |dir|
         path = File.join(dir, "tasks.yml")
         File.write(path, YAML.dump([{ "id" => "a" }]))
         bench = described_class.new(fixture_path: path, arms:, spawn_seam:, grader:, sink:, paths: Lain::Paths.new)
@@ -739,7 +739,7 @@ RSpec.describe Lain::Bench::Altitude do
     # class promised a malformed suite costs nothing. Subject paths are pure
     # path work, so they are resolved in the pre-flight with everything else.
     it "refuses a missing subject project before the warning and before any arm has run" do
-      Dir.mktmpdir("lain-altitude-missing") do |dir|
+      in_tmpdir(prefix: "lain-altitude-missing") do |dir|
         path = File.join(dir, "tasks.yml")
         present = File.expand_path("../../fixtures/altitude/subjects/order-total", __dir__)
         File.write(path, YAML.dump("tasks" => [
@@ -785,7 +785,7 @@ RSpec.describe Lain::Bench::Altitude do
     end
 
     def with_one_size(&block)
-      Dir.mktmpdir("lain-altitude-header") do |dir|
+      in_tmpdir(prefix: "lain-altitude-header") do |dir|
         path = File.join(dir, "tasks.yml")
         File.write(path, YAML.dump("tasks" => one_size_tasks))
         yield path

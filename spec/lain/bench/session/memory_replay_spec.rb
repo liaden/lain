@@ -71,12 +71,15 @@ RSpec.describe Lain::Bench::Session::MemoryReplay do
        turn("d2", [result("a").merge("content" => "wrote memory item \"a\"\nrecorded item: #{line}")], parent: "d1")]
     end
 
-    {
-      "truncated JSON" => '{"author":{"kind":"chat"},"digest":"blake3:00"',
-      "a missing key" => '{"author":{"kind":"chat"},"sources":{}}',
-      "an array canon" => "[1]"
-    }.each do |shape, line|
-      it "refuses #{shape} as Corrupt, naming the turn" do
+    where(:case_name, :line) do
+      [
+        ["truncated JSON", '{"author":{"kind":"chat"},"digest":"blake3:00"'],
+        ["a missing key", '{"author":{"kind":"chat"},"sources":{}}'],
+        ["an array canon", "[1]"]
+      ]
+    end
+    with_them do
+      it "refuses the line as Corrupt, naming the turn" do
         expect { described_class.new(records: damaged(line)).recorded_memory }
           .to raise_error(Lain::Bench::Session::Corrupt, /d1/)
       end

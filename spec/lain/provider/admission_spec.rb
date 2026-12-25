@@ -946,13 +946,18 @@ RSpec.describe Lain::Provider::Admission do
     # AC above did not catch it: it configures the byte-identical default, which
     # is the one case an operator never has to think about. **Pin the spellings,
     # not one string.**
-    [["http://127.0.0.1:11434", "a dotted-quad --api-base"],
-     ["http://localhost:11434/", "a trailing slash"],
-     ["http://LOCALHOST:11434", "an uppercased host"],
-     ["http://[::1]:11434", "the v6 loopback"],
-     ["http://0.0.0.0:11434", "a bind-all base"],
-     ["http://localhost:11434", "the control: the byte-identical default"]].each do |base, label|
-      it "serialises the secret-read oracle behind a chat provider built with #{label}" do
+    where(:base, :case_name) do
+      [
+        ["http://127.0.0.1:11434", "a dotted-quad --api-base"],
+        ["http://localhost:11434/", "a trailing slash"],
+        ["http://LOCALHOST:11434", "an uppercased host"],
+        ["http://[::1]:11434", "the v6 loopback"],
+        ["http://0.0.0.0:11434", "a bind-all base"],
+        ["http://localhost:11434", "the control: the byte-identical default"]
+      ]
+    end
+    with_them do
+      it "serialises the secret-read oracle behind a chat provider built with it" do
         events = []
         chat = Lain::Provider::Ollama.new(api_base: base, transport: ollama_transport(&marking(events, :chat,
                                                                                                hold: 0.15)))

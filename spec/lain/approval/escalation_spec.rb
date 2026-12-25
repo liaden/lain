@@ -1677,8 +1677,9 @@ RSpec.describe Lain::Approval::Escalation do
         bypass.call(Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input:), nil)
       end
 
-      [nil, "bad\0dir", 3].each do |cwd|
-        it "still denies a protected absolute path with the cwd #{cwd.inspect}" do
+      where(:cwd) { [[nil], ["bad\0dir"], [3]] }
+      with_them do
+        it "still denies a protected absolute path with the given cwd" do
           expect(bypassed(cwd)).to be(false)
         end
       end

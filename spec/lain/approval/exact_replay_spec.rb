@@ -154,7 +154,7 @@ RSpec.describe Lain::Approval::ExactReplay do
   end
 
   it "does not replay a yes to an opaque awk given while .env held no secret, once it holds one" do
-    Dir.mktmpdir("lain-replay") do |dir|
+    in_tmpdir(prefix: "lain-replay") do |dir|
       dir = File.realpath(dir)
       scan = Lain::Approval::Disclosure::Scanner.new(Lain::Sensitivity.new(home: File.join(dir, "home"), cwd: dir))
       disclose = lambda do

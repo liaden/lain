@@ -181,8 +181,9 @@ RSpec.describe Lain::LlamaRdna::Commands do
       expect(err.string).to include("interrupted")
     end
 
-    { "TERM" => 143, "HUP" => 129 }.each do |name, status|
-      it "stops what it started on #{name}, and puts the previous handler back" do
+    where(:name, :status) { [["TERM", 143], ["HUP", 129]] }
+    with_them do
+      it "stops what it started on that signal, and puts the previous handler back" do
         sentinel = proc {}
         before = Signal.trap(name, sentinel)
         signalling = described_class.new(
@@ -199,8 +200,9 @@ RSpec.describe Lain::LlamaRdna::Commands do
       end
     end
 
-    { interrupt: 130, timeout: 1, fail: 1 }.each do |trouble, status|
-      it "cleans up a container of its own that exists when the run ends in #{trouble}, by the ID it inspects" do
+    where(:trouble, :status) { [[:interrupt, 130], [:timeout, 1], [:fail, 1]] }
+    with_them do
+      it "cleans up a container of its own that exists when the run ends in that trouble, by the ID it inspects" do
         host.run_trouble = trouble
         host.run_leaves = ours
 
@@ -209,7 +211,7 @@ RSpec.describe Lain::LlamaRdna::Commands do
         expect(host.calls).not_to include(container.stop_argv("rdnaboost"))
       end
 
-      it "leaves a foreign container that took the name alone when the run ends in #{trouble}" do
+      it "leaves a foreign container that took the name alone when the run ends in that trouble" do
         host.run_trouble = trouble
         host.run_leaves = ours(image: "sha256:#{"f" * 64}")
 
@@ -217,7 +219,7 @@ RSpec.describe Lain::LlamaRdna::Commands do
         expect(host.verbs).not_to include("stop", "rm")
       end
 
-      it "has nothing to clean up when the run ends in #{trouble} and no container exists" do
+      it "has nothing to clean up when the run ends in that trouble and no container exists" do
         host.run_trouble = trouble
 
         expect(commands.start).to eq(status)

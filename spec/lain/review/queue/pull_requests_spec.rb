@@ -105,8 +105,9 @@ RSpec.describe Lain::Review::Queue::PullRequests, :seam do
                 { "kind" => "pr", "url" => "https://github.com/fuze/api/pull/12", "since" => old }])
     end
 
-    ["core.worktree", "core.bare"].each do |key|
-      it "names the commits added when the clone's config sets #{key}" do
+    where(:key) { [["core.worktree"], ["core.bare"]] }
+    with_them do
+      it "names the commits added when the clone's config sets that key" do
         old
         head
         seed_git(dir, "config", key, key == "core.bare" ? "true" : File.join(File.dirname(dir), "gone", "missing"))

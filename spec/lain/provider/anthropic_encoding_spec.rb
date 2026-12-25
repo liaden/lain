@@ -267,30 +267,43 @@ RSpec.describe Lain::Provider::AnthropicEncoding do
     def efforts_to_max = %w[low medium high max]
 
     # Under anthropic-version 2023-06-01 these 400 even at the default value.
-    %w[claude-fable-5 claude-fable-5-1 claude-mythos-5-1 claude-opus-5-5 claude-opus-5 claude-opus-4-8
-       claude-opus-4-7 claude-sonnet-5].each do |model|
-      it "refuses temperature, top_p and top_k at their defaults on #{model}" do
+    where(:model) do
+      [
+        ["claude-fable-5"],
+        ["claude-fable-5-1"],
+        ["claude-mythos-5-1"],
+        ["claude-opus-5-5"],
+        ["claude-opus-5"],
+        ["claude-opus-4-8"],
+        ["claude-opus-4-7"],
+        ["claude-sonnet-5"]
+      ]
+    end
+    with_them do
+      it "refuses temperature, top_p and top_k at their defaults on the model" do
         sampling_keys.each { |key| expect_refused(model, /#{model}.*#{key}/, extra: { key => 1 }) }
       end
     end
 
-    %w[claude-sonnet-5-5 claude-haiku-5-5].each do |model|
-      it "refuses a temperature other than 1 on #{model}" do
+    where(:model) { [["claude-sonnet-5-5"], ["claude-haiku-5-5"]] }
+    with_them do
+      it "refuses a temperature other than 1 on the model" do
         expect_refused(model, /#{model}.*temperature/, extra: { "temperature" => 0.2 })
       end
 
-      it "refuses any top_p or top_k on #{model}" do
+      it "refuses any top_p or top_k on the model" do
         expect_refused(model, /top_p/, extra: { "top_p" => 1 })
         expect_refused(model, /top_k/, extra: { "top_k" => 1 })
       end
 
-      it "accepts temperature 1 on #{model}" do
+      it "accepts temperature 1 on the model" do
         expect(encode_for(model, extra: { "temperature" => 1 })[:temperature]).to eq(1)
       end
     end
 
-    %w[claude-opus-4-6 claude-sonnet-4-6 claude-haiku-4-5 claude-3-5-sonnet-20241022].each do |model|
-      it "forwards temperature, top_p and top_k on #{model}" do
+    where(:model) { [["claude-opus-4-6"], ["claude-sonnet-4-6"], ["claude-haiku-4-5"], ["claude-3-5-sonnet-20241022"]] }
+    with_them do
+      it "forwards temperature, top_p and top_k on the model" do
         encoded = encode_for(model, extra: { "temperature" => 0.2, "top_p" => 0.9, "top_k" => 5 })
 
         expect(encoded).to include(temperature: 0.2, top_p: 0.9, top_k: 5)
@@ -310,8 +323,9 @@ RSpec.describe Lain::Provider::AnthropicEncoding do
       expect(encode_for("claude-sonnet-5-5", extra: { "temperature" => 1 })[:temperature]).to eq(1)
     end
 
-    %w[claude-opus-4-6 claude-haiku-4-5 m].each do |model|
-      it "refuses seed on #{model}, which is no Anthropic parameter" do
+    where(:model) { [["claude-opus-4-6"], ["claude-haiku-4-5"], ["m"]] }
+    with_them do
+      it "refuses seed on the model, which is no Anthropic parameter" do
         expect_refused(model, /seed.*not an Anthropic parameter/, extra: { "seed" => 1 })
       end
     end
@@ -319,8 +333,9 @@ RSpec.describe Lain::Provider::AnthropicEncoding do
     describe "forced tool_choice" do
       let(:forced) { { "tool_choice" => { "type" => "tool", "name" => "x" } } }
 
-      %w[claude-opus-5-5 claude-sonnet-5-5 claude-fable-5-1 claude-mythos-5-1].each do |model|
-        it "refuses it on #{model}, naming the model and the alternative" do
+      where(:model) { [["claude-opus-5-5"], ["claude-sonnet-5-5"], ["claude-fable-5-1"], ["claude-mythos-5-1"]] }
+      with_them do
+        it "refuses it on the model, naming the model and the alternative" do
           expect_refused(model, /#{model}.*auto.*strict tool.*structured answer/, extra: forced)
         end
       end
@@ -350,8 +365,17 @@ RSpec.describe Lain::Provider::AnthropicEncoding do
     describe "disabled thinking" do
       let(:disabled) { { "type" => "disabled" } }
 
-      %w[claude-opus-5-5 claude-sonnet-5-5 claude-fable-5 claude-fable-5-1 claude-mythos-5-1].each do |model|
-        it "is refused on #{model} at every effort" do
+      where(:model) do
+        [
+          ["claude-opus-5-5"],
+          ["claude-sonnet-5-5"],
+          ["claude-fable-5"],
+          ["claude-fable-5-1"],
+          ["claude-mythos-5-1"]
+        ]
+      end
+      with_them do
+        it "is refused on the model at every effort" do
           expect_refused(model, /#{model}/, reasoning: disabled)
           expect_refused(model, /#{model}/, reasoning: disabled, effort: "low")
         end
@@ -361,8 +385,9 @@ RSpec.describe Lain::Provider::AnthropicEncoding do
         expect_refused("claude-sonnet-5-5", /between_tools/, reasoning: disabled)
       end
 
-      %w[claude-opus-5 claude-haiku-5-5].each do |model|
-        it "is refused on #{model} at xhigh and max only" do
+      where(:model) { [["claude-opus-5"], ["claude-haiku-5-5"]] }
+      with_them do
+        it "is refused on the model at xhigh and max only" do
           expect_refused(model, /#{model}.*xhigh/, reasoning: disabled, effort: "xhigh")
           expect_refused(model, /max/, reasoning: disabled, effort: "max")
           expect(encode_for(model, reasoning: disabled, effort: "high")[:thinking]).to eq(disabled)
@@ -377,15 +402,26 @@ RSpec.describe Lain::Provider::AnthropicEncoding do
     end
 
     describe "effort" do
-      %w[claude-haiku-4-5 claude-sonnet-4-5 claude-opus-4-1 claude-opus-4 claude-sonnet-4 claude-3-haiku-20240307
-         claude-opus-4-20250514].each do |model|
-        it "is refused whole on #{model}" do
+      where(:model) do
+        [
+          ["claude-haiku-4-5"],
+          ["claude-sonnet-4-5"],
+          ["claude-opus-4-1"],
+          ["claude-opus-4"],
+          ["claude-sonnet-4"],
+          ["claude-3-haiku-20240307"],
+          ["claude-opus-4-20250514"]
+        ]
+      end
+      with_them do
+        it "is refused whole on the model" do
           expect_refused(model, /#{model}.*effort/, effort: "low")
         end
       end
 
-      %w[claude-opus-4-0 claude-sonnet-4-0].each do |model|
-        it "refuses effort on the #{model} alias" do
+      where(:model) { [["claude-opus-4-0"], ["claude-sonnet-4-0"]] }
+      with_them do
+        it "refuses effort on the model alias" do
           expect_refused(model, /effort/, effort: "low")
         end
       end
@@ -398,16 +434,30 @@ RSpec.describe Lain::Provider::AnthropicEncoding do
         expect_refused("claude-opus-4-5", /max/, effort: "max")
       end
 
-      %w[claude-opus-4-6 claude-sonnet-4-6].each do |model|
-        it "gives #{model} low through max but not xhigh" do
+      where(:model) { [["claude-opus-4-6"], ["claude-sonnet-4-6"]] }
+      with_them do
+        it "gives that model low through max but not xhigh" do
           efforts_to_max.each { |e| expect(encode_for(model, effort: e)[:output_config]).to eq(effort: e) }
           expect_refused(model, /#{model}.*xhigh/, effort: "xhigh")
         end
       end
 
-      %w[claude-opus-4-7 claude-opus-4-8 claude-opus-5 claude-opus-5-5 claude-sonnet-5 claude-sonnet-5-5
-         claude-haiku-5-5 claude-fable-5 claude-fable-5-1 claude-mythos-5-1].each do |model|
-        it "gives #{model} all 5 levels" do
+      where(:model) do
+        [
+          ["claude-opus-4-7"],
+          ["claude-opus-4-8"],
+          ["claude-opus-5"],
+          ["claude-opus-5-5"],
+          ["claude-sonnet-5"],
+          ["claude-sonnet-5-5"],
+          ["claude-haiku-5-5"],
+          ["claude-fable-5"],
+          ["claude-fable-5-1"],
+          ["claude-mythos-5-1"]
+        ]
+      end
+      with_them do
+        it "gives that model all 5 levels" do
           efforts.each do |e|
             expect(encode_for(model, effort: e)[:output_config]).to eq(effort: e)
           end

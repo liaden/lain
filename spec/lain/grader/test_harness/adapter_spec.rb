@@ -3,20 +3,20 @@
 RSpec.describe Lain::Grader::TestHarness::Adapter do
   describe ".for" do
     it "builds the rspec adapter by name, with no Gemfile to detect it from" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         expect(described_class.for("rspec").call(dir)).to be_a(described_class::Rspec)
       end
     end
 
     it "builds the cargo adapter by name, with no Cargo.toml to detect it from" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         expect(described_class.for("cargo").call(dir)).to be_a(described_class::Cargo)
       end
     end
 
     it "hands the project's mapping to the cargo adapter" do
       layout = Lain::TestLayout.from({ "preset" => "cargo", "source_roots" => ["crates/store/src"] }, path: nil)
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         cargo = described_class.for("cargo").call(dir, mapping: layout.mapping)
         allow(cargo).to receive(:packages).and_return({})
 
@@ -26,13 +26,13 @@ RSpec.describe Lain::Grader::TestHarness::Adapter do
     end
 
     it "builds rspec given a mapping it has no use for" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         expect(described_class.for("rspec").call(dir, mapping: nil)).to be_a(described_class::Rspec)
       end
     end
 
     it "still detects rspec in a directory that also holds a Cargo.toml" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         FileUtils.mkdir_p(File.join(dir, "spec"))
         FileUtils.touch([File.join(dir, "Gemfile"), File.join(dir, "Cargo.toml")])
 
@@ -42,7 +42,7 @@ RSpec.describe Lain::Grader::TestHarness::Adapter do
     end
 
     it "does not detect a Cargo.toml directory on its own" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         FileUtils.touch(File.join(dir, "Cargo.toml"))
 
         expect { described_class.detect(dir) }.to raise_error(Lain::Error, /no test framework detected/)
@@ -87,7 +87,7 @@ RSpec.describe Lain::Grader::TestHarness::Adapter do
     end
 
     it "has rspec refuse once the subject file exists" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         FileUtils.mkdir_p(File.join(dir, "app/models"))
         File.write(File.join(dir, "app/models/greeting.rb"), "")
 

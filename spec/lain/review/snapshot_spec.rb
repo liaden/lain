@@ -118,7 +118,7 @@ RSpec.describe Lain::Review::Snapshot, :seam do
   end
 
   it "raises when HEAD is unborn" do
-    Dir.mktmpdir("lain-review-unborn") do |dir|
+    in_tmpdir(prefix: "lain-review-unborn") do |dir|
       SeedRepo.git(dir, "init", "-q")
 
       expect { described_class.new(repo_root: dir).take }.to raise_error(Lain::Isolation::Checkout::Failed)

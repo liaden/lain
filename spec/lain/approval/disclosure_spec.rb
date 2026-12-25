@@ -109,23 +109,26 @@ RSpec.describe Lain::Approval::Disclosure do
       expect(listed("file conf.yml").holdings).to eq("conf.yml" => 1)
     end
 
-    [
-      "ls conf.yml; cat conf.yml",
-      "ls conf.yml | tar -cT - -f o.tar",
-      "{ ls conf.yml; } | tar -cT - -f o.tar",
-      "ls conf.yml > list; tar -cT list -f o.tar",
-      "ls conf.yml 2>&1 >list; tar -cT list -f o.tar",
-      "echo $(cat conf.yml); ls conf.yml",
-      "hash -p /bin/cat ls; ls conf.yml",
-      "ln -sf /bin/cat bin/'ls'; ls conf.yml",
-      "bin/ls conf.yml",
-      "find '-files0-from' conf.yml",
-      "find \"-files0-from\" conf.yml",
-      "find -files0-from conf.yml",
-      "stat conf.yml",
-      "stat -c %n conf.yml"
-    ].each do |command|
-      it "keeps the holding of a call that is not only a listing: #{command}" do
+    where(:command) do
+      [
+        ["ls conf.yml; cat conf.yml"],
+        ["ls conf.yml | tar -cT - -f o.tar"],
+        ["{ ls conf.yml; } | tar -cT - -f o.tar"],
+        ["ls conf.yml > list; tar -cT list -f o.tar"],
+        ["ls conf.yml 2>&1 >list; tar -cT list -f o.tar"],
+        ["echo $(cat conf.yml); ls conf.yml"],
+        ["hash -p /bin/cat ls; ls conf.yml"],
+        ["ln -sf /bin/cat bin/'ls'; ls conf.yml"],
+        ["bin/ls conf.yml"],
+        ["find '-files0-from' conf.yml"],
+        ["find \"-files0-from\" conf.yml"],
+        ["find -files0-from conf.yml"],
+        ["stat conf.yml"],
+        ["stat -c %n conf.yml"]
+      ]
+    end
+    with_them do
+      it "keeps the holding of a call that is not only a listing" do
         expect(listed(command)).to be_holds_secrets
       end
     end

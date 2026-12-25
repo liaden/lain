@@ -43,8 +43,9 @@ RSpec.describe Lain::Provider::Ollama, :webmock do
       failure_of { cloud.complete(request(stream:)) }
     end
 
-    [true, false].each do |stream|
-      it "dates the limit from the balance endpoint, streaming #{stream}" do
+    where(:stream) { [[true], [false]] }
+    with_them do
+      it "dates the limit from the balance endpoint for that stream setting" do
         stub_request(:get, "#{base}/api/balance")
           .with(headers: { "Authorization" => "Bearer sk-test" })
           .to_return(status: 200, body: JSON.generate(balance), headers: { "Content-Type" => "application/json" })
@@ -55,7 +56,7 @@ RSpec.describe Lain::Provider::Ollama, :webmock do
         expect(Lain::Agent::StopReason.window(error)).to eq("session")
       end
 
-      it "leaves the limit undated when the balance endpoint fails, streaming #{stream}" do
+      it "leaves the limit undated when the balance endpoint fails for that stream setting" do
         stub_request(:get, "#{base}/api/balance").to_return(status: 500, body: "boom")
 
         error = limited(stream:)

@@ -69,7 +69,7 @@ RSpec.describe Lain::Tools::Bash do
   end
 
   it "runs in the given cwd" do
-    Dir.mktmpdir do |dir|
+    in_tmpdir do |dir|
       File.write(File.join(dir, "marker.txt"), "here")
       result = tool.call({ command: "ls", cwd: dir }, invocation)
       expect(result.content).to include("marker.txt")
@@ -1090,7 +1090,7 @@ RSpec.describe Lain::Tools::Bash do
       end
 
       it "records a redirect's target by resolved path, with the ctime it has after the call" do
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           root = File.realpath(dir)
           Dir.mkdir(File.join(root, "bin"))
           run_in(root, "echo x > bin/cat")
@@ -1114,7 +1114,7 @@ RSpec.describe Lain::Tools::Bash do
       end
 
       it "names the file a symlinked redirect landed in" do
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           root = File.realpath(dir)
           File.symlink(File.join(root, "real"), File.join(root, "link"))
           run_in(root, "echo x > link")
@@ -1124,7 +1124,7 @@ RSpec.describe Lain::Tools::Bash do
       end
 
       it "leaves nothing for a named path that does not exist after the call" do
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           run_in(File.realpath(dir), "cat missing/nope > missing/out", journal: no_file_written)
 
           expect(journal.events).to be_empty
@@ -1132,7 +1132,7 @@ RSpec.describe Lain::Tools::Bash do
       end
 
       it "leaves nothing for a mode string that is not a file" do
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           root = File.realpath(dir)
           File.write(File.join(root, "f"), "")
 
@@ -1141,7 +1141,7 @@ RSpec.describe Lain::Tools::Bash do
       end
 
       it "leaves nothing for an existing target the command failed to change" do
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           root = File.realpath(dir)
           File.write(File.join(root, "old"), "keep")
           run_in(root, "cp nonexist old", journal: no_file_written)
@@ -1151,7 +1151,7 @@ RSpec.describe Lain::Tools::Bash do
       end
 
       it "leaves nothing for a directory the command made" do
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           run_in(File.realpath(dir), "mkdir d", journal: no_file_written)
 
           expect(File.directory?(File.join(dir, "d"))).to be(true)
@@ -1159,7 +1159,7 @@ RSpec.describe Lain::Tools::Bash do
       end
 
       it "records an existing target the command changed" do
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           root = File.realpath(dir)
           File.write(File.join(root, "old"), "keep")
           run_in(root, "echo new > old")
@@ -1169,7 +1169,7 @@ RSpec.describe Lain::Tools::Bash do
       end
 
       it "still runs the command when the journal is closed" do
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           root = File.realpath(dir)
           result = run_in(root, "echo x > a", journal: closed_journal)
 
@@ -1201,7 +1201,7 @@ RSpec.describe Lain::Tools::Bash do
       def dirs(root) = %w[project scratch].map { File.join(root, _1).tap { |dir| Dir.mkdir(dir) } }
 
       it "journals the call and marks the lineage as holding an unread write" do
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           _, scratch = dirs(File.realpath(dir))
           journal, fresh, events = lineage
           before = fresh.unread_command
@@ -1214,7 +1214,7 @@ RSpec.describe Lain::Tools::Bash do
       end
 
       it "journals a command the bash timeout killed" do
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           _, scratch = dirs(File.realpath(dir))
           journal, _, events = lineage
           exec = Lain::Exec::Local.new(pipeline: Lain::Shell::Pipeline.new(grace: 0.1))
@@ -1226,7 +1226,7 @@ RSpec.describe Lain::Tools::Bash do
       end
 
       it "journals the mark even when recording a named write raises" do
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           _, scratch = dirs(File.realpath(dir))
           journal, _, events = lineage
           allow(Lain::Telemetry::FileWritten).to receive(:from_stat).and_raise(RuntimeError, "no record")
@@ -1239,7 +1239,7 @@ RSpec.describe Lain::Tools::Bash do
       end
 
       it "leaves a readable write on the per-path rule" do
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           _, scratch = dirs(File.realpath(dir))
           journal, fresh, events = lineage
           run_in(scratch, "cat > notes.txt", journal:)
@@ -1423,15 +1423,18 @@ RSpec.describe Lain::Tools::Bash do
       # The build backend, a workspace member or a path source is the project's own code, run by the build, so
       # what it put in the venv is no more the manager's than a script's write would be.
       builds = ["uv sync", "poetry install"].freeze
-      {
-        "an in-tree build backend" => %([build-system]\nbuild-backend = "b"\nbackend-path = ["."]\n),
-        "workspace members" => %([tool.uv.workspace]\nmembers = ["pkgs/*"]\n),
-        "a path source" => %([tool.uv.sources]\nm = { path = "../m", editable = true }\n),
-        "a workspace source" => %([tool.uv]\nsources = { m = { workspace = true } }\n),
-        "a source list holding a path" => %([tool.uv.sources]\nm = [{ git = "https://x" }, { path = "m" }]\n),
-        "a pyproject.toml that does not parse" => "[project\n"
-      }.each do |declares, toml|
-        it "records nothing for a build over a pyproject.toml declaring #{declares}" do
+      where(:case_name, :toml) do
+        [
+          ["an in-tree build backend", %([build-system]\nbuild-backend = "b"\nbackend-path = ["."]\n)],
+          ["workspace members", %([tool.uv.workspace]\nmembers = ["pkgs/*"]\n)],
+          ["a path source", %([tool.uv.sources]\nm = { path = "../m", editable = true }\n)],
+          ["a workspace source", %([tool.uv]\nsources = { m = { workspace = true } }\n)],
+          ["a source list holding a path", %([tool.uv.sources]\nm = [{ git = "https://x" }, { path = "m" }]\n)],
+          ["a pyproject.toml that does not parse", "[project\n"]
+        ]
+      end
+      with_them do
+        it "records nothing for a build over a pyproject.toml declaring it" do
           building_manager("uv")
           building_manager("poetry")
           File.write(File.join(@project, "pyproject.toml"), toml)
@@ -1752,7 +1755,7 @@ RSpec.describe Lain::Tools::Bash do
     # The block-level half of the byte-identity rule: which arm ran is no more
     # observable in what commits than in the Result.
     it "builds byte-identical UTF-8 blocks from either arm over non-ASCII output" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "check.txt").tap { |file| File.write(file, "✅ café\n") }
         blocks = [described_class.new, described_class.new(verdict: abstaining)].map do |tool|
           Lain::Tool::ResultBlock.of(tool.call({ command: "cat #{path}" }, invocation), tool_use_id: "tu_1")
@@ -1769,7 +1772,7 @@ RSpec.describe Lain::Tools::Bash do
     let(:journal) { RecordingChannel.new }
 
     it "keeps the call's result and still journals its one exec record" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         odd = File.join(File.realpath(dir), "caf\xE9".b)
         FileUtils.mkdir_p(odd)
         File.write(File.join(odd, "hi"), "#!/bin/sh\necho ran\n")
@@ -1960,8 +1963,9 @@ RSpec.describe Lain::Tools::Bash do
       expect(resolutions.fetch(0).stages.map { |stage| stage["klass"] }).to eq(["unresolved"])
     end
 
-    %w[echo printf test pwd kill true false].each do |name|
-      it "marks #{name} as a builtin the shell runs on the string arm, not the file PATH finds" do
+    where(:name) { [["echo"], ["printf"], ["test"], ["pwd"], ["kill"], ["true"], ["false"]] }
+    with_them do
+      it "marks that name as a builtin the shell runs on the string arm, not the file PATH finds" do
         backend = Class.new do
           define_method(:takes_term?) { |_term| false }
           define_method(:child_env) { Lain::Exec::ChildEnv::DEFAULT }

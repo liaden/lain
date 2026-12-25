@@ -469,8 +469,8 @@ RSpec.describe Lain::Agent::ToolDelivery do
   # prime raised before any tool ran. A failed shadow store now costs the turn
   # its shadow record, never its answers.
   it "answers every call when the shadow store cannot run git", :seam do
-    Dir.mktmpdir do |root|
-      Dir.mktmpdir do |state|
+    in_tmpdir do |root|
+      in_tmpdir do |state|
         paths = Lain::Paths.new(env: { "XDG_STATE_HOME" => state, "HOME" => state })
         no_git = ->(*, **) { raise Errno::ENOENT, "git" }
         scope = Lain::Workspace::Snapshot::Scope::ShadowGit.new(paths:, shell_out_factory: no_git)
@@ -573,8 +573,8 @@ RSpec.describe Lain::Agent::ToolDelivery do
     # Read at each settle rather than captured at construction: a posture flip
     # between two turns has to reach the very next snapshot.
     it "writes each settle through whichever writer the slot holds by then", :seam do
-      Dir.mktmpdir do |root|
-        Dir.mktmpdir do |state|
+      in_tmpdir do |root|
+        in_tmpdir do |state|
           notes = []
           log = Lain::Workspace::SnapshotLog.new(observer: ->(event) { notes << event.body.fetch("snapshot_scope") })
           slot = Lain::Agent::SnapshotSlot.new(root:, scope: :write_set, log:,

@@ -82,8 +82,9 @@ RSpec.describe Lain::Provider::LlamaServer::Decoding do
   end
 
   describe "arguments that are not a JSON object" do
-    ["5", "[1]", "null", "\"text\"", "true"].each do |arguments|
-      it "treats #{arguments} as unparsable, as a String that is not JSON is" do
+    where(:arguments) { [["5"], ["[1]"], ["null"], ["\"text\""], ["true"]] }
+    with_them do
+      it "treats those arguments as unparsable, as a String that is not JSON is" do
         response = decode(body(content: "", tool_calls: [call(arguments)]))
 
         expect(response).to stop_with(Lain::StopReason::MALFORMED)
@@ -117,8 +118,9 @@ RSpec.describe Lain::Provider::LlamaServer::Decoding do
   describe "a body of the wrong shape" do
     # Each of these used to be a NoMethodError or TypeError. A body with no
     # usable choice carries no finish_reason, so it reads as a cut-off turn.
-    [nil, [], {}, "x", [nil], ["x"], [{}]].each do |choices|
-      it "reads choices #{choices.inspect} as a silent turn cut off in transit" do
+    where(:choices) { [[nil], [[]], [{}], ["x"], [[nil]], [["x"]], [[{}]]] }
+    with_them do
+      it "reads those choices as a silent turn cut off in transit" do
         journal = []
         response = decode({ "model" => "m", "choices" => choices }, nil, journal)
 
@@ -132,16 +134,18 @@ RSpec.describe Lain::Provider::LlamaServer::Decoding do
       expect(decode({})).to stop_with(Lain::StopReason::TRUNCATED)
     end
 
-    [nil, "words", [1]].each do |message|
-      it "reads a message of #{message.inspect} as no message" do
+    where(:message) { [[nil], ["words"], [[1]]] }
+    with_them do
+      it "reads that message as no message" do
         shaped = { "choices" => [{ "finish_reason" => "stop", "message" => message }] }
 
         expect(decode(shaped)).to stop_with(Lain::StopReason::MALFORMED)
       end
     end
 
-    [nil, "x", [1]].each do |usage|
-      it "reads usage of #{usage.inspect} as zero tokens" do
+    where(:usage) { [[nil], ["x"], [[1]]] }
+    with_them do
+      it "reads that usage as zero tokens" do
         shaped = body(content: "hi").merge("usage" => usage)
 
         expect(decode(shaped).usage.total_input_tokens).to eq(0)
@@ -163,8 +167,9 @@ RSpec.describe Lain::Provider::LlamaServer::Decoding do
       expect(response).to stop_with(Lain::StopReason::END_TURN)
     end
 
-    [nil, "x", 5, [1], {}].each do |entry|
-      it "makes a #{entry.inspect} entry of tool_calls a malformed turn and no tool_use" do
+    where(:entry) { [[nil], ["x"], [5], [[1]], [{}]] }
+    with_them do
+      it "makes that entry of tool_calls a malformed turn and no tool_use" do
         response = decode(body(content: "", tool_calls: [entry]))
 
         expect(response).to stop_with(Lain::StopReason::MALFORMED)
@@ -173,11 +178,19 @@ RSpec.describe Lain::Provider::LlamaServer::Decoding do
       end
     end
 
-    [{ "id" => "a" }, { "id" => "a", "function" => { "name" => "" } },
-     { "id" => "a", "function" => { "name" => 5 } }, { "id" => "a", "function" => "x" },
-     { "function" => { "name" => "n" } }, { "id" => "", "function" => { "name" => "n" } },
-     { "id" => 7, "function" => { "name" => "n" } }].each do |entry|
-      it "refuses a call with no usable name or id: #{entry.inspect}" do
+    where(:entry) do
+      [
+        [{ "id" => "a" }],
+        [{ "id" => "a", "function" => { "name" => "" } }],
+        [{ "id" => "a", "function" => { "name" => 5 } }],
+        [{ "id" => "a", "function" => "x" }],
+        [{ "function" => { "name" => "n" } }],
+        [{ "id" => "", "function" => { "name" => "n" } }],
+        [{ "id" => 7, "function" => { "name" => "n" } }]
+      ]
+    end
+    with_them do
+      it "refuses that call with no usable name or id" do
         response = decode(body(content: "kept", tool_calls: [entry]))
 
         expect(response).to stop_with(Lain::StopReason::MALFORMED)
@@ -289,8 +302,9 @@ RSpec.describe Lain::Provider::LlamaServer::Decoding do
   end
 
   describe "numbers that cannot be canonicalized" do
-    ['{"a":1e999}', '{"a":[1,{"b":-1e999}]}'].each do |arguments|
-      it "makes #{arguments} unparsable" do
+    where(:arguments) { [['{"a":1e999}'], ['{"a":[1,{"b":-1e999}]}']] }
+    with_them do
+      it "makes those arguments unparsable" do
         response = decode(body(content: "", tool_calls: [call(arguments)]))
 
         expect(response.malformed).to eq(:unparsable_tool_arguments)

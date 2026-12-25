@@ -73,8 +73,9 @@ RSpec.describe Lain::Approval::Parked::PathGate do
       expect(gate.path_for(pending("bash", { "command" => "cat .env" }))).to be_nil
     end
 
-    %w[glob grep list_files ast_search file_symbols].each do |tool|
-      it "names the path of a gated #{tool}" do
+    where(:tool) { [["glob"], ["grep"], ["list_files"], ["ast_search"], ["file_symbols"]] }
+    with_them do
+      it "names the path of a gated tool" do
         expect(gate.path_for(pending(tool, { "path" => ".env.local" }))).to eq(".env.local")
       end
     end
@@ -116,7 +117,7 @@ RSpec.describe Lain::Approval::Parked::PathGate do
     # A worker below a secret-named directory of its checkout counts that name
     # from the checkout, as the gate that parked it did.
     it "counts directory names from where the parked call's base is" do
-      Dir.mktmpdir("lain-path-gate-within") do |made|
+      in_tmpdir(prefix: "lain-path-gate-within") do |made|
         base = File.realpath(made)
         cwd = File.join(base, "secrets", "sub")
         effect = Struct.new(:name, :input, :tool_use_id).new("read_file", { "path" => "notes.txt" }, "tu_1")

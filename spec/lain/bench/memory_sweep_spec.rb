@@ -70,7 +70,7 @@ RSpec.describe Lain::Bench::MemorySweep do
   end
 
   it "refuses a fixture with no probes, naming its path" do
-    Dir.mktmpdir("memory-sweep") do |dir|
+    in_tmpdir(prefix: "memory-sweep") do |dir|
       path = File.join(dir, "empty.yml")
       File.write(path, YAML.load_file(fixture_path).merge("probes" => []).to_yaml)
 
@@ -160,7 +160,7 @@ RSpec.describe Lain::Bench::MemorySweep do
 
     # Yields the path the content was written to, so each example states its own expectation.
     def written(content)
-      Dir.mktmpdir("memory-sweep-fixture") do |dir|
+      in_tmpdir(prefix: "memory-sweep-fixture") do |dir|
         File.join(dir, "bad.yml").tap { File.write(_1, content) }.then { yield _1 }
       end
     end

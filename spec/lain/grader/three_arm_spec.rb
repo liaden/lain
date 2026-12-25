@@ -55,7 +55,7 @@ RSpec.describe Lain::Grader::ThreeArm do
 
   # A copy of the subject with a second source file, so one can be deleted without touching a root file.
   def with_base
-    Dir.mktmpdir("lain-three-arm-base") do |base|
+    in_tmpdir(prefix: "lain-three-arm-base") do |base|
       FileUtils.cp_r(File.join(subject_project, "."), base)
       trust_project(base)
       File.write(File.join(base, "lib/helper.rb"), "# helper\n")
@@ -253,7 +253,7 @@ RSpec.describe Lain::Grader::ThreeArm do
 
     it "changes when the base tree changes" do
       leased do |lease, checkout|
-        Dir.mktmpdir("lain-three-arm-base") do |other|
+        in_tmpdir(prefix: "lain-three-arm-base") do |other|
           FileUtils.cp_r(File.join(subject_project, "."), other)
           trust_project(other)
           File.write(File.join(other, "lib/order.rb"), "# other\n")

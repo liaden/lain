@@ -48,8 +48,9 @@ RSpec.describe Lain::Gateway::Inspection do
     expect(verdict).to have_attributes(refuse: true, reason: a_string_including("non-streaming only"))
   end
 
-  %w[Stream STREAM ſtream].each do |spelling|
-    it "refuses a second #{spelling} key, which a Go decoder reads as stream" do
+  where(:spelling) { [["Stream"], ["STREAM"], ["ſtream"]] }
+  with_them do
+    it "refuses a second key of that spelling, which a Go decoder reads as stream" do
       verdict = inspection.call(%({"model":"m","stream":false,"#{spelling}":true}))
 
       expect(verdict).to have_attributes(refuse: true, reason: a_string_including("non-streaming only"))

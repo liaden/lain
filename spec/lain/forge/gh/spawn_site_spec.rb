@@ -58,7 +58,7 @@ RSpec.describe "gh spawn sites" do
     ["an array argument", "Shell::Out.new([\"gh\", \"a\"])\n"]
   ].each do |shape, source|
     it "reports a file that spawns gh through #{shape} outside the runner" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         planted = File.join(dir, "planted.rb")
         File.write(planted, source)
 
@@ -68,7 +68,7 @@ RSpec.describe "gh spawn sites" do
   end
 
   it "reports only the file that spawns gh outside the runner" do
-    Dir.mktmpdir do |dir|
+    in_tmpdir do |dir|
       planted = File.join(dir, "planted.rb")
       File.write(planted, "Shell::Out.new(\"gh\", \"auth\", \"token\").run_command\n")
       quiet = File.join(dir, "quiet.rb")

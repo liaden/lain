@@ -125,8 +125,9 @@ RSpec.describe Lain::Review::Queue::Request, :seam do
         .to eq([seed_git(@repo, "rev-parse", "HEAD"), "changed after listing"])
     end
 
-    ["core.worktree", "core.bare"].each do |key|
-      it "loads a dirty tree of the project when #{key} names something else" do
+    where(:key) { [["core.worktree"], ["core.bare"]] }
+    with_them do
+      it "loads a dirty tree of the project when the key names something else" do
         elsewhere = File.join(File.dirname(@repo), "#{File.basename(@repo)}-elsewhere").tap { FileUtils.mkdir_p(_1) }
         seed_git(@repo, "config", key, key == "core.bare" ? "true" : elsewhere)
 

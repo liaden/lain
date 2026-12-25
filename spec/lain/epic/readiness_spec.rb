@@ -45,7 +45,7 @@ RSpec.describe Lain::Epic::Readiness do
 
   describe "with no layout" do
     def loaded(line)
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         FileUtils.mkdir_p(File.join(dir, ".lain"))
         File.write(File.join(dir, ".lain", "config.rb"), "#{line}\n")
         trust_project(dir)

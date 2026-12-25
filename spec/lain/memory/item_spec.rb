@@ -43,13 +43,14 @@ RSpec.describe Lain::Memory::Item do
     # or description would let one item masquerade as two. The invariant is
     # structural, not advisory, so every Unicode line break is rejected, not
     # just "\n".
-    ["\n", "\r", "\r\n", "\v", "\u2028", "\u2029"].each do |separator|
-      it "rejects a description containing #{separator.inspect}" do
+    where(:separator) { [["\n"], ["\r"], ["\r\n"], ["\v"], ["\u2028"], ["\u2029"]] }
+    with_them do
+      it "rejects a description containing that separator" do
         expect { item(description: "line one#{separator}line two") }
           .to raise_error(ArgumentError, /one line/)
       end
 
-      it "rejects an id containing #{separator.inspect}" do
+      it "rejects an id containing that separator" do
         expect { item(id: "dos#{separator}age") }
           .to raise_error(ArgumentError, /one line/)
       end

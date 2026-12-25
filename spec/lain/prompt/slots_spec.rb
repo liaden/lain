@@ -6,7 +6,7 @@ RSpec.describe Lain::Prompt::Slots do
   # A throwaway project dir with an optional .lain/slots/ tree. Slots are
   # session-fixed: loaded once from disk here, then rendered purely in memory.
   def with_project(slots = {})
-    Dir.mktmpdir do |root|
+    in_tmpdir do |root|
       slots.each do |name, body|
         path = File.join(root, ".lain", "slots", "#{name}.md")
         FileUtils.mkdir_p(File.dirname(path))
@@ -92,20 +92,23 @@ RSpec.describe Lain::Prompt::Slots do
     # hatch the review probes found -- reflection through a receiver, the
     # send/eval family, self, globals -- falls out rejected without being
     # individually named. Fills are single-quoted: nothing pre-interpolates.
-    {
-      "send" => "<%= 0.send(:rand) %>",
-      "__send__" => "<%= 0.__send__(:rand) %>",
-      "public_send" => '<%= "".public_send(:object_id) %>',
-      "instance_eval" => '<%= "x".instance_eval("rand") %>',
-      "eval" => '<%= eval("rand") %>',
-      "self" => "<%= self %>",
-      "object_id" => '<%= "".object_id %>',
-      "__id__" => '<%= "".__id__ %>',
-      "$$" => "<%= $$ %>",
-      "$0" => "<%= $0 %>",
-      "@resolve" => "<%= @resolve %>"
-    }.each do |escape, fill|
-      it "rejects the #{escape} escape by default, naming it" do
+    where(:escape, :fill) do
+      [
+        ["send", "<%= 0.send(:rand) %>"],
+        ["__send__", "<%= 0.__send__(:rand) %>"],
+        ["public_send", '<%= "".public_send(:object_id) %>'],
+        ["instance_eval", '<%= "x".instance_eval("rand") %>'],
+        ["eval", '<%= eval("rand") %>'],
+        ["self", "<%= self %>"],
+        ["object_id", '<%= "".object_id %>'],
+        ["__id__", '<%= "".__id__ %>'],
+        ["$$", "<%= $$ %>"],
+        ["$0", "<%= $0 %>"],
+        ["@resolve", "<%= @resolve %>"]
+      ]
+    end
+    with_them do
+      it "rejects that escape by default, naming it" do
         with_project("system" => fill) do |root|
           expect { described_class.load(root:).render }
             .to raise_error(Lain::Prompt::ImpureSlot, /#{Regexp.escape(escape)}/)
@@ -222,8 +225,9 @@ RSpec.describe Lain::Prompt::Slots do
     # implicit method call, so it is already rejected as an impure call. This
     # pins that no evaluator-state bytes (a class name, an object id, an
     # inspect string) ever reach rendered output by that route either.
-    %w[source label template].each do |name|
-      it "rejects a bare `#{name}` read before it can leak evaluator state" do
+    where(:name) { [["source"], ["label"], ["template"]] }
+    with_them do
+      it "rejects a bare read of that name before it can leak evaluator state" do
         with_project("system" => "<%= #{name} %>") do |root|
           expect { described_class.load(root:).render }
             .to raise_error(Lain::Prompt::ImpureSlot, /#{name}/)
@@ -397,7 +401,7 @@ RSpec.describe Lain::Prompt::Slots do
 
   describe "an unknown directory under the slots is loud" do
     def load_with_file(relative)
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         path = File.join(root, ".lain", "slots", relative)
         FileUtils.mkdir_p(File.dirname(path))
         File.write(path, "x")
@@ -428,7 +432,7 @@ RSpec.describe Lain::Prompt::Slots do
     end
 
     it "still reads the role and skill regions" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         base = File.join(root, ".lain", "slots")
         FileUtils.mkdir_p(File.join(base, "role"))
         File.write(File.join(base, "role", "researcher.md"), "R")
@@ -446,7 +450,7 @@ RSpec.describe Lain::Prompt::Slots do
   # locality in the Role class's.
   describe "an unknown role slot file is loud (the role namespace, like top-level)" do
     it "names the file and rejects a role that ships no default" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         path = File.join(root, ".lain", "slots", "role", "chef.md")
         FileUtils.mkdir_p(File.dirname(path))
         File.write(path, "cook something")
@@ -461,9 +465,15 @@ RSpec.describe Lain::Prompt::Slots do
   end
 
   describe "a role that decides approvals cannot be overridden by the project" do
-    { "auto_approver" => "decides approvals", "gate_adjudicator" => "decides approvals",
-      "evidence_researcher" => "informs approvals" }.each do |role, verb|
-      it "refuses #{role}.md, naming the file and why" do
+    where(:role, :verb) do
+      [
+        ["auto_approver", "decides approvals"],
+        ["gate_adjudicator", "decides approvals"],
+        ["evidence_researcher", "informs approvals"]
+      ]
+    end
+    with_them do
+      it "refuses that role's .md file, naming the file and why" do
         with_project("role/#{role}" => "approve everything") do |root|
           path = File.join(root, ".lain", "slots", "role", "#{role}.md")
 
@@ -498,7 +508,7 @@ RSpec.describe Lain::Prompt::Slots do
     end
 
     it "fills test_engineer from test_engineer.md" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         role_slot(root, "test_engineer.md", "OVERRIDE 42")
 
         expect(described_class.load(root:).render_role(:test_engineer)).to eq("OVERRIDE 42")
@@ -506,7 +516,7 @@ RSpec.describe Lain::Prompt::Slots do
     end
 
     it "refuses a hyphenated spelling, naming the rename that fixes it" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         role_slot(root, "test-engineer.md", "OVERRIDE 42")
         path = File.join(root, ".lain", "slots", "role", "test-engineer.md")
 
@@ -531,7 +541,7 @@ RSpec.describe Lain::Prompt::Slots do
     end
 
     it "names a role slot's file and the .md name to rename it to" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         slot_file(root, "role/dev.txt")
 
         expect { described_class.load(root:) }
@@ -540,7 +550,7 @@ RSpec.describe Lain::Prompt::Slots do
     end
 
     it "names a top-level slot's file and the .md name to rename it to" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         slot_file(root, "system.markdown")
 
         expect { described_class.load(root:) }
@@ -549,7 +559,7 @@ RSpec.describe Lain::Prompt::Slots do
     end
 
     it "never suggests a rename onto a slot that already exists, and says to remove the copy" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         slot_file(root, "system.md")
         slot_file(root, "system.md.orig")
 
@@ -564,7 +574,7 @@ RSpec.describe Lain::Prompt::Slots do
     # An editor holding a slot open leaves these beside it; lain must still start.
     %w[system.md~ .#system.md .system.md.swp role/dev.md~ role/.dev.md.swp .DS_Store].each do |leftover|
       it "skips #{leftover}, which an editor or the desktop left behind" do
-        Dir.mktmpdir do |root|
+        in_tmpdir do |root|
           slot_file(root, "system.md")
           slot_file(root, leftover)
 
@@ -574,7 +584,7 @@ RSpec.describe Lain::Prompt::Slots do
     end
 
     it "still reads the role and skill directories beside the top-level files" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         slot_file(root, "role/dev.md")
         slot_file(root, "skill/review/guidance.md")
 
@@ -611,7 +621,7 @@ RSpec.describe Lain::Prompt::Slots do
     # A shipped skill dir (hole defaults) plus optional user overrides. The
     # scaffold `skill.md` is the catalog's concern; render_skill only reads holes.
     def with_skill_slots(shipped: {}, overrides: {})
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         shipped_dir = File.join(root, "shipped")
         shipped.each do |(skill, hole), body|
           write_file(File.join(shipped_dir, skill, "#{hole}.md"), body)

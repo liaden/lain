@@ -11,6 +11,7 @@
 # example that skips the injection names a provider that is refused before any
 # client is built).
 RSpec.describe Lain::Bench::SpawnSeam do
+  in_tmpdir(:@root)
   subject(:seam) { described_class.new(backend:, provider:, tools:) }
 
   # The one object the seam now takes, built the way bin/qa-lain and every other
@@ -20,7 +21,7 @@ RSpec.describe Lain::Bench::SpawnSeam do
   # rather than a second default this seam re-applies.
   def backend(**options)
     Lain::CLI::Backend.new({ provider: "anthropic", max_tokens: described_class::DEFAULT_MAX_TOKENS, **options },
-                           root: Dir.pwd)
+                           root: @root)
   end
 
   let(:provider) do

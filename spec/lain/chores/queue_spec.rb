@@ -144,7 +144,7 @@ RSpec.describe Lain::Chores::Queue, :seam do
   end
 
   it "builds its default lock under the state home, one per project" do
-    Dir.mktmpdir("lain-state") do |state|
+    in_tmpdir(prefix: "lain-state") do |state|
       paths = Lain::Paths.new(env: { "XDG_STATE_HOME" => state, "HOME" => dir })
       described_class.at(dir, paths:).claim(queue.open.first)
 

@@ -73,7 +73,7 @@ RSpec.describe Lain::Grader::TestHarness do
     end
 
     it "gives the child a scrubbed environment through the production runner" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         probe = Lain::Grader::TestHarness::Adapter::Command.new(
           out_argv: lambda { |out|
             ["sh", "-c", "printf 'PASS %s\\n' \"${BUNDLE_GEMFILE:-unset}\" > #{Shellwords.escape(out)}"]
@@ -118,7 +118,7 @@ RSpec.describe Lain::Grader::TestHarness do
         out_argv: ->(out) { ["sh", "-c", "echo 'PASS x' > #{Shellwords.escape(out)}"] },
         passed: /\APASS (.+)/, failed: /\AFAIL (.+)/
       )
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         described_class.new(dir, adapter: probe, box:).run(worker_env_for(dir, worker_env_class))
       end
 
@@ -198,7 +198,7 @@ RSpec.describe Lain::Grader::TestHarness do
     end
 
     it "refuses a suite that plants a commondir in the checkout, and the planted entry is gone" do
-      Dir.mktmpdir("lain-box-project") do |dir|
+      in_tmpdir(prefix: "lain-box-project") do |dir|
         system(SeedRepo::SCRUB, "git", "init", "-q", dir, exception: true)
         FileUtils.mkdir_p(File.join(dir, "spec"))
         File.write(File.join(dir, "Gemfile"), "")
@@ -229,14 +229,14 @@ RSpec.describe Lain::Grader::TestHarness do
 
   describe "detection is loud, injection wins" do
     it "raises a named error listing every probe when nothing matches" do
-      Dir.mktmpdir do |empty|
+      in_tmpdir do |empty|
         expect { described_class.new(empty) }
           .to raise_error(Lain::Error, /rspec.*jest.*pytest/m)
       end
     end
 
     it "raises when the framework matches but its adapter is unimplemented" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         File.write(File.join(dir, "pytest.ini"), "[pytest]\n")
 
         expect { described_class.new(dir) }
@@ -245,7 +245,7 @@ RSpec.describe Lain::Grader::TestHarness do
     end
 
     it "raises on ambiguity rather than guessing" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         File.write(File.join(dir, "Gemfile"), "")
         Dir.mkdir(File.join(dir, "spec"))
         File.write(File.join(dir, "pytest.ini"), "")
@@ -262,7 +262,7 @@ RSpec.describe Lain::Grader::TestHarness do
         failed: /\AFAIL (.+)/
       )
 
-      Dir.mktmpdir do |empty|
+      in_tmpdir do |empty|
         harness = described_class.new(empty, adapter: command)
         grade = harness.grade(worker_env_for(empty, worker_env_class))
 
@@ -281,7 +281,7 @@ RSpec.describe Lain::Grader::TestHarness do
     let(:rspec) { Lain::Grader::TestHarness::Adapter::Rspec.new }
 
     def with_levels
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         FileUtils.cp_r(File.join(layout_mini, "."), root)
         write_spec(root, "spec/unit/models/order_spec.rb", "unit order", "totals", "refunds")
         write_spec(root, "spec/seam/models/order_spec.rb", "seam order", "persists")
@@ -332,7 +332,7 @@ RSpec.describe Lain::Grader::TestHarness do
       spawned = []
       factory = ->(*argv, **) { spawned << argv }
 
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         FileUtils.mkdir_p(File.join(root, "spec/unit"))
         harness = described_class.new(root, adapter: Lain::Grader::TestHarness::Adapter::Rspec.new,
                                             shell_out_factory: factory)
@@ -360,7 +360,7 @@ RSpec.describe Lain::Grader::TestHarness do
     end
 
     it "parses the child's stdout and exit status, not a result file" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         shell = Struct.new(:stdout, :stderr, :exitstatus) { def run_command = self }.new("out text\n", "", 0)
         harness = described_class.new(dir, adapter: stdout_adapter, shell_out_factory: ->(*, **) { shell })
 
@@ -371,7 +371,7 @@ RSpec.describe Lain::Grader::TestHarness do
     end
 
     it "reads stdout from the production runner" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         adapter = Class.new(stdout_adapter.class) do
           def command(**) = %w[echo hello]
         end.new
@@ -388,7 +388,7 @@ RSpec.describe Lain::Grader::TestHarness do
   # names its layout's preset.
   describe "Adapter.framework" do
     it "names the single framework a root matches, and nil for none or several" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         none = Lain::Grader::TestHarness::Adapter.framework(dir)
         File.write(File.join(dir, "pytest.ini"), "")
         single = Lain::Grader::TestHarness::Adapter.framework(dir)
@@ -408,7 +408,7 @@ RSpec.describe Lain::Grader::TestHarness do
         passed: /\APASS (.+)/, failed: /\AFAIL (.+)/
       )
 
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         harness = described_class.new(dir, adapter: sleeper, timeout: 0.3)
         started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
@@ -423,7 +423,7 @@ RSpec.describe Lain::Grader::TestHarness do
     # The broken project is built in a tempdir, not committed as a fixture: a
     # syntax-broken *.rb file in the repo would fail rubocop's own parse.
     it "names the SyntaxError from a spec file that fails to load" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         Dir.mkdir(File.join(dir, "spec"))
         File.write(File.join(dir, "Gemfile"), "")
         File.write(File.join(dir, ".rspec"), "--pattern spec/**/*_check.rb\n")

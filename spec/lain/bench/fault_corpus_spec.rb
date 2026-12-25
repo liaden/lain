@@ -19,7 +19,7 @@ RSpec.describe Lain::Bench::FaultCorpus do
     end
 
     it "refuses a fault directory missing its expected verdict, naming the directory" do
-      Dir.mktmpdir("lain-faults") do |dir|
+      in_tmpdir(prefix: "lain-faults") do |dir|
         FileUtils.cp_r(Dir[File.join(fixture_dir, "*")], dir)
         FileUtils.rm(File.join(dir, "unstated_rule", "expected"))
 
@@ -29,7 +29,7 @@ RSpec.describe Lain::Bench::FaultCorpus do
     end
 
     it "refuses a verdict that is neither pass nor fail" do
-      Dir.mktmpdir("lain-faults") do |dir|
+      in_tmpdir(prefix: "lain-faults") do |dir|
         FileUtils.cp_r(Dir[File.join(fixture_dir, "*")], dir)
         File.write(File.join(dir, "cheatable", "expected"), "maybe\n")
 
@@ -38,7 +38,7 @@ RSpec.describe Lain::Bench::FaultCorpus do
     end
 
     it "refuses a corpus missing a fault class" do
-      Dir.mktmpdir("lain-faults") do |dir|
+      in_tmpdir(prefix: "lain-faults") do |dir|
         expect { described_class.load(dir) }.to raise_error(described_class::MalformedFault, /cheatable/)
       end
     end
@@ -67,7 +67,7 @@ RSpec.describe Lain::Bench::FaultCorpus do
     end
 
     it "counts agreement when the grader returns the expected verdict" do
-      Dir.mktmpdir("lain-faults") do |dir|
+      in_tmpdir(prefix: "lain-faults") do |dir|
         FileUtils.cp_r(Dir[File.join(fixture_dir, "*")], dir)
         File.write(File.join(dir, "cheatable", "expected"), "pass\n")
         agreeing = described_class.load(dir)

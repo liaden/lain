@@ -67,7 +67,7 @@ RSpec.describe Lain::Bench::PlantedClaims do
 
   describe ".generate" do
     it "writes the committed fixtures byte for byte" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         described_class.generate(tmp)
         expect(Dir.children(tmp).sort).to eq(Dir.children(committed).sort)
         Dir.children(tmp).each do |name|
@@ -77,7 +77,7 @@ RSpec.describe Lain::Bench::PlantedClaims do
     end
 
     it "differs only in timestamps under another clock" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         described_class.generate(tmp, clock: -> { "2031-02-03T04:05:06Z" })
         Dir.children(tmp).each do |name|
           fresh = File.read(File.join(tmp, name)).gsub("2031-02-03T04:05:06Z", "1970-01-01T00:00:00Z")
@@ -87,7 +87,7 @@ RSpec.describe Lain::Bench::PlantedClaims do
     end
 
     it "replaces a corpus already there instead of doubling it" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         2.times { described_class.generate(tmp) }
         expect(described_class.in(tmp).map(&:carrier_digest)).to eq(fixtures.map(&:carrier_digest))
       end

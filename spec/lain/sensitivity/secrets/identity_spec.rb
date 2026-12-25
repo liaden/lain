@@ -340,8 +340,9 @@ RSpec.describe Lain::Sensitivity::Secrets::Identity do
         it("leaves #{written.inspect} as written") { expect(restored(written)).to eq(written) }
       end
 
-      ["", " ", "\n", '"', "'", "`", "=", ":"].each do |before|
-        it("restores one with a path after #{before.inspect}") do
+      where(:before) { [[""], [" "], ["\n"], ['"'], ["'"], ["`"], ["="], [":"]] }
+      with_them do
+        it("restores one with a path after") do
           expect(restored("#{before}~<lain:user>/a")).to eq("#{before}~alice/a")
         end
       end

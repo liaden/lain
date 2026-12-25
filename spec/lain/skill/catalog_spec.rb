@@ -20,7 +20,7 @@ RSpec.describe Lain::Skill::Catalog do
   # Write a raw skill.md verbatim (for the malformed-front-matter cases), then
   # load a catalog whose only shipped skill is that file.
   def load_raw(name, source)
-    Dir.mktmpdir do |shipped_dir|
+    in_tmpdir do |shipped_dir|
       path = File.join(shipped_dir, name, "skill.md")
       FileUtils.mkdir_p(File.dirname(path))
       File.write(path, source)
@@ -32,8 +32,8 @@ RSpec.describe Lain::Skill::Catalog do
   # into one `Catalog.load`. Mirrors role_spec's `with_project`, but the shipped
   # dir is injected so the real (empty) templates/skill/ tree stays untouched.
   def with_catalog(shipped: {}, user: {})
-    Dir.mktmpdir do |shipped_dir|
-      Dir.mktmpdir do |root|
+    in_tmpdir do |shipped_dir|
+      in_tmpdir do |root|
         shipped.each { |name, spec| write_skill(shipped_dir, name, **spec) }
         user.each { |name, spec| write_skill(File.join(root, ".lain", "skills"), name, **spec) }
         yield described_class.load(root:, shipped_dir:)
@@ -62,7 +62,7 @@ RSpec.describe Lain::Skill::Catalog do
     end
 
     it "loads a skill with no front-matter as an all-scaffold, empty-config skill" do
-      Dir.mktmpdir do |shipped_dir|
+      in_tmpdir do |shipped_dir|
         path = File.join(shipped_dir, "bare", "skill.md")
         FileUtils.mkdir_p(File.dirname(path))
         File.write(path, "## Just a scaffold\n")
@@ -153,7 +153,7 @@ RSpec.describe Lain::Skill::Catalog do
 
   describe "the shipped skills still load" do
     it "presents every real shipped skill with a description, against the real templates tree" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         catalog = described_class.load(root:)
 
         expect(catalog.names).to match_array(

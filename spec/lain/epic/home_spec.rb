@@ -25,7 +25,7 @@ RSpec.describe Lain::Epic::Home do
 
   describe "both homes resolve per config" do
     it "puts an xdg home under state_home/epics/<project_hash>/<slug>" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         state_home = File.join(tmp, "state")
         root = File.join(tmp, "project")
         FileUtils.mkdir_p(root)
@@ -39,7 +39,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "puts a repo home under <root>/.lain/epics/<slug>" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         root = File.join(tmp, "project")
         FileUtils.mkdir_p(root)
 
@@ -51,7 +51,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "resolves without creating anything -- the directory arrives on the first write" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         root = File.join(tmp, "project")
         FileUtils.mkdir_p(root)
 
@@ -64,7 +64,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "names the epics container without needing a slug" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         root = File.join(tmp, "project")
         FileUtils.mkdir_p(root)
 
@@ -76,7 +76,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "is a deeply frozen, Ractor-shareable value" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
 
         expect(home).to be_deeply_frozen
@@ -102,7 +102,7 @@ RSpec.describe Lain::Epic::Home do
 
   describe "the epic artifact round-trips through the home" do
     it "reads back a graph with the digest it was written with" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
         graph = graph_of(issue(id: "a", description: "does the thing", blocks: ["b"]),
                          issue(id: "b", status: "done"))
@@ -114,7 +114,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "writes it as epic.md inside the home" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
 
         home.write_epic(graph_of(issue(id: "a")))
@@ -124,7 +124,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "refuses an unemittable graph before any file is touched" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
 
         expect { home.write_epic(unemittable_graph) }.to raise_error(Lain::Epic::MalformedDocument)
@@ -133,7 +133,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "refuses to read back an epic.md declaring an id it could never write" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
         home.write_epic(graph_of(issue(id: "a_b")))
 
@@ -142,7 +142,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "replaces an earlier epic.md rather than appending to it" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
         home.write_epic(graph_of(issue(id: "a"), issue(id: "b")))
 
@@ -154,7 +154,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "reuses an existing home directory instead of clearing it" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
         home.research.write("what we learned")
 
@@ -165,7 +165,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "leaves no temporary file beside the artifact it replaced" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
 
         home.write_epic(graph_of(issue(id: "a")))
@@ -177,7 +177,7 @@ RSpec.describe Lain::Epic::Home do
 
   describe "the other artifacts" do
     it "round-trips research.md" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
 
         home.research.write("# Research\n")
@@ -201,7 +201,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "round-trips issues/<id>.md" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
 
         home.issue("a1").write("the story\n")
@@ -212,7 +212,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "round-trips sources/<name>.md" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
 
         home.source("asr-ecosystem").write("a fact\n")
@@ -223,7 +223,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "lists every source by name in sorted order, with its text" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
         home.source("tts").write("b\n")
         home.source("asr").write("a\n")
@@ -233,7 +233,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "refuses a hand-placed file whose name is not a source name, rather than skip a fact" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
         FileUtils.mkdir_p(File.join(home.path, "sources"))
         File.write(File.join(home.path, "sources", "Odd.md"), "a fact\n")
@@ -246,7 +246,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "lists no sources for a home with no sources directory" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
 
         expect(home.sources).to eq({})
@@ -254,7 +254,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "refuses a source name that is not a filesystem name" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
 
         expect { home.source("../escape") }.to raise_error(described_class::MalformedName, /source name/)
@@ -262,7 +262,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "answers whether an artifact is there without raising" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
 
         expect(home.epic.exist?).to be(false)
@@ -272,7 +272,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "refuses to read an artifact that is not there, naming the path" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
 
         expect { home.read_epic }
@@ -284,7 +284,7 @@ RSpec.describe Lain::Epic::Home do
   describe "path traversal cannot escape the home" do
     %w[../escape a/b .hidden].each do |slug|
       it "refuses the slug #{slug.inspect} naming the filesystem grammar" do
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           root = File.join(tmp, "project")
           FileUtils.mkdir_p(root)
 
@@ -295,7 +295,7 @@ RSpec.describe Lain::Epic::Home do
       end
 
       it "touches nothing outside the home for the slug #{slug.inspect}" do
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           root = File.join(tmp, "project")
           FileUtils.mkdir_p(root)
           before = Dir.glob(File.join(tmp, "**", "*"), File::FNM_DOTMATCH).sort
@@ -309,7 +309,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "refuses an empty slug, an uppercase slug, and one opening with a dash" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         ["", "Alpha", "-alpha", "alpha\n", "alpha beta"].each do |slug|
           expect { described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug:) }
             .to raise_error(Lain::Epic::Home::MalformedName, /#{Regexp.escape(slug.inspect)}/)
@@ -318,14 +318,14 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "refuses a slug that is not a String rather than coercing it" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         expect { described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: :alpha) }
           .to raise_error(Lain::Epic::Home::MalformedName)
       end
     end
 
     it "accepts the digits-and-dashes shapes the grammar allows" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         %w[a alpha alpha-2 2026-07-epic].each do |slug|
           expect { described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug:) }
             .not_to raise_error
@@ -337,7 +337,7 @@ RSpec.describe Lain::Epic::Home do
   describe "issue ids used as filenames" do
     %w[../escape a/b .hidden Upper].each do |id|
       it "refuses the id #{id.inspect} at write time" do
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
 
           expect { home.issue(id).write("body") }.to raise_error(Lain::Epic::Home::MalformedName)
@@ -347,7 +347,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "refuses it at read time too, so a lookup cannot escape either" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
 
         expect { home.issue("../../etc/passwd") }.to raise_error(Lain::Epic::Home::MalformedName)
@@ -369,7 +369,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "refuses to write when the home directory is itself a symlink" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         root = File.join(tmp, "project")
         target = File.join(tmp, "elsewhere")
         container = File.join(root, ".lain", "epics")
@@ -383,7 +383,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "refuses to read through that symlink too" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         root = File.join(tmp, "project")
         target = File.join(tmp, "elsewhere")
         container = File.join(root, ".lain", "epics")
@@ -396,7 +396,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "refuses when an interior directory is the symlink" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         target = File.join(tmp, "elsewhere")
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
         FileUtils.mkdir_p(home.path)
@@ -409,7 +409,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "refuses when the artifact file itself is a symlink" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         target = File.join(tmp, "planted.md")
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
         FileUtils.mkdir_p(home.path)
@@ -426,7 +426,7 @@ RSpec.describe Lain::Epic::Home do
     # `EscapesHome` to the write. A predicate that raises is unusual; a duck
     # whose three methods disagree about whether a path is legitimate is worse.
     it "refuses exist? on the same paths it refuses read and write on" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         root = File.join(tmp, "project")
         container = File.join(root, ".lain", "epics")
         elsewhere_link(container, "alpha", File.join(tmp, "elsewhere"))
@@ -437,7 +437,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "answers exist? false, not a refusal, when the home is merely absent" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
 
         expect(home.epic.exist?).to be(false)
@@ -445,7 +445,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "allows a symlinked CONTAINER, which is the user's own configured location" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         real = File.join(tmp, "real-state")
         FileUtils.mkdir_p(real)
         File.symlink(real, File.join(tmp, "linked-state"))
@@ -460,7 +460,7 @@ RSpec.describe Lain::Epic::Home do
 
   describe "the artifact is a value, not a mutable handle" do
     it "freezes its path, so a mutated handle cannot redirect the write" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
 
         artifact = home.epic
@@ -496,7 +496,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "is the umask's, not the tempfile's 0600" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         lenient = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "a")
         strict = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "b")
 
@@ -508,7 +508,7 @@ RSpec.describe Lain::Epic::Home do
 
   describe "an unreadable artifact" do
     it "is a named refusal, not a raw errno, when a directory sits where the file should" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
         FileUtils.mkdir_p(File.join(home.path, "epic.md"))
 
@@ -518,7 +518,7 @@ RSpec.describe Lain::Epic::Home do
     end
 
     it "still distinguishes absence from unreadability" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = described_class.resolve(config: config_for(:repo), paths: paths_for(tmp), root: tmp, slug: "alpha")
 
         expect { home.read_epic }.to raise_error(Lain::Epic::Home::MissingArtifact)
@@ -528,7 +528,7 @@ RSpec.describe Lain::Epic::Home do
 
   describe "an unknown epics_home" do
     it "is refused rather than defaulting" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         config = instance_double(Lain::Config, epics_home: :s3)
 
         expect { described_class.container(config:, paths: paths_for(tmp), root: tmp) }

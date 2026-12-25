@@ -327,8 +327,20 @@ RSpec.describe Lain::Sensitivity::Regions do
         end
       end
 
-      %w[monkey turkey donkey jockey hockey whiskey lackey malarkey].each do |word|
-        it "reads #{word} as an ordinary word, not a key" do
+      where(:word) do
+        [
+          ["monkey"],
+          ["turkey"],
+          ["donkey"],
+          ["jockey"],
+          ["hockey"],
+          ["whiskey"],
+          ["lackey"],
+          ["malarkey"]
+        ]
+      end
+      with_them do
+        it "reads that word as an ordinary word, not a key" do
           expect(detect("#{word}: 87a760f0e59750fc3c04a887a562c415784bdd55fd442b604230dea3587eb2ce")).to be_empty
         end
       end
@@ -617,14 +629,16 @@ RSpec.describe Lain::Sensitivity::Regions do
     end
 
     context "when a name ends in the 2-letter password word" do
-      %w[DB_PW MYSQL_PW REDIS_PW pw].each do |name|
-        it "names #{name} a secret" do
+      where(:name) { [["DB_PW"], ["MYSQL_PW"], ["REDIS_PW"], ["pw"]] }
+      with_them do
+        it "calls that name a secret" do
           expect(described_class::SECRET_NAMING).to match(name)
         end
       end
 
-      %w[PWA_MODE spawn NPWORKERS].each do |name|
-        it "does not name #{name} a secret" do
+      where(:name) { [["PWA_MODE"], ["spawn"], ["NPWORKERS"]] }
+      with_them do
+        it "does not call that name a secret" do
           expect(described_class::SECRET_NAMING).not_to match(name)
         end
       end
@@ -984,8 +998,9 @@ RSpec.describe Lain::Sensitivity::Regions do
       end
 
       # An indented `.env` line in a diff is missed too: indented after a mark, the line is code.
-      %w[+ -].each do |mark|
-        it "leaves an indented line of code after a #{mark} alone" do
+      where(:mark) { [["+"], ["-"]] }
+      with_them do
+        it "leaves an indented line of code after that mark alone" do
           expect(detect("#{mark}      forked_session = fork_of(parent)\n")).to be_empty
         end
       end
@@ -1040,8 +1055,9 @@ RSpec.describe Lain::Sensitivity::Regions do
 
     # Each prefix is joined to its value here, so no vendor-shaped literal sits in the tree.
     context "when a Stripe key has a short value" do
-      %w[sk_live_ sk_test_ rk_live_ rk_test_ whsec_].each do |prefix|
-        it "finds #{prefix} by its issuer shape" do
+      where(:prefix) { [["sk_live_"], ["sk_test_"], ["rk_live_"], ["rk_test_"], ["whsec_"]] }
+      with_them do
+        it "finds that prefix by its issuer shape" do
           key = "#{prefix}Zx9Qw8Lm2P"
 
           expect(detect("deploy with #{key} today\n"))
@@ -1656,8 +1672,9 @@ RSpec.describe Lain::Sensitivity::Regions do
       end
     end
 
-    %w[digest sha1 md5 commit].each do |word|
-      it "reads a #{word} key as a checksum key" do
+    where(:word) { [["digest"], ["sha1"], ["md5"], ["commit"]] }
+    with_them do
+      it "reads that word key as a checksum key" do
         value = hex(word, 32).upcase
 
         expect([checksummed("  #{word}: #{value}\n"), detect("  #{word}: #{value}\n").size]).to eq([[], 1])
@@ -1811,8 +1828,9 @@ RSpec.describe Lain::Sensitivity::Regions do
         end
       end
 
-      { "20" => 20, "32" => 32, "40" => 40 }.each do |width, n|
-        it "still finds a #{width}-char lower-case-and-digit token after the id, alone or in segments" do
+      where(:width, :n) { [["20", 20], ["32", 32], ["40", 40]] }
+      with_them do
+        it "still finds a lower-case-and-digit token of that width after the id, alone or in segments" do
           run = Array.new(n) { |i| [*"a".."z", *"0".."9"][((i * 7) + n) % 36] }.join
           urls = ["https://github.com/openai/whisper-large-v3/commit/#{sha}/#{run}",
                   "https://github.com/openai/whisper-large-v3/commit/#{sha}/#{run}/#{run}",
@@ -1821,7 +1839,7 @@ RSpec.describe Lain::Sensitivity::Regions do
           expect(urls.map { detect(_1).size }).to all(be >= 1)
         end
 
-        it "still finds a #{width}-char lower-case-and-digit run as owner or repo" do
+        it "still finds a lower-case-and-digit run of that width as owner or repo" do
           run = Array.new(n) { |i| [*"a".."z", *"0".."9"][((i * 11) + n) % 36] }.join
           urls = ["https://github.com/#{run}/repo/commit/#{sha}", "https://github.com/owner/#{run}/commit/#{sha}",
                   "https://gist.github.com/#{run}/#{gist}"]

@@ -324,7 +324,7 @@ RSpec.describe Lain::SessionRecord::Provenance do
 
   describe ".policy_of" do
     it "is the digest .policy writes, over trusts already read" do
-      Dir.mktmpdir("lain-provenance-policy") do |dir|
+      in_tmpdir(prefix: "lain-provenance-policy") do |dir|
         paths = Lain::Paths.new(env: { "HOME" => File.join(dir, "h") })
         FileUtils.mkdir_p([File.join(dir, "p"), File.join(dir, "h")])
         project_dir = Lain::ProjectDir.new(root: File.join(dir, "p"), paths:)

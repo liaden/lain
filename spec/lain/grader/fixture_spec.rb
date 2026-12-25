@@ -119,7 +119,7 @@ RSpec.describe Lain::Grader::Fixture do
     def one_check(body) = %(Lain::Grader::Fixture.new("f") { |f| f.check("c") { |s| #{body} } }\n)
 
     it "digests predicates with different bodies differently" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         one = built_from(dir, "a.rb", one_check("s > 1"))
         two = built_from(dir, "b.rb", one_check("s > 100"))
 
@@ -128,7 +128,7 @@ RSpec.describe Lain::Grader::Fixture do
     end
 
     it "keeps a predicate's digest when only code above it moves it" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         before = built_from(dir, "a.rb", one_check("s > 1"))
         after = built_from(dir, "b.rb", "# a new header\n\n#{one_check("s > 1")}")
 

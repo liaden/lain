@@ -767,11 +767,9 @@ RSpec.describe Lain::Approval::RemoteSurface do
       expect(records("capability_degraded")).to be_empty
     end
 
-    {
-      "the daemon runs no relay" => "off",
-      "the daemon's relay is unavailable" => "unavailable"
-    }.each do |what, state|
-      it "degrades once when #{what}" do
+    where(:what, :state) { [["the daemon runs no relay", "off"], ["the daemon's relay is unavailable", "unavailable"]] }
+    with_them do
+      it "degrades once for that relay state" do
         Sync { |task| task.with_timeout(5) { surface(RemoteSurfaceSpecSupport::StandIn.new(relay: state)).watch } }
 
         expect(records("capability_degraded"))
@@ -798,13 +796,16 @@ RSpec.describe Lain::Approval::RemoteSurface do
 
   # An owner's error can name any file on this box; the phone is not on it.
   describe ".unpathed" do
-    {
-      "a path on another mount" => "no epic document at /mnt/nvme/work/repo/epics/plan.md",
-      "a path under /tmp" => "cannot read /tmp/lain/sessions/abc/2026-11-04.ndjson: torn line",
-      "a path under /etc" => "refused by /etc/lain/policy.rb, line 3",
-      "a ~/ spelling" => "move it to ~/dev/nyotes/epics first"
-    }.each do |what, message|
-      it "masks #{what}" do
+    where(:case_name, :message) do
+      [
+        ["a path on another mount", "no epic document at /mnt/nvme/work/repo/epics/plan.md"],
+        ["a path under /tmp", "cannot read /tmp/lain/sessions/abc/2026-11-04.ndjson: torn line"],
+        ["a path under /etc", "refused by /etc/lain/policy.rb, line 3"],
+        ["a ~/ spelling", "move it to ~/dev/nyotes/epics first"]
+      ]
+    end
+    with_them do
+      it "masks it in the message" do
         masked = described_class.unpathed(message)
 
         expect(masked).to include(described_class::PATH_MASK)

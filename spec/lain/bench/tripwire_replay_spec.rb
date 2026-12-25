@@ -138,7 +138,7 @@ RSpec.describe Lain::Bench::TripwireReplay do
     end
 
     it "scores a refused exec of a toolchain file a workspace hides as the live ledger does, as no hit" do
-      Dir.mktmpdir("home") do |home|
+      in_tmpdir(prefix: "home") do |home|
         mise = File.join(File.realpath(home), Lain::Confine::Profile::HOME_MISE)
         FileUtils.mkdir_p(File.dirname(mise))
         File.write(mise, "")

@@ -323,7 +323,7 @@ RSpec.describe Lain::Approval::Judged do
         scripted = answering("deny")
         judging(scripted)
 
-        Dir.mktmpdir("lain-judged-recap") { |dir| run_typing("list the files", File.realpath(dir)) }
+        in_tmpdir(prefix: "lain-judged-recap") { |dir| run_typing("list the files", File.realpath(dir)) }
 
         expect(Lain::Canonical.dump(mock.requests.first.messages)).to include(recap_text)
         expect(scripted.prompts.sole.lines.map(&:chomp)).to include('the user\'s request: "list the files"')
@@ -818,7 +818,7 @@ RSpec.describe Lain::Approval::Judged do
     end
 
     it "builds a bash call's facts from the parse the stack carried, so the call is parsed once" do
-      Dir.mktmpdir("lain-judged-parse") do |dir|
+      in_tmpdir(prefix: "lain-judged-parse") do |dir|
         project = File.realpath(dir)
         stages = Lain::CLI::Wiring::BoardBuild::Classifiers.new(
           home: File.join(project, "home"), cwd: project, root: project,
@@ -875,7 +875,7 @@ RSpec.describe Lain::Approval::Judged do
     end
 
     it "hands a planted cat down unasked, through the session's real resolver" do
-      Dir.mktmpdir("lain-judged-bar") do |dir|
+      in_tmpdir(prefix: "lain-judged-bar") do |dir|
         project = File.realpath(dir)
         FileUtils.mkdir_p(File.join(project, "bin"))
         File.write(File.join(project, "bin", "cat"), "#!/bin/sh\n")
@@ -2716,9 +2716,19 @@ RSpec.describe Lain::Approval::Judged do
       expect(parked(write).first(3)).to eq([:deny, 0, 1])
     end
 
-    ["echo x > .lain/config.rb", "tee .lain/config.rb", "cp a .lain/config.rb", "sed -i s/a/b/ .lain/config.rb",
-     "mv a .lain/config.rb", "cat a > .lain/config.rb", "frobnicate .lain/config.rb"].each do |command|
-      it "still parks `#{command}` for a human without asking the judge, and denies it unattended" do
+    where(:command) do
+      [
+        ["echo x > .lain/config.rb"],
+        ["tee .lain/config.rb"],
+        ["cp a .lain/config.rb"],
+        ["sed -i s/a/b/ .lain/config.rb"],
+        ["mv a .lain/config.rb"],
+        ["cat a > .lain/config.rb"],
+        ["frobnicate .lain/config.rb"]
+      ]
+    end
+    with_them do
+      it "still parks that command for a human without asking the judge, and denies it unattended" do
         expect(parked(bash(command, "cwd" => checkout)).first(3)).to eq([:deny, 0, 1])
 
         scripted = answering("approve")
@@ -2732,16 +2742,26 @@ RSpec.describe Lain::Approval::Judged do
     # The sed forms and sort --compress-program are held by the reader tables, which config_hold_spec pins on their own.
     # Each names the config and a flag that makes a reader write, run or read elsewhere, so it is not "only reading".
     # The note is the one a protected path earns, so a row cannot pass because something else held the call.
-    ["sort -o out .lain/config.rb", "sort -ro/x .lain/config.rb",
-     "wc --files0-from=.lain/config.rb", "wc --f=.lain/config.rb", "grep --exclude-from=README.md x .lain/config.rb",
-     "grep -hr x .lain/config.rb", "tail -f .lain/config.rb"].each do |command|
-      it "holds `#{command}` as a write of the config, without asking the judge" do
+    where(:command) do
+      [
+        ["sort -o out .lain/config.rb"],
+        ["sort -ro/x .lain/config.rb"],
+        ["wc --files0-from=.lain/config.rb"],
+        ["wc --f=.lain/config.rb"],
+        ["grep --exclude-from=README.md x .lain/config.rb"],
+        ["grep -hr x .lain/config.rb"],
+        ["tail -f .lain/config.rb"]
+      ]
+    end
+    with_them do
+      it "holds that command as a write of the config, without asking the judge" do
         expect(parked(bash(command, "cwd" => checkout))).to match([:deny, 0, 1, unlooked])
       end
     end
 
-    ["sed -n 1,3p .lain/config.rb", "sort .lain/config.rb", "wc -l .lain/config.rb"].each do |command|
-      it "still weighs `#{command}` like any checkout file" do
+    where(:command) { [["sed -n 1,3p .lain/config.rb"], ["sort .lain/config.rb"], ["wc -l .lain/config.rb"]] }
+    with_them do
+      it "still weighs that command like any checkout file" do
         ruling = ruled(rung(answering("approve")), bash(command, "cwd" => checkout), within: leased)
 
         expect([ruling.verdict, asked_human.size]).to eq([:allow, 0])

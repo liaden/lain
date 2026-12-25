@@ -133,7 +133,7 @@ RSpec.describe Lain::Bench::Harness do
     # example is named against.
     it "resolves against the arm's own directory, not one shared across arms" do
       keyed = Array.new(2) do
-        Dir.mktmpdir do |made|
+        in_tmpdir do |made|
           env = Lain::WorkerEnv.new(cwd: made, env: {})
           resolved = described_class::INSTRUMENTATION.call(journal:, recorder:, worker_env: env)
                                                      .model_middleware.to_a.last.attachments.root

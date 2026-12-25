@@ -160,7 +160,7 @@ RSpec.describe Lain::Bench::Variance do
     end
 
     it "is reported by `qa-lain bench variance` rather than refused" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         2.times do |index|
           File.write(File.join(dir, "#{index}.ndjson"),
                      session_bytes([tool_response("tu_1", "hi", model: "qwen3:4b"),
@@ -537,8 +537,9 @@ RSpec.describe Lain::Bench::Variance do
       expect(described_class.new(recordings: pair, window: 1800).report).to include("(window 0.5 hours)")
     end
 
-    [0, -3600, Float::NAN, Float::INFINITY].each do |window|
-      it "refuses a window of #{window} before comparing anything" do
+    where(:window) { [[0], [-3600], [Float::NAN], [Float::INFINITY]] }
+    with_them do
+      it "refuses the window before comparing anything" do
         expect { described_class.new(recordings: days, window:) }
           .to raise_error(Lain::Error, /window must be a positive, finite number of seconds/)
       end

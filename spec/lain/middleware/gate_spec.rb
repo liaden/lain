@@ -642,7 +642,7 @@ RSpec.describe Lain::Middleware::Gate do
     # `/mode plan` started in a subdirectory runs in a spike that mirrors it,
     # so directory names count from the checkout, not from the cwd below it.
     it "gates a file under a secret-named directory of the checkout, from a cwd below it", :seam do
-      Dir.mktmpdir("lain-gate-checkout") do |dir|
+      in_tmpdir(prefix: "lain-gate-checkout") do |dir|
         base = File.realpath(dir)
         root = File.join(base, "app")
         checkout = File.join(base, "spikes", "w1")

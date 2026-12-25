@@ -42,7 +42,7 @@ RSpec.describe Lain::Grader::TestHarness::Adapter::Cargo do
 
   describe "#command" do
     it "runs the whole workspace with no paths" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         File.write(File.join(dir, "Cargo.toml"), "")
 
         expect(described_class.new(dir).command(out_path: "/unused")).to eq(%w[cargo test --workspace] + flags)
@@ -50,14 +50,14 @@ RSpec.describe Lain::Grader::TestHarness::Adapter::Cargo do
     end
 
     it "says no test command applies when the workspace has no Cargo.toml" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         expect { described_class.new(dir).command(out_path: "/unused") }
           .to raise_error(Lain::Error, "no Cargo.toml, so no test command applies")
       end
     end
 
     it "reads on the gate as a suite that was not run, because no Cargo.toml exists" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         why = begin
           described_class.new(dir).command(out_path: "/unused")
         rescue Lain::Error => e
@@ -353,7 +353,7 @@ RSpec.describe Lain::Grader::TestHarness::Adapter::Cargo do
     end
 
     it "runs through the box it is given, in the checkout, and spawns what the box answers" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         File.write(File.join(dir, "Cargo.toml"), "")
         metadata = %({"packages":[{"name":"scratch","manifest_path":"#{dir}/Cargo.toml"}]})
         shell = instance_double(Lain::Shell::Out, run_command: nil, exitstatus: 0, stdout: metadata, stderr: "")

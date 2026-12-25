@@ -58,7 +58,7 @@ RSpec.describe Lain::TestLayout::Guard do
   end
 
   def with_copy
-    Dir.mktmpdir do |root|
+    in_tmpdir do |root|
       FileUtils.cp_r(File.join(layout_mini, "."), root)
       trust_project(root)
       yield root
@@ -314,7 +314,7 @@ RSpec.describe Lain::TestLayout::Guard do
     end
 
     it "refuses it the same way when it is read from disk" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         FileUtils.cp_r("#{layout_mini}/.", dir)
         trust_project(dir)
         FileUtils.mkdir_p(File.join(dir, "spec/unit/models"))
@@ -362,7 +362,7 @@ RSpec.describe Lain::TestLayout::Guard do
     end
 
     it "resolves a symlinked root, so both the link and the real path reach the guard" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         link = File.join(dir, "link")
         File.symlink(layout_mini, link)
         linked = guard_over(link)
@@ -396,7 +396,7 @@ RSpec.describe Lain::TestLayout::Guard do
   end
 
   it "checks only that the mirror exists under a preset that describes no constant" do
-    Dir.mktmpdir do |root|
+    in_tmpdir do |root|
       FileUtils.mkdir_p(File.join(root, "src/shop"))
       File.write(File.join(root, "src/shop/order.py"), "class Order: pass\n")
       pytest = described_class.new(layout: Lain::TestLayout.preset("pytest"), root:)

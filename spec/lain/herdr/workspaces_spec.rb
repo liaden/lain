@@ -143,15 +143,16 @@ RSpec.describe Lain::Herdr::Workspaces do
   end
 
   describe "an answer that is valid JSON of the wrong shape" do
-    ["null", "[]", '"text"', "{}", '{"result":{}}', '{"result":{"workspaces":null}}'].each do |body|
-      it "makes #token do nothing for #{body}" do
+    where(:body) { [["null"], ["[]"], ['"text"'], ["{}"], ['{"result":{}}'], ['{"result":{"workspaces":null}}']] }
+    with_them do
+      it "makes #token do nothing for that body" do
         answers[%w[workspace list]] = [body, 0]
 
         expect { workspaces.token(label: "reviews", name: "reviews", value: "1") }.not_to raise_error
         expect(argvs.size).to eq(1)
       end
 
-      it "makes #create run nothing further for #{body}" do
+      it "makes #create run nothing further for that body" do
         answers[%w[workspace create]] = [body, 0]
 
         expect { workspaces.create(cwd: "/work/repo", command: "x", label: "y") }.not_to raise_error
@@ -161,7 +162,7 @@ RSpec.describe Lain::Herdr::Workspaces do
   end
 
   it "finds herdr on PATH when HERDR_BIN_PATH is unset" do
-    Dir.mktmpdir do |dir|
+    in_tmpdir do |dir|
       bin = File.join(dir, "herdr")
       File.write(bin, "")
       File.chmod(0o755, bin)
@@ -173,7 +174,7 @@ RSpec.describe Lain::Herdr::Workspaces do
   end
 
   it "runs the real herdr argv through Shell::Out" do
-    Dir.mktmpdir do |dir|
+    in_tmpdir do |dir|
       bin = File.join(dir, "herdr")
       File.write(bin, "#!/bin/sh\necho \"$@\" >> #{dir}/log\necho '#{listing.strip}'\n")
       File.chmod(0o755, bin)

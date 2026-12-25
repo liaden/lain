@@ -37,7 +37,7 @@ RSpec.describe Lain::Grader::MutationReinsertion do
 
   # The pattern is read from the pristine base, since the arm cannot change a root file.
   def project_with(rspec_options)
-    Dir.mktmpdir("lain-mutation-project") do |project|
+    in_tmpdir(prefix: "lain-mutation-project") do |project|
       FileUtils.cp_r(File.join(subject_project, "."), project)
       trust_project(project)
       File.write(File.join(project, ".rspec"), rspec_options)
@@ -209,9 +209,15 @@ RSpec.describe Lain::Grader::MutationReinsertion do
       end
     end
 
-    [%(--pattern "**/*_spec.rb,**/*_check.rb"\n), "--pattern\n**/*_check.rb,**/*_x.rb\n",
-     "--pattern=**/*_a.rb,**/*_check.rb\n"].each do |options|
-      it "reads the pattern #{options.inspect} the way rspec does", :seam do
+    where(:options) do
+      [
+        [%(--pattern "**/*_spec.rb,**/*_check.rb"\n)],
+        ["--pattern\n**/*_check.rb,**/*_x.rb\n"],
+        ["--pattern=**/*_a.rb,**/*_check.rb\n"]
+      ]
+    end
+    with_them do
+      it "reads the pattern from those options the way rspec does", :seam do
         project_with(options) do |project|
           leased(project) do |lease, checkout|
             write_tests(checkout, weak)
@@ -224,8 +230,9 @@ RSpec.describe Lain::Grader::MutationReinsertion do
       end
     end
 
-    ["--pattern\n", "--pattern \"unclosed\n"].each do |options|
-      it "fails loudly, naming it, when .rspec holds the unreadable #{options.inspect}" do
+    where(:options) { [["--pattern\n"], ["--pattern \"unclosed\n"]] }
+    with_them do
+      it "fails loudly, naming it, when .rspec holds those unreadable options" do
         project_with(options) do |project|
           leased(project) do |lease, checkout|
             write_tests(checkout, weak)
@@ -341,7 +348,7 @@ RSpec.describe Lain::Grader::MutationReinsertion do
 
   describe "applying a mutation in a tree that holds a repository", :seam do
     it "runs no program the repository's config names" do
-      Dir.mktmpdir("lain-mutation-apply") do |base|
+      in_tmpdir(prefix: "lain-mutation-apply") do |base|
         repo = File.join(base, "repo")
         marker = File.join(base, "ran")
         FileUtils.mkdir_p(repo)

@@ -260,7 +260,7 @@ RSpec.describe Lain::Tools::AstSearch do
     it "honors an absolute path as given, whatever the WorkerEnv cwd" do
       write("foo.rb", "def total(items)\n  items.sum\nend\n")
 
-      Dir.mktmpdir do |elsewhere|
+      in_tmpdir do |elsewhere|
         result = tool.call({ pattern:, language: "ruby", path: tmpdir }, invocation_with(session_at(elsewhere)))
 
         expect(result.content).to include("foo.rb:1:")

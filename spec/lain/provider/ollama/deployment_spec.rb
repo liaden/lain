@@ -245,14 +245,17 @@ RSpec.describe Lain::Provider::Ollama::Deployment do
       # and a fix that pattern-matched only the pair would leave two open. The
       # tab and NUL are here because the same header rule refuses every control
       # character, not only the line breaks that motivated the finding.
-      {
-        "an interior CRLF" => "sk-paste\r\nCANARY9876",
-        "an interior CR" => "sk-paste\rCANARY9876",
-        "an interior LF" => "sk-paste\nCANARY9876",
-        "an interior tab" => "sk-paste\tCANARY9876",
-        "an interior NUL" => "sk-paste\u0000CANARY9876"
-      }.each do |description, hostile|
-        it "refuses #{description}, naming the variable" do
+      where(:description, :hostile) do
+        [
+          ["an interior CRLF", "sk-paste\r\nCANARY9876"],
+          ["an interior CR", "sk-paste\rCANARY9876"],
+          ["an interior LF", "sk-paste\nCANARY9876"],
+          ["an interior tab", "sk-paste\tCANARY9876"],
+          ["an interior NUL", "sk-paste\u0000CANARY9876"]
+        ]
+      end
+      with_them do
+        it "refuses that key, naming the variable" do
           expect { described_class.cloud(api_key: hostile) }
             .to raise_error(Lain::Provider::Ollama::Deployment::MissingAPIKey, /OLLAMA_API_KEY/)
         end
@@ -261,7 +264,7 @@ RSpec.describe Lain::Provider::Ollama::Deployment do
         # refused has only moved the leak out of the adapter's ArgumentError and
         # into our own exception -- which is worse, because ours is the one
         # callers are told to rescue, log and report.
-        it "puts no fragment of #{description}'s key in the message" do
+        it "puts no fragment of the key in the message" do
           expect { described_class.cloud(api_key: hostile) }
             .to raise_error(Lain::Provider::Ollama::Deployment::MissingAPIKey) do |error|
               expect(error.message).not_to include("CANARY9876")
@@ -390,11 +393,12 @@ RSpec.describe Lain::Provider::Ollama::Deployment do
 
       # Loud on a typo, per the house rule: a misspelt width that silently meant
       # 1 would look exactly like admission working.
-      ["three", "0", "0x10", "3.7"].each do |bad|
+      where(:bad) { [["three"], ["0"], ["0x10"], ["3.7"]] }
+      with_them do
         # `0` unbounds admission via LAIN_PROVIDER_CONCURRENCY; here it would mean
         # "no concurrent models at all". Bare `Integer("0x10")` answers 16, so the
         # explicit base needs its own example.
-        it "refuses #{bad.inspect} rather than reading it as a number" do
+        it "refuses that value rather than reading it as a number" do
           expect { described_class.cloud(api_key: key, admission_width: bad) }
             .to raise_error(Lain::Error, /admission width #{Regexp.escape(bad.inspect)}/)
         end

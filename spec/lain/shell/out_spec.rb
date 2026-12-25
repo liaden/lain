@@ -107,7 +107,7 @@ RSpec.describe Lain::Shell::Out do
     # The wrong neighbour: `Process.spawn(String)` shells out on a metacharacter,
     # so this would have written the file.
     it "looks for a program named with the metacharacters rather than obeying them" do
-      Dir.mktmpdir("lain-out") do |dir|
+      in_tmpdir(prefix: "lain-out") do |dir|
         target = File.join(dir, "pwned")
 
         expect { described_class.new("echo hi > #{target}").run_command }.to raise_error(Errno::ENOENT)
@@ -173,7 +173,7 @@ RSpec.describe Lain::Shell::Out do
     # The point of `pgroup: true`: a shell that has forked its own child is the
     # normal case, and killing only the shell leaves the sleep running.
     it "kills the command's own descendants, not only the command" do
-      Dir.mktmpdir("lain-out") do |dir|
+      in_tmpdir(prefix: "lain-out") do |dir|
         marker = File.join(dir, "pid")
         script = "sh -c 'echo $$ > #{marker}; sleep 30' & wait"
 
@@ -188,7 +188,7 @@ RSpec.describe Lain::Shell::Out do
     end
 
     it "kills a descendant that ignores TERM, so nothing of the group outlives the timeout" do
-      Dir.mktmpdir("lain-out") do |dir|
+      in_tmpdir(prefix: "lain-out") do |dir|
         marker = File.join(dir, "pid")
         script = "sh -c 'trap \"\" TERM; echo $$ > #{marker}; sleep 30' & wait"
 
@@ -201,7 +201,7 @@ RSpec.describe Lain::Shell::Out do
     end
 
     it "gives a descendant that handles TERM its grace period to finish" do
-      Dir.mktmpdir("lain-out") do |dir|
+      in_tmpdir(prefix: "lain-out") do |dir|
         marker = File.join(dir, "cleaned")
         handler = "sleep 0.5; echo done > #{marker}; exit"
         script = "sh -c 'trap \"#{handler}\" TERM; while :; do sleep 0.1; done' & wait"
@@ -338,7 +338,7 @@ RSpec.describe Lain::Shell::Out do
 
   describe "the directory the child runs in" do
     it "runs the child in the directory named" do
-      Dir.mktmpdir("lain-out") do |dir|
+      in_tmpdir(prefix: "lain-out") do |dir|
         shell = described_class.new("pwd", cwd: dir).run_command
 
         expect(shell.stdout.chomp).to eq(File.realpath(dir))
@@ -403,7 +403,7 @@ RSpec.describe Lain::Shell::Out do
     end
 
     it "never forks the parent, with a directory and input given" do
-      Dir.mktmpdir("lain-out") do |dir|
+      in_tmpdir(prefix: "lain-out") do |dir|
         expect(forks_during { described_class.new("cat", cwd: dir, input: "hi").run_command }).to eq(0)
       end
     end

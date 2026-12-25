@@ -250,24 +250,39 @@ RSpec.describe Lain::Config::Builder do
         .to raise_error(Lain::Config::Refusal, /config\.rb:2: `env` has no keys "passs"; known keys: pass/)
     end
 
-    ["", "A=B", "AWS_*", "has space", "1ST"].each do |name|
-      it "refuses #{name.inspect} as a pass name at its line, saying it is not a variable name" do
+    where(:name) { [[""], ["A=B"], ["AWS_*"], ["has space"], ["1ST"]] }
+    with_them do
+      it "refuses that name as a pass name at its line, saying it is not a variable name" do
         expect { build("\nenv pass: [#{name.inspect}]\n") }
           .to raise_error(Lain::Config::Refusal,
                           /config\.rb:2: `env` .*#{Regexp.escape(name.inspect)}.*not a variable name/)
       end
     end
 
-    %w[BASH_ENV ENV SHELLOPTS BASHOPTS PS4 PROMPT_COMMAND LD_PRELOAD LD_AUDIT BASH_FUNC_x%%
-       LAIN_CHAT_RESTART].each do |name|
-      it "refuses #{name} as a pass name at its line, saying it makes a shell or loader run code" do
+    where(:name) do
+      [
+        ["BASH_ENV"],
+        ["ENV"],
+        ["SHELLOPTS"],
+        ["BASHOPTS"],
+        ["PS4"],
+        ["PROMPT_COMMAND"],
+        ["LD_PRELOAD"],
+        ["LD_AUDIT"],
+        ["BASH_FUNC_x%%"],
+        ["LAIN_CHAT_RESTART"]
+      ]
+    end
+    with_them do
+      it "refuses that name as a pass name at its line, saying it makes a shell or loader run code" do
         expect { build("\nenv pass: [#{name.inspect}]\n") }
           .to raise_error(Lain::Config::Refusal, /config\.rb:2: `env` .*#{Regexp.escape(name)}.*run code.*env pass/)
       end
     end
 
-    %w[CDPATH RUBYOPT].each do |name|
-      it "refuses #{name} as a pass name at its line, saying every child has it deleted" do
+    where(:name) { [["CDPATH"], ["RUBYOPT"]] }
+    with_them do
+      it "refuses that name as a pass name at its line, saying every child has it deleted" do
         expect { build("\nenv pass: [#{name.inspect}]\n") }
           .to raise_error(Lain::Config::Refusal, /config\.rb:2: `env` .*#{Regexp.escape(name)}.*deleted/)
       end

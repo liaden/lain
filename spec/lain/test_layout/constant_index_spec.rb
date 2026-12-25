@@ -26,7 +26,7 @@ RSpec.describe Lain::TestLayout::ConstantIndex do
     end
 
     it "reads compact paths, root-qualified paths and constant assignments, and ignores method bodies" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write(root, "app/shapes.rb", <<~RUBY)
           module Shop
             class Cart::Line; end
@@ -50,7 +50,7 @@ RSpec.describe Lain::TestLayout::ConstantIndex do
     # Ruby resolves the head against the constants that exist when the line
     # runs, which a static read cannot know, so both readings are indexed.
     it "indexes a compact path whose head names no enclosing namespace under both readings" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write(root, "app/nested_head.rb", "module Wrap\n  class Order::Line; end\nend\n")
 
         expect(index_over(root).constants_in("app/nested_head.rb").names)
@@ -63,7 +63,7 @@ RSpec.describe Lain::TestLayout::ConstantIndex do
     end
 
     it "reports a file Prism could not parse, with the parser's reason" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write(root, "app/models/broken.rb", "class Broken\n  def oops(\n")
 
         constants = index_over(root).constants_in("app/models/broken.rb")
@@ -73,7 +73,7 @@ RSpec.describe Lain::TestLayout::ConstantIndex do
     end
 
     it "reuses its reading of an unchanged file and rereads a changed one" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write(root, "app/order.rb", "class Order; end\n")
         index = index_over(root)
         first = index.constants_in("app/order.rb")
@@ -99,7 +99,7 @@ RSpec.describe Lain::TestLayout::ConstantIndex do
     end
 
     it "offers the file named for the constant first when the constant is reopened elsewhere" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write(root, "app/models/a_extension.rb", "class Order; end\n")
         write(root, "app/models/order.rb", "class Order; end\n")
 
@@ -108,7 +108,7 @@ RSpec.describe Lain::TestLayout::ConstantIndex do
     end
 
     it "skips an unparseable file and anything outside the source roots or of another extension" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write(root, "app/broken.rb", "class Order\n  def oops(\n")
         write(root, "lib/order.rb", "class Order; end\n")
         write(root, "app/order.erb", "class Order; end\n")
@@ -127,7 +127,7 @@ RSpec.describe Lain::TestLayout::ConstantIndex do
     # segment of the name AND something shaped like a definition of the last
     # one is worth parsing.
     it "parses only files that spell every namespace segment and a definition of the last" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write(root, "app/errors.rb", "class Error < StandardError; end\n")
         write(root, "app/raiser.rb", "module Lain\n  def self.fail! = raise(Ghost::Error)\nend\n")
         write(root, "app/ghost.rb", "module Lain\n  module Ghost\n    class Error < StandardError; end\n  end\nend\n")
@@ -146,7 +146,7 @@ RSpec.describe Lain::TestLayout::ConstantIndex do
     # bytes too, and its edge cannot rely on `\b`, which counts a UTF-8 byte
     # as a non-word character.
     it "finds a constant whose name is not ASCII, head or tail, among files that are not ASCII either" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write(root, "app/notes.rb", "# a note — with an em dash\nclass Other; end\n")
         write(root, "app/cafe.rb", "class Café; end\n")
         write(root, "app/unit.rb", "class Ünit; end\n")
@@ -158,7 +158,7 @@ RSpec.describe Lain::TestLayout::ConstantIndex do
     end
 
     it "indexes and finds a constant set with ||= or by multiple assignment" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write(root, "app/limits.rb", "Limit ||= 3\nLow, High = 1, 9\n")
         index = index_over(root)
 
@@ -169,7 +169,7 @@ RSpec.describe Lain::TestLayout::ConstantIndex do
     end
 
     it "still finds a constant assigned rather than opened" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write(root, "app/shapes.rb", "module Shop\n  Point = Data.define(:x)\nend\n")
 
         expect(index_over(root).definitions_of("Shop::Point").to_a).to eq(["app/shapes.rb"])

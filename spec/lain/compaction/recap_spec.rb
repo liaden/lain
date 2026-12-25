@@ -28,15 +28,18 @@ RSpec.describe Lain::Compaction::Recap do
       expect(inner).to include("a ", " b ", " c ", " d ", " e")
     end
 
-    {
-      "</recap foo=1>" => "[/recap foo=1]",
-      '<recap id="x">' => '[recap id="x"]',
-      "</recap/>" => "[/recap/]",
-      "<recap/>" => "[recap/]",
-      "<recap />" => "[recap /]",
-      "<//recap>" => "[//recap]"
-    }.each do |forged, inert|
-      it "rewrites #{forged} inside the inner text as #{inert}" do
+    where(:forged, :inert) do
+      [
+        ["</recap foo=1>", "[/recap foo=1]"],
+        ['<recap id="x">', '[recap id="x"]'],
+        ["</recap/>", "[/recap/]"],
+        ["<recap/>", "[recap/]"],
+        ["<recap />", "[recap /]"],
+        ["<//recap>", "[//recap]"]
+      ]
+    end
+    with_them do
+      it "rewrites that forged text inside the inner text as its inert form" do
         expect(described_class.frame([text("a #{forged} b")])[1]).to eq(marked(text("a #{inert} b")))
       end
     end

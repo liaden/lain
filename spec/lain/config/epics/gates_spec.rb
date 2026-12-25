@@ -133,7 +133,7 @@ RSpec.describe Lain::Config do
   # same unknown-key posture the parent table already carries.
   describe "[epics.gates]" do
     it "reads a policy per stage" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, <<~RUBY)
           epics do
             gate :research, :hands_off
@@ -149,7 +149,7 @@ RSpec.describe Lain::Config do
     end
 
     it "leaves a stage the table does not name interactive" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics gates: { research: :hands_off }\n")
 
         expect(described_class.load(root:, paths: Lain::Paths.new).gate_policy_for("issue_plan")).to eq("interactive")
@@ -157,7 +157,7 @@ RSpec.describe Lain::Config do
     end
 
     it "is interactive everywhere when the table is absent" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics home: :repo\n")
 
         policies = Lain::Epic::STAGES.map { |stage| described_class.load(root:, paths: Lain::Paths.new).gate_policy_for(stage) }
@@ -167,13 +167,13 @@ RSpec.describe Lain::Config do
     end
 
     it "is interactive everywhere with no config file at all" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         expect(described_class.load(root:, paths: Lain::Paths.new).gate_policy_for("research")).to eq("interactive")
       end
     end
 
     it "coexists with home in the same [epics] table" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, <<~RUBY)
           epics home: :repo do
             gate :research, :hands_off
@@ -188,7 +188,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses a typo in a stage name, naming the unknown key" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics gates: { reserch: :deferred }\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }
@@ -197,7 +197,7 @@ RSpec.describe Lain::Config do
     end
 
     it "names the pipeline it expected, so the typo is fixable from the message" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics gates: { reserch: :deferred }\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }.to raise_error(/research/)
@@ -205,7 +205,7 @@ RSpec.describe Lain::Config do
     end
 
     it "names every unknown stage in one pass, not just the first" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics gates: { zzz: :deferred, aaa: :deferred }\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }.to raise_error do |error|
@@ -215,7 +215,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses an unknown policy name, naming it and the known policies" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics gates: { research: :yolo }\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }
@@ -227,7 +227,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses a wrong-typed policy value the same way it refuses a bad string" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics gates: { research: 3 }\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }
@@ -236,7 +236,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses a gates value that is not a table" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics gates: \"deferred\"\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }
@@ -245,7 +245,7 @@ RSpec.describe Lain::Config do
     end
 
     it "carries the path and the offending keys on a gates refusal" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics gates: { reserch: :deferred }\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }.to raise_error do |error|
@@ -258,7 +258,7 @@ RSpec.describe Lain::Config do
     # Spells out {Epic::STAGES} for the reason the hand-built pin above does, and
     # carries the same debt: a new stage updates both, or both go red together.
     it "names the file, the unknown stages, and the pipeline" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics gates: { reserch: :deferred }\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }
@@ -273,7 +273,7 @@ RSpec.describe Lain::Config do
     # re-runs the same closed-set check `.from` does, so the only difference a
     # hand-built value is entitled to is the config path it has no way to know.
     it "refuses a hand-built value as it refuses a loaded one, minus the path prefix" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics gates: { reserch: :deferred }\n")
 
         loaded = refusal_from { described_class.load(root:, paths: Lain::Paths.new) }

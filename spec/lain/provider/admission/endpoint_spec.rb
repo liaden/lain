@@ -43,19 +43,24 @@ RSpec.describe Lain::Provider::Admission::Endpoint do
     end
   end
 
-  [["https://api.anthropic.com", "a hosted name"],
-   ["api.anthropic.com", "a hosted name with NO SCHEME, which URI reads as a bare path"],
-   ["api.anthropic.com:443", "a host:port with no scheme, which URI reads as opaque"],
-   ["http://10.255.255.1:11434", "a routable LAN address"],
-   ["http://192.168.1.7:11434", "a private LAN address"],
-   ["http://192.168.1.20:11434", "a LAN address on the default ollama port"],
-   ["http://10.0.0.5:11434", "a 10/8 LAN address"],
-   ["http://[::ffff:192.168.1.20]:11434", "a v4-mapped LAN address, which must not read as loopback"],
-   ["https://localhost.example.com", "a lookalike SUFFIX rather than a subdomain"],
-   ["http://[fe80::1%25eth0]:11434", "a link-local v6 address"],
-   ["http://myollama:11434", "a hostname that /etc/hosts may point at loopback"],
-   ["http://[oh dear", "an endpoint that will not parse at all"]].each do |endpoint, label|
-    it "reads #{label} as not local, because gating it would serialise subagents" do
+  where(:endpoint, :case_name) do
+    [
+      ["https://api.anthropic.com", "a hosted name"],
+      ["api.anthropic.com", "a hosted name with NO SCHEME, which URI reads as a bare path"],
+      ["api.anthropic.com:443", "a host:port with no scheme, which URI reads as opaque"],
+      ["http://10.255.255.1:11434", "a routable LAN address"],
+      ["http://192.168.1.7:11434", "a private LAN address"],
+      ["http://192.168.1.20:11434", "a LAN address on the default ollama port"],
+      ["http://10.0.0.5:11434", "a 10/8 LAN address"],
+      ["http://[::ffff:192.168.1.20]:11434", "a v4-mapped LAN address, which must not read as loopback"],
+      ["https://localhost.example.com", "a lookalike SUFFIX rather than a subdomain"],
+      ["http://[fe80::1%25eth0]:11434", "a link-local v6 address"],
+      ["http://myollama:11434", "a hostname that /etc/hosts may point at loopback"],
+      ["http://[oh dear", "an endpoint that will not parse at all"]
+    ]
+  end
+  with_them do
+    it "reads it as not local, because gating it would serialise subagents" do
       expect(described_class.local?(endpoint)).to be(false)
     end
   end

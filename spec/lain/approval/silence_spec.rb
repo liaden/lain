@@ -4,7 +4,7 @@ require "tmpdir"
 
 RSpec.describe Lain::Approval::Silence do
   def config_with(source)
-    Dir.mktmpdir do |root|
+    in_tmpdir do |root|
       write_config(root, source)
       Lain::Config.load(root:, paths: Lain::Paths.new)
     end

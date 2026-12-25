@@ -18,7 +18,7 @@ RSpec.describe Lain::Bench::CLI::RunRecorder do
   let(:attribution) { Lain::Telemetry::SlotFills.new(digests: {}, fills: {}) }
 
   it "writes one loadable session, slot_fills attribution included" do
-    Dir.mktmpdir do |tmp|
+    in_tmpdir do |tmp|
       path = run_recorder.record(File.join(tmp, "1.ndjson"))
 
       recording = Lain::Bench::Session.load(path)
@@ -33,7 +33,7 @@ RSpec.describe Lain::Bench::CLI::RunRecorder do
   end
 
   it "refuses an occupied path, leaving the recorded bytes untouched" do
-    Dir.mktmpdir do |tmp|
+    in_tmpdir do |tmp|
       path = run_recorder.record(File.join(tmp, "1.ndjson"))
       before = File.binread(path)
 
@@ -49,7 +49,7 @@ RSpec.describe Lain::Bench::CLI::RunRecorder do
   # leaves an open session rather than a file with no header.
   describe "the session file" do
     def written_by(recorder)
-      Dir.mktmpdir { |tmp| records_in(recorder.record(File.join(tmp, "1.ndjson"))) }
+      in_tmpdir { |tmp| records_in(recorder.record(File.join(tmp, "1.ndjson"))) }
     end
 
     let(:written) { written_by(run_recorder) }
@@ -110,7 +110,7 @@ RSpec.describe Lain::Bench::CLI::RunRecorder do
 
     it "lands a truncated stream in the file of the run it cut short" do
       stub_unterminated_stream
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         path = recorder.record(File.join(tmp, "1.ndjson"))
 
         expect(types_in(path)).to include("truncated_stream")
@@ -119,7 +119,7 @@ RSpec.describe Lain::Bench::CLI::RunRecorder do
 
     it "writes each run's truncated stream into that run's own file, and nothing between runs" do
       stub_unterminated_stream
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         paths = [recorder.record(File.join(tmp, "1.ndjson")), recorder.record(File.join(tmp, "2.ndjson"))]
         current_run << Lain::Telemetry::ProviderRetry.new(attempt: 1, reason: "between runs")
 
@@ -130,7 +130,7 @@ RSpec.describe Lain::Bench::CLI::RunRecorder do
 
     it "journals each capability the context needs and the provider lacks, once per run file" do
       stub_unterminated_stream
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         path = recorder.record(File.join(tmp, "1.ndjson"))
 
         expect(Lain::Bench::Session.load(path).degraded).to eq(Lain::Capability::DegradedSet.new([:prompt_caching]))
@@ -158,7 +158,7 @@ RSpec.describe Lain::Bench::CLI::RunRecorder do
     let(:provider) { refusing_once(Lain::Provider::Ollama::APIError.new("connection refused")) }
 
     it "renames its partial file aside and says why, in place of the path" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         said = run_recorder.record(File.join(tmp, "1.ndjson"))
 
         expect(said).to eq("#{File.join(tmp, "1.failed.ndjson")} " \
@@ -170,7 +170,7 @@ RSpec.describe Lain::Bench::CLI::RunRecorder do
     end
 
     it "writes why into the set-aside file, and nothing of the conversation" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         run_recorder.record(File.join(tmp, "1.ndjson"))
 
         failure = records_in(File.join(tmp, "1.failed.ndjson")).find { |record| record["type"] == "recording_failed" }
@@ -181,7 +181,7 @@ RSpec.describe Lain::Bench::CLI::RunRecorder do
     end
 
     it "records the next run whole" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         run_recorder.record(File.join(tmp, "1.ndjson"))
 
         expect(Lain::Bench::Session.load(run_recorder.record(File.join(tmp, "2.ndjson"))).timeline.to_a.map(&:role))
@@ -197,7 +197,7 @@ RSpec.describe Lain::Bench::CLI::RunRecorder do
       it "sets aside a run that ended on #{name}" do
         recorder = described_class.new(provider: refusing_once(error.call), context:, attribution:, prompts: ["hi"],
                                        profile: SessionSections.complete.profile)
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           expect(recorder.record(File.join(tmp, "1.ndjson"))).to include("1.failed.ndjson (set aside:")
         end
       end
@@ -206,7 +206,7 @@ RSpec.describe Lain::Bench::CLI::RunRecorder do
     # Never over another file: the name can be taken between the start of the
     # run and its end, by a second sweep into the same directory.
     it "refuses rather than replace a set-aside name taken while the run went on, naming both files" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         target = File.join(tmp, "1.failed.ndjson")
         sneaky = Class.new(Lain::Provider::Mock) do
           define_method(:complete) do |*|
@@ -226,7 +226,7 @@ RSpec.describe Lain::Bench::CLI::RunRecorder do
     # A leftover set aside by an earlier sweep is that sweep's record, not an
     # occupied session path.
     it "records a run whose set-aside name an earlier sweep left behind" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         File.write(File.join(tmp, "1.failed.ndjson"), "earlier\n")
         recorder = described_class.new(provider: Lain::Provider::Mock.new(responses: [text_response("ok", usage:)]),
                                        context:, attribution:, prompts: ["hi"],
@@ -247,7 +247,7 @@ RSpec.describe Lain::Bench::CLI::RunRecorder do
       looping = Lain::Provider::Mock.new(responses: turns)
       recorder = described_class.new(provider: looping, context:, attribution:, prompts: ["hi"],
                                      profile: SessionSections.complete.profile)
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         path = recorder.record(File.join(tmp, "1.ndjson"))
 
         expect(path).to eq(File.join(tmp, "1.ndjson"))
@@ -266,7 +266,7 @@ RSpec.describe Lain::Bench::CLI::RunRecorder do
         raised = error.call
         recorder = described_class.new(provider: refusing_once(raised), context:, attribution:, prompts: ["hi"],
                                        profile: SessionSections.complete.profile)
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           expect { recorder.record(File.join(tmp, "1.ndjson")) }.to raise_error(raised.class)
 
           expect(Dir.children(tmp)).to eq(["1.failed.ndjson"])
@@ -287,7 +287,7 @@ RSpec.describe Lain::Bench::CLI::RunRecorder do
     end
 
     it "names the empty version, with no items, when no memory source is given" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         path = run_recorder.record(File.join(tmp, "1.ndjson"))
 
         expect(loaded_in(path).size).to eq(1)
@@ -297,7 +297,7 @@ RSpec.describe Lain::Bench::CLI::RunRecorder do
     end
 
     it "names the project store's version and items when it is given one" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         store = Lain::Memory::ProjectStore.new(
           project_dir: Lain::ProjectDir.new(root: tmp, paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => tmp,
                                                                                      "HOME" => tmp }))

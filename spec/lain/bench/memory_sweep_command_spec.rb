@@ -46,7 +46,7 @@ RSpec.describe "qa-lain bench memory-sweep" do
   end
 
   it "exits non-zero naming a fixture with no probes" do
-    Dir.mktmpdir("memory-sweep-command") do |dir|
+    in_tmpdir(prefix: "memory-sweep-command") do |dir|
       path = File.join(dir, "empty.yml")
       File.write(path, YAML.load_file(fixture).merge("probes" => []).to_yaml)
 

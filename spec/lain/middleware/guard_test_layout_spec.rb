@@ -249,8 +249,8 @@ RSpec.describe Lain::Middleware::GuardTestLayout do
     end
 
     it "judges a write in another lane's checkout without this lane's declaration" do
-      Dir.mktmpdir("lain-lane-a") do |a|
-        Dir.mktmpdir("lain-lane-b") do |b|
+      in_tmpdir(prefix: "lain-lane-a") do |a|
+        in_tmpdir(prefix: "lain-lane-b") do |b|
           lane_a = checkout_copy(a)
           lane_b = checkout_copy(b)
           run.declare(root: lane_a, path: declared)
@@ -274,7 +274,7 @@ RSpec.describe Lain::Middleware::GuardTestLayout do
     end
 
     it "adds the checkout a leased child's environment names" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         expect(run.roots_for(env_at(dir, checkout: dir))).to eq([root, dir])
       end
     end
@@ -282,7 +282,7 @@ RSpec.describe Lain::Middleware::GuardTestLayout do
     # The lease is asked, never the filesystem: an unleased child standing in
     # some other repository is held exactly where its parent is.
     it "gives an unleased child the parent's roots, even standing in another repository" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         File.write(File.join(dir, ".git"), "gitdir: elsewhere\n")
 
         expect(run.roots_for(env_at(dir))).to eq([root])
@@ -291,7 +291,7 @@ RSpec.describe Lain::Middleware::GuardTestLayout do
     end
 
     it "keeps a declaration under the root's resolved path, whichever spelling declared it" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         link = File.join(dir, "link")
         File.symlink(root, link)
         run.declare(root: link, path: "spec/unit/models/order/hello_spec.rb")
@@ -302,7 +302,7 @@ RSpec.describe Lain::Middleware::GuardTestLayout do
     end
 
     it "keeps every target a root is declared, once each, and none of another root's" do
-      Dir.mktmpdir do |other|
+      in_tmpdir do |other|
         %w[a b a].each { |name| run.declare(root:, path: "spec/unit/models/order/#{name}_spec.rb") }
         run.declare(root: other, path: "spec/unit/models/order/c_spec.rb")
 
@@ -313,7 +313,7 @@ RSpec.describe Lain::Middleware::GuardTestLayout do
     # A checkout's guard indexes that checkout's sources, and a run spawns
     # many leases over its life; the project's own guard is never the one let go.
     it "bounds the checkout guards it keeps, and never lets the project's go" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         checkouts = Array.new(described_class::CHECKOUTS + 1) { |n| File.join(dir, "w#{n}") }
         FileUtils.mkdir_p(checkouts)
         project = run.guard
@@ -330,7 +330,7 @@ RSpec.describe Lain::Middleware::GuardTestLayout do
   # What its parent could write, an unleased child can write: the root it is
   # held at is the project's alone, whatever directory it happens to stand in.
   it "lets an unleased child standing in another repository write what its parent could" do
-    Dir.mktmpdir do |other|
+    in_tmpdir do |other|
       File.write(File.join(other, ".git"), "gitdir: elsewhere\n")
       FileUtils.mkdir_p(File.join(other, "spec"))
       env = Lain::WorkerEnv.default.with(cwd: other)

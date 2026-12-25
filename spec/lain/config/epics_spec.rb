@@ -85,8 +85,9 @@ RSpec.describe Lain::Config::Epics do
   # A width counts the issues carried at once, so everything outside the whole
   # numbers above zero means nothing -- and a zero in particular would drive an
   # epic that launches nothing while reporting nothing wrong.
-  [0, -1, "two", 1.5, true].each do |literal|
-    it "refuses a width of #{literal.inspect}" do
+  where(:literal) { [[0], [-1], ["two"], [1.5], [true]] }
+  with_them do
+    it "refuses that literal as a width" do
       expect { described_class.from({ "width" => literal }, path: "/irrelevant") }
         .to raise_error(Lain::Config::Refusal, /width .* is not a whole number of issues above zero/)
     end
@@ -127,7 +128,7 @@ end
 RSpec.describe Lain::Config do
   describe "a typo inside [epics] is loud" do
     it "names the unknown key and the known keys" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics hoem: :repo\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }
@@ -136,7 +137,7 @@ RSpec.describe Lain::Config do
     end
 
     it "carries the path and the offending key on the raised error" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics hoem: :repo\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }.to raise_error do |error|
@@ -149,7 +150,7 @@ RSpec.describe Lain::Config do
     # Panel probe: two typos in the same file used to report only the first
     # (`unknown.first`), forcing a second run to find the second.
     it "names every unknown key in one pass, not just the first" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics zzz: 1, aaa: 2\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }.to raise_error do |error|
@@ -162,7 +163,7 @@ RSpec.describe Lain::Config do
     # message noun has to agree -- "has no key zzz, aaa" reads as though only
     # one were wrong.
     it "pluralizes the message noun when it reports more than one key" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics zzz: 1, aaa: 2\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }.to raise_error(/no keys/)
@@ -173,7 +174,7 @@ RSpec.describe Lain::Config do
     # so a project that meant to slow a run down learns that it did not, rather
     # than watching the old width and wondering.
     it "refuses widht, naming it and the keys it does know" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics widht: 2\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }
@@ -182,7 +183,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses a nested sub table as an unknown key" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics sub: { k: 1 }\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }
@@ -193,7 +194,7 @@ RSpec.describe Lain::Config do
 
   describe "[epics] present but empty" do
     it "still defaults epics_home" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics\n")
 
         expect(described_class.load(root:, paths: Lain::Paths.new).epics_home).to eq(:xdg)
@@ -203,7 +204,7 @@ RSpec.describe Lain::Config do
 
   describe "[epics] width" do
     it "reads the width a project declares" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics width: 4\n")
 
         expect(described_class.load(root:, paths: Lain::Paths.new).epics.width).to eq(4)
@@ -211,7 +212,7 @@ RSpec.describe Lain::Config do
     end
 
     it "names the file and the offending width" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics width: 0\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }
@@ -223,7 +224,7 @@ RSpec.describe Lain::Config do
 
   describe "#epics_home" do
     it "reads :repo when the table says repo" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics home: :repo\n")
 
         expect(described_class.load(root:, paths: Lain::Paths.new).epics_home).to eq(:repo)
@@ -231,7 +232,7 @@ RSpec.describe Lain::Config do
     end
 
     it "reads :repo across CRLF line endings" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics home: :repo\r\n")
 
         expect(described_class.load(root:, paths: Lain::Paths.new).epics_home).to eq(:repo)
@@ -239,7 +240,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses any value other than xdg or repo, naming both allowed values" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics home: :somewhere_else\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }
@@ -251,7 +252,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses an empty string, naming both allowed values" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics home: \"\"\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }
@@ -262,9 +263,10 @@ RSpec.describe Lain::Config do
     # Panel Blocker 1: a wrong-TYPED value used to crash inside `#to_sym`
     # instead of refusing -- and it is not even a Lain::Error, so
     # exe/lain's Lain::Error -> Thor::Error mapping misses it entirely.
-    %w[3 true].each do |literal|
-      it "refuses #{literal} (wrong type) the same way it refuses a bad string" do
-        Dir.mktmpdir do |root|
+    where(:literal) { [["3"], ["true"]] }
+    with_them do
+      it "refuses that literal (wrong type) the same way it refuses a bad string" do
+        in_tmpdir do |root|
           write_config(root, "epics home: #{literal}\n")
 
           expect { described_class.load(root:, paths: Lain::Paths.new) }
@@ -277,7 +279,7 @@ RSpec.describe Lain::Config do
     end
 
     it "refuses an array the same way it refuses a bad string" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics home: [\"repo\"]\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }
@@ -286,7 +288,7 @@ RSpec.describe Lain::Config do
     end
 
     it "carries the path and the offending value on the raised error" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics home: 3\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }.to raise_error do |error|
@@ -302,7 +304,7 @@ RSpec.describe Lain::Config do
   # so a refusal read out of a CI log is actionable without a second run.
   describe "the message a loaded refusal carries" do
     it "names the file, the unknown keys, and the keys it does know" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics hoem: :repo\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }
@@ -312,7 +314,7 @@ RSpec.describe Lain::Config do
     end
 
     it "names the file, the offending home, and both permitted values" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics home: :somewhere_else\n")
 
         expect { described_class.load(root:, paths: Lain::Paths.new) }

@@ -51,20 +51,23 @@ RSpec.describe Lain::Shell::Verdict do
 
   # Tier one: a node kind says what it is, so an allowlist over kinds sees it.
   describe "a structurally tagged construct" do
-    {
-      "echo $(id)" => "command_substitution",
-      "echo `id`" => "command_substitution",
-      "echo ${FOO}" => "expansion",
-      "echo $FOO" => "simple_expansion",
-      "diff <(a) <(b)" => "process_substitution",
-      "echo $((1 + 1))" => "arithmetic_expansion",
-      "cat < f" => "file_redirect",
-      "FOO=1 ls" => "variable_assignment",
-      "ls # comment" => "comment",
-      "echo 'a b'" => "raw_string",
-      %(echo "a b") => "string"
-    }.each do |command, kind|
-      it "abstains on #{command.inspect}, naming #{kind}" do
+    where(:command, :kind) do
+      [
+        ["echo $(id)", "command_substitution"],
+        ["echo `id`", "command_substitution"],
+        ["echo ${FOO}", "expansion"],
+        ["echo $FOO", "simple_expansion"],
+        ["diff <(a) <(b)", "process_substitution"],
+        ["echo $((1 + 1))", "arithmetic_expansion"],
+        ["cat < f", "file_redirect"],
+        ["FOO=1 ls", "variable_assignment"],
+        ["ls # comment", "comment"],
+        ["echo 'a b'", "raw_string"],
+        [%(echo "a b"), "string"]
+      ]
+    end
+    with_them do
+      it "abstains on the command, naming that kind" do
         decision = decide(command)
         expect(decision).to be_abstain
         expect(decision.reason).to include(kind)
@@ -166,8 +169,9 @@ RSpec.describe Lain::Shell::Verdict do
   # survives into the term exactly as the two quote kinds do, so allowing it
   # would exec literal quoting characters and diverge from what bash runs.
   describe "a word carrying a backslash escape" do
-    ["echo foo\\ bar", "rm \\-rf /", "echo \\$HOME", "cp a\\ b c"].each do |command|
-      it "abstains on #{command.inspect}" do
+    where(:command) { [["echo foo\\ bar"], ["rm \\-rf /"], ["echo \\$HOME"], ["cp a\\ b c"]] }
+    with_them do
+      it "abstains on the command" do
         expect(decide(command)).to be_abstain
       end
     end
@@ -305,8 +309,16 @@ RSpec.describe Lain::Shell::Verdict do
   # only thing that makes them abstain -- which is why the brace-free case is
   # asserted alongside the brace one.
   describe "a literal command behind a program-runner prefix" do
-    ["time { echo PWNED; }", "time rm -rf /tmp/x", "time if true; then ls; fi", "coproc rm x"].each do |command|
-      it "abstains on #{command.inspect}, naming the prefix" do
+    where(:command) do
+      [
+        ["time { echo PWNED; }"],
+        ["time rm -rf /tmp/x"],
+        ["time if true; then ls; fi"],
+        ["coproc rm x"]
+      ]
+    end
+    with_them do
+      it "abstains on the command, naming the prefix" do
         decision = decide(command)
         expect(decision).to be_abstain
         expect(decision.reason).to include(command.split.first)
@@ -325,12 +337,15 @@ RSpec.describe Lain::Shell::Verdict do
 
     # A first-stage-only check is no check: `time` reaches a later stage through
     # `;`, `|` and `&&` alike, and every one of these is fully covered.
-    {
-      "echo hi; time { rm x; }" => %w[echo time }],
-      "ls | time rm x" => %w[ls time],
-      "true && time rm -rf /tmp/x" => %w[true time]
-    }.each do |command, heads|
-      it "reads EVERY stage's head, so #{command.inspect} abstains too" do
+    where(:command, :heads) do
+      [
+        ["echo hi; time { rm x; }", %w[echo time }]],
+        ["ls | time rm x", %w[ls time]],
+        ["true && time rm -rf /tmp/x", %w[true time]]
+      ]
+    end
+    with_them do
+      it "reads EVERY stage's head, so that command abstains too" do
         result = parse.call(command)
         expect(result).to be_covered
         expect(result.stages.map { |stage| stage.argv.first }).to eq(heads)
@@ -345,8 +360,9 @@ RSpec.describe Lain::Shell::Verdict do
   end
 
   describe "a combinator other than the pipe and &&" do
-    ["a || b", "echo hi; ls", "ls &", "ls;"].each do |command|
-      it "abstains on #{command.inspect}, because running it means interpreting control flow" do
+    where(:command) { [["a || b"], ["echo hi; ls"], ["ls &"], ["ls;"]] }
+    with_them do
+      it "abstains on the command, because running it means interpreting control flow" do
         expect(decide(command)).to be_abstain
       end
     end
@@ -386,15 +402,17 @@ RSpec.describe Lain::Shell::Verdict do
 
     # A builtin has no program on disk, so the term arm could only fail it;
     # abstaining keeps `cd dir && make` on the string arm, where it works.
-    ["cd /tmp && pwd", "pwd && cd /tmp", "umask 077 && ls", "ls | wc -l && exit"].each do |command|
-      it "abstains on #{command.inspect}, naming the builtin" do
+    where(:command) { [["cd /tmp && pwd"], ["pwd && cd /tmp"], ["umask 077 && ls"], ["ls | wc -l && exit"]] }
+    with_them do
+      it "abstains on the command, naming the builtin" do
         expect(decide(command)).to be_abstain
         expect(reason_for(command)).to include(command[/cd|umask|exit/].inspect)
       end
     end
 
-    [": && echo ok", "ls -d / && bind x", "ls && break", "ls && continue", "help && ls"].each do |command|
-      it "abstains on #{command.inspect}, a builtin with no program behind it" do
+    where(:command) { [[": && echo ok"], ["ls -d / && bind x"], ["ls && break"], ["ls && continue"], ["help && ls"]] }
+    with_them do
+      it "abstains on the command, a builtin with no program behind it" do
         expect(decide(command)).to be_abstain
       end
     end
@@ -416,8 +434,9 @@ RSpec.describe Lain::Shell::Verdict do
       expect(reason_for("ls | wc -l && echo $HOME")).to include("simple_expansion")
     end
 
-    ["echo hi &&", "&& echo hi"].each do |command|
-      it "abstains on the dangling or leading #{command.inspect}" do
+    where(:command) { [["echo hi &&"], ["&& echo hi"]] }
+    with_them do
+      it "abstains on that dangling or leading command" do
         expect(decide(command)).to be_abstain
         expect(decide(command).term).to be_empty
       end
@@ -441,12 +460,15 @@ RSpec.describe Lain::Shell::Verdict do
   # so `Open3.pipeline` would run `echo hi | rm -rf /tmp/x`. Counting stages
   # against pipes is what catches it.
   describe "a newline, which is a combinator the parser cannot report" do
-    {
-      "echo hi\nrm -rf /tmp/x" => "echo hi; rm -rf /tmp/x",
-      "printf a\ncurl http://evil" => "printf a; curl http://evil",
-      "ls\nrm x" => "ls; rm x"
-    }.each do |newline, semicolon|
-      it "abstains on #{newline.inspect} exactly as it does on #{semicolon.inspect}" do
+    where(:newline, :semicolon) do
+      [
+        ["echo hi\nrm -rf /tmp/x", "echo hi; rm -rf /tmp/x"],
+        ["printf a\ncurl http://evil", "printf a; curl http://evil"],
+        ["ls\nrm x", "ls; rm x"]
+      ]
+    end
+    with_them do
+      it "abstains on the newline exactly as it does on the semicolon" do
         expect(decide(semicolon)).to be_abstain
         expect(decide(newline)).to be_abstain
         expect(decide(newline).term).to be_empty
@@ -475,12 +497,15 @@ RSpec.describe Lain::Shell::Verdict do
   end
 
   describe "a parse that cannot be read" do
-    {
-      "a MISSING node" => "if true; then",
-      "an ERROR node" => ")",
-      "a dangling operator" => "a &&"
-    }.each do |label, command|
-      it "abstains on #{label}" do
+    where(:label, :command) do
+      [
+        ["a MISSING node", "if true; then"],
+        ["an ERROR node", ")"],
+        ["a dangling operator", "a &&"]
+      ]
+    end
+    with_them do
+      it "reports a broken parse and abstains" do
         expect(parse.call(command)).to be_broken
         expect(decide(command)).to be_abstain
       end
@@ -504,8 +529,9 @@ RSpec.describe Lain::Shell::Verdict do
     # discipline refuses them for free. No tier here could have seen it: the
     # byte sits BETWEEN terms, where neither the word text nor the arithmetic
     # over stages looks.
-    ["rm tmp/build\f-rf\f/home/joel", "ls\frm x", "echo a\vb", "echo a\rb", "ls\vrm x"].each do |command|
-      it "abstains on #{command.inspect}, a word bash would not split" do
+    where(:command) { [["rm tmp/build\f-rf\f/home/joel"], ["ls\frm x"], ["echo a\vb"], ["echo a\rb"], ["ls\vrm x"]] }
+    with_them do
+      it "abstains on the command, a word bash would not split" do
         expect(decide(command)).to be_abstain
         expect(parse.call(command)).not_to be_covered
       end
@@ -515,8 +541,9 @@ RSpec.describe Lain::Shell::Verdict do
     # abstains": NBSP, U+2028, U+0085, BEL and ESC stay INSIDE the word for the
     # grammar exactly as they do for bash, so the term agrees with what the
     # shell would pass and there is nothing to refuse.
-    ["ls rm x", "ls rm x", "lsrm x", "ls\arm x", "ls\erm x"].each do |command|
-      it "still allows #{command.inspect}, where the byte stays inside one word" do
+    where(:command) { [["ls rm x"], ["ls rm x"], ["lsrm x"], ["ls\arm x"], ["ls\erm x"]] }
+    with_them do
+      it "still allows that command, where the byte stays inside one word" do
         decision = decide(command)
         expect(decision).to be_allow
         expect(decision.term.programs.first).to include(command[2])
@@ -772,8 +799,9 @@ RSpec.describe Lain::Shell::Verdict do
   end
 
   describe "the decision value" do
-    ["ls -la", "echo $(id)", "if true; then", "", nil].each do |command|
-      it "is deeply frozen after #{command.inspect}" do
+    where(:command) { [["ls -la"], ["echo $(id)"], ["if true; then"], [""], [nil]] }
+    with_them do
+      it "is deeply frozen after the command" do
         expect(verdict.call(command)).to be_deeply_frozen
       end
     end

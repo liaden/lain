@@ -443,7 +443,7 @@ RSpec.describe Lain::Oracle::SecretRead do
     # its verdicts.
     it "judges a qwen3-coder chat's release with none of that chat's sampler options" do
       chat = Lain::CLI::Backend.new({ provider: "ollama", model: "qwen3-coder:30b", temperature: 0.2,
-                                      num_batch: 2048 }, root: Dir.pwd)
+                                      num_batch: 2048 }, root: @root)
       options = chat.tier_options(provider: "ollama", model: Lain::Provider::Ollama::DEFAULT_MODEL)
 
       described_class.tier(journal:, options:).ask(**inputs).await
@@ -523,8 +523,16 @@ RSpec.describe Lain::Oracle::SecretRead do
 
       # The gateway binds 127.0.0.1 and nothing else, so no other spelling of
       # loopback can be it.
-      ["http://localhost:4000", "http://[::1]:4000", "http://127.0.0.2:4000", "http://0.0.0.0:4000"].each do |base|
-        it "refuses #{base}, which is not the address the gateway binds" do
+      where(:base) do
+        [
+          ["http://localhost:4000"],
+          ["http://[::1]:4000"],
+          ["http://127.0.0.2:4000"],
+          ["http://0.0.0.0:4000"]
+        ]
+      end
+      with_them do
+        it "refuses that base, which is not the address the gateway binds" do
           expect(refusal_of { link(base) }.message).to end_with("is not one")
         end
       end
@@ -537,8 +545,9 @@ RSpec.describe Lain::Oracle::SecretRead do
         expect(message).to withhold(token)
       end
 
-      ["http://127.0.0.1:4000/#frag", "http://me@127.0.0.1:4000"].each do |url|
-        it "refuses #{url}, which carries more than the address, naming the token file" do
+      where(:url) { [["http://127.0.0.1:4000/#frag"], ["http://me@127.0.0.1:4000"]] }
+      with_them do
+        it "refuses that url, which carries more than the address, naming the token file" do
           expect(refusal_of { link(url) }.message).to include("--gateway", Lain::Gateway::TokenFile.for(4000).path)
         end
       end

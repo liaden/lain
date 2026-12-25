@@ -833,7 +833,7 @@ RSpec.describe Lain::Review::Source::LocalBranch, :seam do
     # Reporting only `head ref "HEAD" does not resolve` for a directory that is
     # not a repository throws away the one sentence that says what is wrong.
     it "names the repo_root and carries git's own words when the root is not a repository" do
-      Dir.mktmpdir("not-a-repo") do |empty|
+      in_tmpdir(prefix: "not-a-repo") do |empty|
         expect { described_class.new(base: "base", repo_root: empty) }
           .to raise_error(Lain::Review::Source::UnknownRef, /#{Regexp.escape(empty)}.*not a git repository/m)
       end

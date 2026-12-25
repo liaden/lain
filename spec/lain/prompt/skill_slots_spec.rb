@@ -10,7 +10,7 @@ RSpec.describe Lain::Prompt::SkillSlots do
 
   describe ".read excludes the scaffold" do
     it "never surfaces skill.md as a phantom hole" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         write_file(File.join(dir, "create-plan", "skill.md"), "SCAFFOLD BODY")
         write_file(File.join(dir, "create-plan", "conventions.md"), "HOLE BODY")
         region = described_class.new(fills: {}, templates: described_class.read(dir))
@@ -52,7 +52,7 @@ RSpec.describe Lain::Prompt::SkillSlots do
 
   describe "project slot files are checked against the shipped names" do
     def load_slots(shipped:, overrides:)
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         shipped.each { |(skill, hole), body| write_file(File.join(root, "shipped", skill, "#{hole}.md"), body) }
         overrides.each do |path, body|
           write_file(File.join(root, ".lain", "slots", "skill", path), body)
@@ -87,8 +87,9 @@ RSpec.describe Lain::Prompt::SkillSlots do
       }
     end
 
-    %w[research.md notes.txt].each do |loose|
-      it "refuses #{loose} sitting directly in the skill slots, saying where holes live" do
+    where(:loose) { [["research.md"], ["notes.txt"]] }
+    with_them do
+      it "refuses that loose text sitting directly in the skill slots, saying where holes live" do
         expect do
           load_slots(shipped: { %w[research brief] => "x" }, overrides: { loose => "mine" })
         end.to raise_error(Lain::Prompt::UnknownSlot) { |e|

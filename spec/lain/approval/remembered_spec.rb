@@ -22,7 +22,7 @@ RSpec.describe Lain::Approval::Remembered do
     def allowed?(remembered, tool, input) = remembered.decide(call_for(tool, input))&.allow? || false
 
     it "does not allow a command the entry is merely a prefix of" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         remembered = allowing(root, "git status")
 
         expect(allowed?(remembered, bash, { "command" => "git status" })).to be(true)
@@ -32,7 +32,7 @@ RSpec.describe Lain::Approval::Remembered do
     end
 
     it "does not allow the same command carrying a field the entry never named" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         remembered = allowing(root, "rm -rf /tmp/scratch")
 
         expect(allowed?(remembered, bash, { "command" => "rm -rf /tmp/scratch" })).to be(true)
@@ -41,7 +41,7 @@ RSpec.describe Lain::Approval::Remembered do
     end
 
     it "does not carry to another tool" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         remembered = allowing(root, "rm -rf /tmp/scratch")
 
         expect(remembered.decide(call_for(read_file, { "path" => "README.md" }))).to be_nil
@@ -51,7 +51,7 @@ RSpec.describe Lain::Approval::Remembered do
 
   describe "a remembered yes" do
     it "allows a persisted call shape" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, <<~RUBY)
           approval do
             allow "read_file", path: "README.md"
@@ -69,7 +69,7 @@ RSpec.describe Lain::Approval::Remembered do
     # "Without reaching a human" is exactly "the chain produced a decision":
     # nothing is what escalates to {Approval::Parked::Queue} and the surfaces behind it.
     it "makes the chain decisive, so nothing escalates to a surface" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, <<~RUBY)
           approval do
             allow "read_file", path: "README.md"
@@ -83,7 +83,7 @@ RSpec.describe Lain::Approval::Remembered do
     end
 
     it "has no opinion about a call shape nobody remembered" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, <<~RUBY)
           approval do
             allow "read_file", path: "README.md"
@@ -97,7 +97,7 @@ RSpec.describe Lain::Approval::Remembered do
 
   describe "a remembered no" do
     it "denies a persisted call shape" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, <<~RUBY)
           approval do
             deny "read_file", path: "secrets.env"
@@ -114,7 +114,7 @@ RSpec.describe Lain::Approval::Remembered do
 
   describe "precedence" do
     it "denies a shape that is both allowed and denied" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, <<~RUBY)
           approval do
             allow "read_file", path: "README.md"
@@ -131,7 +131,7 @@ RSpec.describe Lain::Approval::Remembered do
   # one and holds no opinion about it.
   describe "a tool-wide denial" do
     it "is not this rule's to decide" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, %(approval do\n  deny_tool "read_file"\nend\n))
 
         expect(remembered_at(root)).to be_empty
@@ -142,7 +142,7 @@ RSpec.describe Lain::Approval::Remembered do
 
   describe "an absent table" do
     it "remembers nothing and raises nothing" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "epics home: :repo\n")
 
         remembered = remembered_at(root)
@@ -153,7 +153,7 @@ RSpec.describe Lain::Approval::Remembered do
     end
 
     it "remembers nothing when there is no config file at all" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         expect(remembered_at(root)).to be_empty
       end
     end
@@ -161,7 +161,7 @@ RSpec.describe Lain::Approval::Remembered do
 
   describe "a malformed table" do
     it "raises a named error carrying the path and line" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "approval do\n  allow \"read_file\", \"README.md\"\nend\n")
 
         expect { remembered_at(root) }.to raise_error(Lain::Config::Refusal) do |error|
@@ -177,7 +177,7 @@ RSpec.describe Lain::Approval::Remembered do
     end
 
     it "is Ractor-shareable, so a remembered set can ride into a worker" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, <<~RUBY)
           approval do
             allow "read_file", path: "README.md"

@@ -108,14 +108,16 @@ RSpec.describe Lain::Sensitivity::Literals do
       expect(literals(env, pass: %w[DATABASE_URL])).to eq(["Qm9vT2s3x9ZpL1aB"])
     end
 
-    %w[DB_CONNECTION PRIMARY_DATABASE redis_url DB_CONN].each do |name|
-      it "takes #{name} as a hinted name" do
+    where(:name) { [["DB_CONNECTION"], ["PRIMARY_DATABASE"], ["redis_url"], ["DB_CONN"]] }
+    with_them do
+      it "takes that name as a hinted name" do
         expect(literals({ name => "Qm9vT2s3x9ZpL1aB" }, pass: [name])).to eq(["Qm9vT2s3x9ZpL1aB"])
       end
     end
 
-    %w[MY_URL_PREFIX CONNECTOR_NAME].each do |name|
-      it "does not take #{name} as a hinted name" do
+    where(:name) { [["MY_URL_PREFIX"], ["CONNECTOR_NAME"]] }
+    with_them do
+      it "does not take that name as a hinted name" do
         expect(literals({ name => "Qm9vT2s3x9ZpL1aB" }, pass: [name])).to be_empty
       end
     end

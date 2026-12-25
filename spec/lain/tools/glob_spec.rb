@@ -186,7 +186,7 @@ RSpec.describe Lain::Tools::Glob do
 
   describe "a pattern naming a directory away from the base" do
     it "honors an absolute pattern, filtered by that directory's own ignores", :seam do
-      Dir.mktmpdir do |elsewhere|
+      in_tmpdir do |elsewhere|
         _out, _err, status = Open3.capture3(SeedRepo::SCRUB, "git", "init", "-q", chdir: elsewhere)
         expect(status).to be_success
         File.write(File.join(elsewhere, ".gitignore"), "target/\n")

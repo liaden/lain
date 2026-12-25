@@ -1190,8 +1190,16 @@ RSpec.describe Lain::Tools::ReadFile do
         write("mixed.txt", "#{"A" * (ceiling + (ceiling / 2))}\nsecond\nthird\nfourth\n")
       end
 
-      [{ offset: 2, limit: 3 }, { offset: 3, limit: 2 }, { offset: 4, limit: 2 }, { offset: 2 }].each do |window|
-        it "refuses #{window.inspect} rather than renumbering past the split" do
+      where(:window) do
+        [
+          [{ offset: 2, limit: 3 }],
+          [{ offset: 3, limit: 2 }],
+          [{ offset: 4, limit: 2 }],
+          [{ offset: 2 }]
+        ]
+      end
+      with_them do
+        it "refuses that window rather than renumbering past the split" do
           result = tool.call(path:, **window)
 
           expect(result).to have_attributes(is_error: true)

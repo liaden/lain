@@ -412,10 +412,15 @@ RSpec.describe Lain::Middleware::WithholdAutomaticOutput do
     end
 
     # A stage lain cannot read prints notes.txt beside the lockfile, so its hash field is no lockfile's.
-    { "a python one-liner" => %q(cat package-lock.json; python3 -c "print(open('notes.txt').read())"),
-      "a ruby one-liner" => %q(cat package-lock.json; ruby -e 'puts File.read("notes.txt")'),
-      "an exported variable" => 'cat package-lock.json "$F"' }.each do |what, command|
-      it "withholds a hash field printed beside a lockfile by #{what}, and bars the command" do
+    where(:case_name, :command) do
+      [
+        ["a python one-liner", %q(cat package-lock.json; python3 -c "print(open('notes.txt').read())")],
+        ["a ruby one-liner", %q(cat package-lock.json; ruby -e 'puts File.read("notes.txt")')],
+        ["an exported variable", 'cat package-lock.json "$F"']
+      ]
+    end
+    with_them do
+      it "withholds a hash field printed beside a lockfile, and bars the command" do
         planted = "A1B2C3D4E5F60718" * 4
 
         result = automatic(command, "#{lockfile}{\"hash\": \"#{planted}\"}\n")

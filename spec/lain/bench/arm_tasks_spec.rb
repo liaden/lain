@@ -131,7 +131,7 @@ RSpec.describe Lain::Bench::ArmTasks do
 
   describe "#load!" do
     def write_fixture(body)
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "tasks.yml")
         File.write(path, body)
         yield path

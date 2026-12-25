@@ -32,6 +32,7 @@ RSpec.describe Lain::Provider::Anthropic do
   end
 
   describe "#count_tokens" do
+    in_tmpdir(:@root)
     let(:url) { "https://api.anthropic.com/v1/messages/count_tokens" }
     let(:tool) do
       { name: "read_file", description: "read", input_schema: { type: "object", properties: {}, required: [] } }
@@ -61,7 +62,7 @@ RSpec.describe Lain::Provider::Anthropic do
       stub_request(:post, url).to_return(status: 200, body: JSON.generate("input_tokens" => 9),
                                          headers: { "Content-Type" => "application/json" })
       backend = Lain::CLI::Backend.new({ provider: "anthropic", model: "claude-opus-4-8", max_tokens: 64 },
-                                       root: Dir.pwd)
+                                       root: @root)
       # Bound as every command that builds a Backend binds it; no secret rides this body.
       backend.egress_literals.bind_env
 

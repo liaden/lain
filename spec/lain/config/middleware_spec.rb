@@ -163,7 +163,7 @@ RSpec.describe Lain::Config::Middleware do
     end
 
     it "records a trusted project's digest through Config.middleware" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "class Stamp < Lain::Middleware::Base; end\nmiddleware { tool Stamp }\n")
         digest = Lain::Project::Trust.for(project_dir: Lain::ProjectDir.new(root:), paths: Lain::Paths.new).digest
 
@@ -172,7 +172,7 @@ RSpec.describe Lain::Config::Middleware do
     end
 
     it "records the user's digest beside the project's when both configs register middleware" do
-      Dir.mktmpdir do |home|
+      in_tmpdir do |home|
         paths = Lain::Paths.new(env: { "HOME" => home, "XDG_CONFIG_HOME" => File.join(home, "config"),
                                        "XDG_STATE_HOME" => File.join(home, "state") })
         root = File.join(home, "project")
@@ -188,7 +188,7 @@ RSpec.describe Lain::Config::Middleware do
     end
 
     it "is empty through Config.middleware when a trusted file registers nothing" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write_config(root, "shell exclude: %w[curl]\n")
 
         expect(Lain::Config.middleware(root:, paths: Lain::Paths.new).to_header).to eq({})

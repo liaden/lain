@@ -625,32 +625,35 @@ RSpec.describe "root: Dir.pwd defaults" do
   # Every fixture below is a real way to default a keyword to the working
   # directory, and each must redden the scan -- otherwise the scan is theatre.
   describe "what reddens it" do
-    {
-      "the plain keyword default" => "def initialize(root: Dir.pwd); end",
-      "an endless singleton method" => "def self.load(root: Dir.pwd) = new(root:)",
-      "a keyword under some other name" => "def initialize(repo_root: Dir.pwd); end",
-      "the pwd alias" => "def initialize(root: Dir.getwd); end",
-      "a cwd read wrapped in an expression" => "def initialize(root: File.expand_path(Dir.pwd)); end",
-      "a top-level constant reference" => "def initialize(root: ::Dir.pwd); end",
-      "a def written without parentheses" => "def initialize root: Dir.pwd\nend",
-      "a def nested inside a Data.define block" =>
-        "X = Data.define(:a) do\n  def initialize(root: Dir.pwd)\n    super\n  end\nend",
-      # Everything below walked past the first edition of this guard; a later
-      # review found them, and the positional one is live in lib/.
-      "an OPTIONAL POSITIONAL default" => "def project_hash(dir = Dir.pwd); end",
-      "a positional default in a keyword-heavy signature" => "def initialize(root = Dir.pwd, journal: nil); end",
-      "File.expand_path(\".\") -- the commonest idiom, with no `pwd` in it" =>
-        'def initialize(root: File.expand_path(".")); end',
-      "File.absolute_path(\".\")" => 'def initialize(root: File.absolute_path(".")); end',
-      "Pathname.pwd" => "def initialize(root: Pathname.pwd.to_s); end",
-      "FileUtils.pwd" => "def initialize(root: FileUtils.pwd); end",
-      "ENV.fetch(\"PWD\")" => 'def initialize(root: ENV.fetch("PWD", nil)); end',
-      "ENV[\"PWD\"]" => 'def initialize(root: ENV["PWD"]); end',
-      "a lambda keyword default" => "RESOLVE = ->(root: Dir.pwd) { root }",
-      "a define_method block" => "define_method(:go) { |root: Dir.pwd| root }",
-      "a chained cwd read" => "def initialize(root: Dir.pwd.dup); end"
-    }.each do |spelling, source|
-      it "catches #{spelling}" do
+    where(:case_name, :source) do
+      [
+        ["the plain keyword default", "def initialize(root: Dir.pwd); end"],
+        ["an endless singleton method", "def self.load(root: Dir.pwd) = new(root:)"],
+        ["a keyword under some other name", "def initialize(repo_root: Dir.pwd); end"],
+        ["the pwd alias", "def initialize(root: Dir.getwd); end"],
+        ["a cwd read wrapped in an expression", "def initialize(root: File.expand_path(Dir.pwd)); end"],
+        ["a top-level constant reference", "def initialize(root: ::Dir.pwd); end"],
+        ["a def written without parentheses", "def initialize root: Dir.pwd\nend"],
+        ["a def nested inside a Data.define block",
+         "X = Data.define(:a) do\n  def initialize(root: Dir.pwd)\n    super\n  end\nend"],
+        # Everything below walked past the first edition of this guard; a later
+        # review found them, and the positional one is live in lib/.
+        ["an OPTIONAL POSITIONAL default", "def project_hash(dir = Dir.pwd); end"],
+        ["a positional default in a keyword-heavy signature", "def initialize(root = Dir.pwd, journal: nil); end"],
+        ["File.expand_path(\".\") -- the commonest idiom, with no `pwd` in it",
+         'def initialize(root: File.expand_path(".")); end'],
+        ["File.absolute_path(\".\")", 'def initialize(root: File.absolute_path(".")); end'],
+        ["Pathname.pwd", "def initialize(root: Pathname.pwd.to_s); end"],
+        ["FileUtils.pwd", "def initialize(root: FileUtils.pwd); end"],
+        ["ENV.fetch(\"PWD\")", 'def initialize(root: ENV.fetch("PWD", nil)); end'],
+        ["ENV[\"PWD\"]", 'def initialize(root: ENV["PWD"]); end'],
+        ["a lambda keyword default", "RESOLVE = ->(root: Dir.pwd) { root }"],
+        ["a define_method block", "define_method(:go) { |root: Dir.pwd| root }"],
+        ["a chained cwd read", "def initialize(root: Dir.pwd.dup); end"]
+      ]
+    end
+    with_them do
+      it "catches it" do
         expect(scan(source)).not_to be_empty
       end
     end
@@ -673,24 +676,27 @@ RSpec.describe "root: Dir.pwd defaults" do
   # The false-positive side, and why this is an AST walk and not a grep. The
   # first two are what a text scan would flag in this repository TODAY.
   describe "what it leaves alone" do
-    {
-      "the words in a comment" => "# every caller used to write root: Dir.pwd\ndef initialize(root:); end",
-      "the words in a string" => 'def initialize(root:)
+    where(:case_name, :source) do
+      [
+        ["the words in a comment", "# every caller used to write root: Dir.pwd\ndef initialize(root:); end"],
+        ["the words in a string", 'def initialize(root:)
                                     @doc = "root: Dir.pwd is the old idiom"
-                                  end',
-      "a cwd read in a method BODY -- WorkerEnv.default must stay" => "def self.default = new(cwd: Dir.pwd)",
-      "a keyword default that is not a cwd read" => "def initialize(root: Project.root); end",
-      "a required keyword with no default at all" => "def initialize(root:); end",
-      "a local variable that merely spells pwd" => "def initialize(root: pwd); end",
-      # The base argument is the whole point of these two: they resolve against
-      # what they are GIVEN, so flagging them would be a false positive on the
-      # correct idiom this card is asking people to write.
-      "File.expand_path with an explicit base" => 'def initialize(root: File.expand_path(".", base)); end',
-      "File.expand_path of a real argument" => "def initialize(root: File.expand_path(dir)); end",
-      "an ENV read of some other variable" => 'def initialize(root: ENV.fetch("LAIN_ROOT", nil)); end',
-      "a #pwd on something that is not a cwd source" => "def initialize(root: queue.pwd); end"
-    }.each do |spelling, source|
-      it "ignores #{spelling}" do
+                                  end'],
+        ["a cwd read in a method BODY -- WorkerEnv.default must stay", "def self.default = new(cwd: Dir.pwd)"],
+        ["a keyword default that is not a cwd read", "def initialize(root: Project.root); end"],
+        ["a required keyword with no default at all", "def initialize(root:); end"],
+        ["a local variable that merely spells pwd", "def initialize(root: pwd); end"],
+        # The base argument is the whole point of these two: they resolve against
+        # what they are GIVEN, so flagging them would be a false positive on the
+        # correct idiom this card is asking people to write.
+        ["File.expand_path with an explicit base", 'def initialize(root: File.expand_path(".", base)); end'],
+        ["File.expand_path of a real argument", "def initialize(root: File.expand_path(dir)); end"],
+        ["an ENV read of some other variable", 'def initialize(root: ENV.fetch("LAIN_ROOT", nil)); end'],
+        ["a #pwd on something that is not a cwd source", "def initialize(root: queue.pwd); end"]
+      ]
+    end
+    with_them do
+      it "ignores it" do
         expect(scan(source)).to be_empty
       end
     end
@@ -789,21 +795,24 @@ RSpec.describe "root: omitted at a call site" do
   end
 
   describe "what reddens it" do
-    {
-      "a call with no argument list at all" => "def library = @library ||= Skill::Library.load",
-      "the bare spelling a file inside the namespace writes" => "def library = Library.load",
-      "the Lain-qualified spelling" => "x = Lain::Skill::Library.load",
-      "a top-level constant reference" => "x = ::Skill::Library.load",
-      "empty parentheses" => "x = Prompt::Slots.load()",
-      "a call passing some OTHER keyword" => "x = Skill::Catalog.load(shipped_dir: dir)",
-      "a call passing a positional but no root" => "x = Prompt::Slots.load(dir)",
-      # Written without parentheses, which is a different Ripper node
-      # (`:command_call`) and which no cop in this project forbids. It was
-      # invisible to the first edition of this scan.
-      "a paren-less call with some other keyword" => "x = Skill::Library.load shipped_dir: dir",
-      "a paren-less call with a positional" => "x = Prompt::Slots.load dir"
-    }.each do |spelling, source|
-      it "catches #{spelling}" do
+    where(:case_name, :source) do
+      [
+        ["a call with no argument list at all", "def library = @library ||= Skill::Library.load"],
+        ["the bare spelling a file inside the namespace writes", "def library = Library.load"],
+        ["the Lain-qualified spelling", "x = Lain::Skill::Library.load"],
+        ["a top-level constant reference", "x = ::Skill::Library.load"],
+        ["empty parentheses", "x = Prompt::Slots.load()"],
+        ["a call passing some OTHER keyword", "x = Skill::Catalog.load(shipped_dir: dir)"],
+        ["a call passing a positional but no root", "x = Prompt::Slots.load(dir)"],
+        # Written without parentheses, which is a different Ripper node
+        # (`:command_call`) and which no cop in this project forbids. It was
+        # invisible to the first edition of this scan.
+        ["a paren-less call with some other keyword", "x = Skill::Library.load shipped_dir: dir"],
+        ["a paren-less call with a positional", "x = Prompt::Slots.load dir"]
+      ]
+    end
+    with_them do
+      it "catches it" do
         expect(omissions(source)).not_to be_empty
       end
     end
@@ -832,21 +841,24 @@ RSpec.describe "root: omitted at a call site" do
   end
 
   describe "what it leaves alone" do
-    {
-      "a call that passes the keyword" => "x = Skill::Library.load(root: root)",
-      "the keyword in Ruby's shorthand form" => "x = Skill::Library.load(root:)",
-      "a keyword passed alongside others" => "x = Prompt::Slots.load(skill_shipped_dir: dir, root: root)",
-      "a double-splat that may be forwarding one" => "x = Skill::Library.load(**options)",
-      "the keyword on a paren-less call" => "x = Skill::Library.load root: root",
-      # The receiver is what places a call, and the last segment cannot: three
-      # classes here are called Catalog and only Skill's takes a root.
-      "another namespace's same-named method" => "x = Lain::Summarizer::Catalog.load",
-      "a method that takes no root" => "x = Role::Catalog.fetch(name)",
-      "an indirect receiver, which this scan cannot place" => "x = @library.load",
-      "the words in a comment" => "# Skill::Library.load used to read Dir.pwd\nx = 1",
-      "the words in a string" => 'x = "call Skill::Library.load with a root"'
-    }.each do |spelling, source|
-      it "ignores #{spelling}" do
+    where(:case_name, :source) do
+      [
+        ["a call that passes the keyword", "x = Skill::Library.load(root: root)"],
+        ["the keyword in Ruby's shorthand form", "x = Skill::Library.load(root:)"],
+        ["a keyword passed alongside others", "x = Prompt::Slots.load(skill_shipped_dir: dir, root: root)"],
+        ["a double-splat that may be forwarding one", "x = Skill::Library.load(**options)"],
+        ["the keyword on a paren-less call", "x = Skill::Library.load root: root"],
+        # The receiver is what places a call, and the last segment cannot: three
+        # classes here are called Catalog and only Skill's takes a root.
+        ["another namespace's same-named method", "x = Lain::Summarizer::Catalog.load"],
+        ["a method that takes no root", "x = Role::Catalog.fetch(name)"],
+        ["an indirect receiver, which this scan cannot place", "x = @library.load"],
+        ["the words in a comment", "# Skill::Library.load used to read Dir.pwd\nx = 1"],
+        ["the words in a string", 'x = "call Skill::Library.load with a root"']
+      ]
+    end
+    with_them do
+      it "ignores it" do
         expect(omissions(source)).to be_empty
       end
     end

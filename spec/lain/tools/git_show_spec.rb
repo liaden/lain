@@ -172,7 +172,7 @@ RSpec.describe Lain::Tools::GitShow, :seam do
     end
 
     it "answers outside a git checkout with an error" do
-      Dir.mktmpdir do |plain|
+      in_tmpdir do |plain|
         outside = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: plain, env: {}))
         result = tool.call({ ref: "main", log: 1 }, Lain::Tool::Invocation.new(tool_use_id: "tu_1", context: outside))
 
@@ -182,7 +182,7 @@ RSpec.describe Lain::Tools::GitShow, :seam do
 
     # An alternate store lends the checkout another repository's objects, so a ref could read them.
     it "refuses every ref while the object store borrows from an alternate" do
-      Dir.mktmpdir do |other|
+      in_tmpdir do |other|
         system(SeedRepo::SCRUB, "git", "init", "-q", other, exception: true, out: File::NULL)
         File.write(File.join(repo, ".git/objects/info/alternates"), "#{other}/.git/objects\n")
 
@@ -536,7 +536,7 @@ RSpec.describe Lain::Tools::GitShow, :seam do
     end
 
     it "refuses every ref while upstream itself borrows from an alternate" do
-      Dir.mktmpdir do |other|
+      in_tmpdir do |other|
         system(SeedRepo::SCRUB, "git", "init", "-q", other, exception: true, out: File::NULL)
         File.write(File.join(repo, ".git/objects/info/alternates"), "#{other}/.git/objects\n")
 

@@ -39,7 +39,7 @@ RSpec.describe Lain::Provider::LlamaServer do
     end
 
     it "tees the sync body into a complete llama-server-json frame" do
-      Dir.mktmpdir("llama-wal") do |dir|
+      in_tmpdir(prefix: "llama-wal") do |dir|
         path = File.join(dir, "session.wal")
         body = fixtures.join("chat_sync.json").read
         stub_request(:post, chat_url).to_return(status: 200, headers: json, body:)
@@ -87,8 +87,9 @@ RSpec.describe Lain::Provider::LlamaServer do
       e
     end
 
-    [false, true].each do |stream|
-      it "raises the window error carrying both counts when stream is #{stream}" do
+    where(:stream) { [[false], [true]] }
+    with_them do
+      it "raises the window error carrying both counts for that stream setting" do
         stub = stub_request(:post, chat_url).to_return(status: 400, headers: json,
                                                        body: fixtures.join("error_window_exceeded.json").read)
 
@@ -125,8 +126,9 @@ RSpec.describe Lain::Provider::LlamaServer do
 
       def sentence_body(prompt:, window:) = JSON.generate("error" => sentence(prompt, window))
 
-      [false, true].each do |stream|
-        it "is a plain status error on both readers when stream is #{stream}" do
+      where(:stream) { [[false], [true]] }
+      with_them do
+        it "is a plain status error on both readers for that stream setting" do
           stub_request(:post, chat_url).to_return(status: 400, headers: json, body: object_body(prompt: huge))
           from_object = refused(stream:)
           stub_request(:post, chat_url).to_return(status: 400, headers: json,
@@ -137,14 +139,14 @@ RSpec.describe Lain::Provider::LlamaServer do
           expect([from_object, from_sentence]).not_to include(be_a(Lain::WindowExceeded))
         end
 
-        it "is a plain status error for a huge window in the sentence when stream is #{stream}" do
+        it "is a plain status error for a huge window in the sentence for that stream setting" do
           stub_request(:post, chat_url).to_return(status: 400, headers: json,
                                                   body: sentence_body(prompt: 150_052, window: huge))
 
           expect(refused(stream:)).not_to be_a(Lain::WindowExceeded)
         end
 
-        it "is a plain status error for a zero count when stream is #{stream}" do
+        it "is a plain status error for a zero count for that stream setting" do
           stub_request(:post, chat_url).to_return(status: 400, headers: json, body: object_body(window: 0))
           from_object = refused(stream:)
           stub_request(:post, chat_url).to_return(status: 400, headers: json,
@@ -154,7 +156,7 @@ RSpec.describe Lain::Provider::LlamaServer do
           expect([from_object, from_sentence]).not_to include(be_a(Lain::WindowExceeded))
         end
 
-        it "reads a ten digit count the same from the object and the sentence when stream is #{stream}" do
+        it "reads a ten digit count the same from the object and the sentence for that stream setting" do
           stub_request(:post, chat_url).to_return(status: 400, headers: json,
                                                   body: object_body(prompt: 9_999_999_999))
           from_object = refused(stream:)
@@ -286,8 +288,9 @@ RSpec.describe Lain::Provider::LlamaServer do
       end.new
     end
 
-    [false, true].each do |stream|
-      it "is the endpoint's own admission when stream is #{stream}" do
+    where(:stream) { [[false], [true]] }
+    with_them do
+      it "is the endpoint's own admission for that stream setting" do
         file = stream ? "chat_stream.sse" : "chat_sync.json"
         type = stream ? "text/event-stream" : "application/json"
         stub_request(:post, "#{base}/v1/chat/completions")

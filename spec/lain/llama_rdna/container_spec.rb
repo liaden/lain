@@ -103,8 +103,9 @@ RSpec.describe Lain::LlamaRdna::Container do
       expect(argv[argv.index("--port") + 1]).to eq(described_class::PORT.to_s)
     end
 
-    ["--port", "--host", "-m", "--model"].each do |flag|
-      it "refuses a repeated #{flag} in either form" do
+    where(:flag) { [["--port"], ["--host"], ["-m"], ["--model"]] }
+    with_them do
+      it "refuses that flag repeated, in either form" do
         expect { build(extra_flags: [flag, "x"]) }.to raise_error(ArgumentError, /#{flag}/)
         expect { build(extra_flags: ["#{flag}=x"]) }.to raise_error(ArgumentError, /#{flag}/)
       end

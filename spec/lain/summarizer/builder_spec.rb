@@ -12,7 +12,7 @@ RSpec.describe Lain::Summarizer::Builder do
   # Writes a `.lain/summarizers.rb` under a throwaway root and loads it. The
   # repo's own `/.lain/` is gitignored, so specs never touch it.
   def load_catalog(source)
-    Dir.mktmpdir("lain-summarizers") do |root|
+    in_tmpdir(prefix: "lain-summarizers") do |root|
       FileUtils.mkdir_p(File.join(root, ".lain"))
       File.write(File.join(root, ".lain", "summarizers.rb"), source)
       trust_project(root)
@@ -49,7 +49,7 @@ RSpec.describe Lain::Summarizer::Builder do
   let(:unrelated_result) { result("total 0", tool_name: "list_files") }
 
   it "is an empty catalog when the project has no .lain/summarizers.rb, never an error" do
-    Dir.mktmpdir("lain-no-summarizers") do |root|
+    in_tmpdir(prefix: "lain-no-summarizers") do |root|
       catalog = Lain::Summarizer::Catalog.load(root:)
 
       expect(catalog).to be_empty

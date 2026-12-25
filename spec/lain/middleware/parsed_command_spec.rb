@@ -161,7 +161,7 @@ RSpec.describe Lain::Middleware::ParsedCommand do
     end
     let(:backend_class) do
       Class.new(Lain::CLI::Backend) do
-        def initialize(options, mock:, root: Dir.pwd, **)
+        def initialize(options, mock:, root:, **)
           super(options, root:, **)
           @mock = mock
         end

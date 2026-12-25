@@ -308,13 +308,16 @@ RSpec.describe Lain::Provider::Ollama::Decoding do
 
     # An answer ABOUT the envelope format ends in prose or a fence, never in
     # argument markup, and every word of it is the answer.
-    {
-      "an example the model talked past" =>
-        "Example:\n<function=bash>\n<parameter=command>ls</parameter>\n\nThat is the format.",
-      "a line-start mention of the opener" => "Write the opener as\n<function=name> then arguments, and close it.",
-      "a fenced example" => "Example:\n```\n<function=bash>\n<parameter=command>ls\n```\nThat is the format."
-    }.each do |shape, prose|
-      it "keeps the whole of #{shape}" do
+    where(:case_name, :prose) do
+      [
+        ["an example the model talked past",
+         "Example:\n<function=bash>\n<parameter=command>ls</parameter>\n\nThat is the format."],
+        ["a line-start mention of the opener", "Write the opener as\n<function=name> then arguments, and close it."],
+        ["a fenced example", "Example:\n```\n<function=bash>\n<parameter=command>ls\n```\nThat is the format."]
+      ]
+    end
+    with_them do
+      it "keeps the whole of it" do
         expect(decode(body(content: prose)).text).to eq(prose)
         expect(records(body(content: prose))).to be_empty
       end
@@ -379,15 +382,16 @@ RSpec.describe Lain::Provider::Ollama::Decoding do
   # and a run reporting success over an `empty_answer` record is the exact
   # failure this decode exists to abolish.
   describe "a done_reason the wire is free to spell any way it likes" do
-    %w[end_turn stop_sequence].each do |spelling|
-      it "refuses to settle silence as an answer under done_reason #{spelling.inspect}" do
+    where(:spelling) { [["end_turn"], ["stop_sequence"]] }
+    with_them do
+      it "refuses to settle silence as an answer under that done_reason spelling" do
         silent = body(content: "", done_reason: spelling)
 
         expect(decode(silent)).to stop_with(Lain::StopReason::MALFORMED)
         expect(records(silent).map(&:kind)).to eq([:empty_answer])
       end
 
-      it "leaves done_reason #{spelling.inspect} alone when the turn actually said something" do
+      it "leaves that done_reason spelling alone when the turn actually said something" do
         spoken = body(content: "Start with the Gemfile.", done_reason: spelling)
 
         expect(decode(spoken)).to stop_with(spelling.to_sym)

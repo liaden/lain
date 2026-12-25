@@ -23,7 +23,7 @@ RSpec.describe "shipped skills" do
   #
   # Methods, not constants in the example-group class, so re-loading the spec
   # never warns on a constant redefinition.
-  def shipped_catalog = Dir.mktmpdir { |root| Lain::Skill::Catalog.load(root:) }
+  def shipped_catalog = in_tmpdir { |root| Lain::Skill::Catalog.load(root:) }
 
   def shipped_names = shipped_catalog.names
 
@@ -56,7 +56,7 @@ RSpec.describe "shipped skills" do
   end
 
   def with_empty_project
-    Dir.mktmpdir { |root| yield shipped_renderer(root:), root }
+    in_tmpdir { |root| yield shipped_renderer(root:), root }
   end
 
   # Write a `.lain/slots/skill/<skill>/<hole>.md` override under +root+.
@@ -99,7 +99,7 @@ RSpec.describe "shipped skills" do
     # whole-catalog assertion. What holds for EVERY skill is that each hole it
     # does promise resolves.
     it "resolves every hole every shipped skill promises" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         renderer = shipped_renderer(root:)
 
         # A declared slot with no shipped default is a broken skill: render
@@ -513,7 +513,7 @@ RSpec.describe "shipped skills" do
 
   describe "the four epic-tier skills are catalog-visible and render" do
     it "presents each of them in the shipped catalog with a conventions slot that resolves" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         catalog = Lain::Skill::Catalog.load(root:)
         renderer = shipped_renderer(root:)
 
@@ -782,7 +782,7 @@ RSpec.describe "shipped skills" do
     end
 
     it "says there is no concurrency limit when the provider declares no width" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         renderer = Lain::Skill::Library.load(root:, locals: { epic_home: "/e", gate_window: 900,
                                                               provider_width: "has no concurrency " \
                                                                               "limit that lain enforces",

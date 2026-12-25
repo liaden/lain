@@ -593,7 +593,7 @@ RSpec.describe Lain::Workspace::Snapshot::Scope::ShadowGit, :seam do
     # is keyed by root, so two roots hold two baselines and neither is silently
     # measured against the other.
     it "keeps a baseline per root" do
-      Dir.mktmpdir("lain-shadow-other") do |other|
+      in_tmpdir(prefix: "lain-shadow-other") do |other|
         scope = shadow
         scope.baseline(other)
         File.binwrite(File.join(other, "elsewhere.txt"), "written\n")

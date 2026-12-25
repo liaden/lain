@@ -28,8 +28,9 @@ RSpec.describe Lain::Config::Roles do
         .to raise_error(Lain::Config::Refusal, /model must be a non-blank string/)
     end
 
-    %w[auto_approver court_clerk harness_improver].each do |role|
-      it "refuses #{role}, whose spawn no configured model reaches" do
+    where(:role) { [["auto_approver"], ["court_clerk"], ["harness_improver"]] }
+    with_them do
+      it "refuses that role, whose spawn no configured model reaches" do
         expect { described_class.from({ role => { "model" => "x" } }, path:) }
           .to raise_error(Lain::Config::Refusal, /config\.rb:3.*#{role} does not take a configured model/m)
       end

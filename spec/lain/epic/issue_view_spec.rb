@@ -234,14 +234,17 @@ RSpec.describe Lain::Epic::IssueView do
       expect(view_of(text).lends(home: "/home/alice")).to eq(%w[/srv/x.md /srv/y.md /srv/z.md])
     end
 
-    {
-      "the filesystem root" => "- `lib/a.rb` / `spec/a_spec.rb`",
-      "home itself" => "- `~/`, the whole home",
-      "a prose slash" => "- reads a / b, or c/d",
-      "a subnet" => "- a /24 subnet",
-      "a scheme-less URL" => "- <//example.com/x>"
-    }.each do |what, line|
-      it "names nothing for #{what}, which has no segment to lend" do
+    where(:case_name, :line) do
+      [
+        ["the filesystem root", "- `lib/a.rb` / `spec/a_spec.rb`"],
+        ["home itself", "- `~/`, the whole home"],
+        ["a prose slash", "- reads a / b, or c/d"],
+        ["a subnet", "- a /24 subnet"],
+        ["a scheme-less URL", "- <//example.com/x>"]
+      ]
+    end
+    with_them do
+      it "names nothing, since it has no segment to lend" do
         expect(view_of("## References\n\n#{line}\n").lends(home: "/home/alice")).to eq([])
       end
     end

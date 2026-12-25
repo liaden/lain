@@ -389,8 +389,9 @@ RSpec.describe Lain::Bench::Session::Loader do
         .to raise_error(Lain::Bench::Session::Corrupt, /records format 3; this loader reads format 4/)
     end
 
-    %w[compact_schedule extra].each do |key|
-      it "raises Corrupt naming #{key} when a stamped header lacks it" do
+    where(:key) { [["compact_schedule"], ["extra"]] }
+    with_them do
+      it "raises Corrupt naming the key when a stamped header lacks it" do
         records = forge("session") { |header| header.delete(key) }
         expect { described_class.new(records).recording }
           .to raise_error(Lain::Bench::Session::Corrupt, /session header has no #{key} key/)

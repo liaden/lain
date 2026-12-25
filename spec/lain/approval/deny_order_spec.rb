@@ -98,8 +98,9 @@ RSpec.describe "deny order" do
       board.guard_inputs.policy.rule(effect, nil)
     end
 
-    %i[ask auto bypass].each do |approval|
-      it "answers the same final triage deny under #{approval}" do
+    where(:approval) { [[:ask], [:auto], [:bypass]] }
+    with_them do
+      it "answers with the same final triage deny at every approval level" do
         expect(ruling_under(approval)).to have_attributes(deny?: true, final?: true, rung: "triage")
       end
     end

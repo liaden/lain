@@ -51,7 +51,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
 
   describe "write_epic journals bytes and graph digests" do
     it "carries kind epic, the byte digest, and the graph digest" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = home_in(tmp)
         graph = two_issue_graph
 
@@ -70,7 +70,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     # as a repeat of the expression that produced it: read the file back off
     # disk, address those bytes, and get the journaled digest.
     it "journals a byte digest that recomputes from the file on disk" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = home_in(tmp)
 
         described_class.new(home, journal:).write_epic(two_issue_graph)
@@ -80,7 +80,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     end
 
     it "lands the same bytes the undecorated home would have" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = home_in(tmp)
         graph = two_issue_graph
 
@@ -94,7 +94,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     # it shares with {Home#write_epic}. A graph round-trip would survive a drift
     # in that render; byte equality against the undecorated home does not.
     it "lands byte-for-byte what the undecorated home writes" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         graph = two_issue_graph
         decorated = home_in(tmp, slug: "decorated")
         plain = home_in(tmp, slug: "plain")
@@ -107,7 +107,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     end
 
     it "hands back a decorator, so a chained write is journaled too" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         decorator = described_class.new(home_in(tmp), journal:)
 
         decorator.write_epic(two_issue_graph).write_epic(graph_of(issue(id: "a")))
@@ -119,7 +119,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
 
   describe "a refused write journals nothing" do
     it "raises MalformedDocument for a graph the Writer refuses to emit" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = home_in(tmp)
 
         expect { described_class.new(home, journal:).write_epic(unemittable_graph) }
@@ -131,7 +131,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     end
 
     it "journals nothing when the write itself is refused" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = home_in(tmp)
         FileUtils.mkdir_p(home.path)
         File.symlink(File.join(tmp, "elsewhere"), File.join(home.path, "issues"))
@@ -146,7 +146,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
 
   describe "an open review blocks regeneration" do
     it "raises ReviewPending and leaves the file untouched" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = home_in(tmp)
         described_class.new(home, journal:).write_epic(graph_of(issue(id: "a")))
         before = File.read(File.join(home.path, "epic.md"))
@@ -161,7 +161,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     end
 
     it "journals no doc_written for the refused regeneration" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = home_in(tmp)
         decorator = described_class.new(home, journal:, reviews: FakeReviews.new(home.epic.path))
 
@@ -172,7 +172,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     end
 
     it "refuses only the reviewed path, so a sibling artifact still writes" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = home_in(tmp)
         decorator = described_class.new(home, journal:, reviews: FakeReviews.new(home.epic.path))
 
@@ -184,7 +184,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     end
 
     it "lets a read through, because reading is not regeneration" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = home_in(tmp)
         home.write_epic(graph_of(issue(id: "a")))
         decorator = described_class.new(home, journal:, reviews: FakeReviews.new(home.epic.path))
@@ -197,7 +197,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
 
   describe "Reviews::Null" do
     it "never refuses, so an unwired decorator writes exactly as the home does" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         expect(described_class::Reviews::Null.open?("anything at all")).to be(false)
         expect(described_class::Reviews::Null.open?(home_in(tmp).epic.path)).to be(false)
       end
@@ -206,7 +206,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
 
   describe "the Home duck, answered whole" do
     it "journals research and issue writes under their own kinds and relative paths" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         decorator = described_class.new(home_in(tmp), journal:)
 
         decorator.research.write("what we learned")
@@ -218,7 +218,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     end
 
     it "journals no graph digest for a write that is not an epic" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         described_class.new(home_in(tmp), journal:).research.write("what we learned")
 
         expect(records.first).to include("graph_digest" => nil)
@@ -231,7 +231,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     # does. A kwarg here would have been both a lie in the record and a duck the
     # thing it decorates does not answer.
     it "gives a prose artifact no way to carry a graph digest" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = home_in(tmp)
         artifact = described_class.new(home, journal:).research
 
@@ -241,7 +241,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     end
 
     it "digests the bytes that landed, so a second write of the same bytes repeats the digest" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         decorator = described_class.new(home_in(tmp), journal:)
 
         decorator.research.write("same bytes")
@@ -252,7 +252,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     end
 
     it "forwards slug, path, and an artifact's own path untouched" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = home_in(tmp)
         decorator = described_class.new(home, journal:)
 
@@ -263,7 +263,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     end
 
     it "forwards read and exist? to the artifact the home resolved" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = home_in(tmp)
         decorator = described_class.new(home, journal:)
 
@@ -275,7 +275,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     end
 
     it "refuses a malformed issue id exactly as the home does" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         decorator = described_class.new(home_in(tmp), journal:)
 
         expect { decorator.issue("../escape") }.to raise_error(Lain::Epic::Home::MalformedName)
@@ -286,7 +286,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     # The escalation trigger the card names: the decorator must add nothing to
     # HOW a file lands, so the tempfile-and-rename is still observable through it.
     it "leaves no temporary file beside the artifact it replaced" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = home_in(tmp)
 
         described_class.new(home, journal:).write_epic(two_issue_graph)
@@ -304,7 +304,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     end
 
     it "asks the signoffs once the issue's bytes are on disk and journaled" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = home_in(tmp)
         asked = []
         allow(signoffs).to receive(:reopened_among) do |**address, &reopened|
@@ -319,7 +319,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     end
 
     it "tells the writer which issues the write reopened" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         artifact = described_class.new(home_in(tmp), journal:, signoffs:).issue("a1")
 
         expect { artifact.write("body") }.to change(artifact, :reopened).from([]).to(["a1"])
@@ -327,7 +327,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     end
 
     it "asks about every issue epic.md holds after the epic is written" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = home_in(tmp)
         artifact = described_class.new(home, journal:, signoffs:).epic
 
@@ -338,7 +338,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     end
 
     it "keeps the issues it reopened when a later issue's reopen fails" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         allow(signoffs).to receive(:reopened_among) do |&reopened|
           reopened.call("a")
           raise Errno::ENOSPC
@@ -352,7 +352,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     end
 
     it "asks about every issue of a graph written through write_epic" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         described_class.new(home_in(tmp), journal:, signoffs:).write_epic(two_issue_graph)
 
         expect(signoffs).to have_received(:reopened_among).once.with(epic_slug: "alpha", issue_ids: %w[a b])
@@ -360,7 +360,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     end
 
     it "is not asked about research, which reopens no issue" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         described_class.new(home_in(tmp), journal:, signoffs:).research.write("what we learned")
 
         expect(signoffs).not_to have_received(:reopened_among)
@@ -368,7 +368,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     end
 
     it "is not asked when the write was refused" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         home = home_in(tmp)
         decorator = described_class.new(home, journal:, reviews: FakeReviews.new(home.issue("a1").path), signoffs:)
 
@@ -378,7 +378,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     end
 
     it "acknowledges a write whose reopen could not be journaled, and names why" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         allow(signoffs).to receive(:reopened_among).and_raise(Errno::ENOSPC)
         artifact = described_class.new(home_in(tmp), journal:, signoffs:).issue("a1")
 
@@ -389,7 +389,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     end
 
     it "names an unreadable gate record as the reason, rather than raising" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         allow(signoffs).to receive(:reopened_among).and_raise(Lain::Epic::SignoffQueue::UnreadableRecord,
                                                               "line 3 is torn")
         artifact = described_class.new(home_in(tmp), journal:, signoffs:).issue("a1")
@@ -401,7 +401,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     end
 
     it "does not swallow an error nobody named" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         allow(signoffs).to receive(:reopened_among).and_raise(NoMethodError)
 
         expect { described_class.new(home_in(tmp), journal:, signoffs:).issue("a1").write("body") }
@@ -410,7 +410,7 @@ RSpec.describe Lain::Epic::Home::Journaled do
     end
 
     it "reopens nothing by default" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         artifact = described_class.new(home_in(tmp), journal:).issue("a1")
 
         artifact.write("body")

@@ -127,7 +127,7 @@ RSpec.describe Lain::Forge::Gh::Runner do
     end
 
     it "finds setpriv on the PATH it is given, and answers none where it is not" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         File.write(File.join(dir, "setpriv"), "#!/bin/sh\n")
         File.chmod(0o755, File.join(dir, "setpriv"))
 
@@ -138,7 +138,7 @@ RSpec.describe Lain::Forge::Gh::Runner do
     end
 
     it "never takes a setpriv from inside the root it is told of" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         FileUtils.mkdir_p(File.join(dir, "bin"))
         File.write(File.join(dir, "bin", "setpriv"), "#!/bin/sh\n")
         File.chmod(0o755, File.join(dir, "bin", "setpriv"))

@@ -7,7 +7,7 @@ RSpec.describe Lain::Prompt::Environment do
   let(:clock) { Struct.new(:now).new(Time.utc(2001, 2, 3, 23, 59)) }
 
   def with_os_release(body)
-    Dir.mktmpdir do |dir|
+    in_tmpdir do |dir|
       path = File.join(dir, "os-release")
       File.write(path, body)
       yield path
@@ -21,7 +21,7 @@ RSpec.describe Lain::Prompt::Environment do
 
   describe ".current" do
     it "reads the home, shell, project, date and related directories" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         root = File.realpath(dir)
         cwd = File.join(root, "sub")
         FileUtils.mkdir_p(cwd)
@@ -32,7 +32,7 @@ RSpec.describe Lain::Prompt::Environment do
     end
 
     it "names no user and no home directory" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         text = current(root: File.realpath(dir), related: ["~/notes"]).to_s
 
         expect(text).not_to match(/User:|Home directory:|ada/)
@@ -63,7 +63,7 @@ RSpec.describe Lain::Prompt::Environment do
     end
 
     it "names the OS from os-release" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         with_os_release(%(PRETTY_NAME="Arch Linux"\nNAME="Arch Linux"\n)) do |path|
           expect(current(root: File.realpath(dir), os_release: path).to_s).to include("Arch Linux")
         end
@@ -71,7 +71,7 @@ RSpec.describe Lain::Prompt::Environment do
     end
 
     it "ignores blank and comment lines in os-release" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         with_os_release(%(# a comment\n\nPRETTY_NAME="Arch Linux"\n)) do |path|
           expect(current(root: File.realpath(dir), os_release: path).os).to eq("Arch Linux")
         end
@@ -79,19 +79,19 @@ RSpec.describe Lain::Prompt::Environment do
     end
 
     it "expands a bare ~ related entry to the home directory" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         expect(current(root: File.realpath(dir), related: ["~"]).related).to eq(["/home/ada"])
       end
     end
 
     it "falls back to the Ruby host OS when there is no os-release" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         expect(current(root: File.realpath(dir)).os).to eq(RbConfig::CONFIG["host_os"])
       end
     end
 
     it "says whether the root is a git repository" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         root = File.realpath(dir)
         expect(current(root:).git).to be(false)
         FileUtils.mkdir_p(File.join(root, ".git"))
@@ -100,14 +100,14 @@ RSpec.describe Lain::Prompt::Environment do
     end
 
     it "renders the same bytes every time for one value" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         value = current(root: File.realpath(dir))
         expect(value.to_s).to eq(value.to_s)
       end
     end
 
     it "stays Ractor-shareable" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         expect(current(root: File.realpath(dir), related: ["/srv/app"])).to be_deeply_frozen
       end
     end

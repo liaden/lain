@@ -121,7 +121,7 @@ RSpec.describe Lain::Epic::Gate do
   def silence(source = nil)
     return Lain::Approval::Silence.from(Lain::Config.empty) unless source
 
-    Dir.mktmpdir do |root|
+    in_tmpdir do |root|
       write_config(root, source)
       Lain::Approval::Silence.from(Lain::Config.load(root:, paths: Lain::Paths.new))
     end
@@ -1037,26 +1037,29 @@ RSpec.describe Lain::Epic::Gate do
       expect(decisions.map { |record| record["reason"] }).to all(be_nil)
     end
 
-    {
-      "a capitalised id" => "approve; deny C: y",
-      "a mixed-case word" => "approve; deny Cc: y",
-      "an underscored word" => "approve; deny c_d: y",
-      "an issue named twice" => "approve; deny c: x; hold c",
-      "2 bare verdicts" => "approve; deny",
-      "an unrecognised clause" => "approve; deny c: x; approve it",
-      "an unrecognised first clause" => "aprove; deny b",
-      "a note naming an id in another case" => "approve; deny b: C too",
-      "an approval whose note says deny" => "approve; approve b: no, deny it",
-      "an approval after a deny whose note says deny" => "deny; approve b: actually deny",
-      "an approval whose note says nope" => "approve; approve b: nope",
-      "an approval whose note says no in fullwidth" => "approve, \uFF4E\uFF4F",
-      "an approval whose note says deny in fullwidth" => "approve, \uFF44\uFF45\uFF4E\uFF59",
-      "an approval whose note says rejected" => "approve; approve b: rejected",
-      "an approval whose note says not ok" => "approve, not ok",
-      "an approval whose note says don't" => "approve; approve b: don't ship",
-      "an approval whose note says cancel" => "approve: cancel"
-    }.each do |shape, reply|
-      it "asks again, deciding nothing, on #{shape}" do
+    where(:case_name, :reply) do
+      [
+        ["a capitalised id", "approve; deny C: y"],
+        ["a mixed-case word", "approve; deny Cc: y"],
+        ["an underscored word", "approve; deny c_d: y"],
+        ["an issue named twice", "approve; deny c: x; hold c"],
+        ["2 bare verdicts", "approve; deny"],
+        ["an unrecognised clause", "approve; deny c: x; approve it"],
+        ["an unrecognised first clause", "aprove; deny b"],
+        ["a note naming an id in another case", "approve; deny b: C too"],
+        ["an approval whose note says deny", "approve; approve b: no, deny it"],
+        ["an approval after a deny whose note says deny", "deny; approve b: actually deny"],
+        ["an approval whose note says nope", "approve; approve b: nope"],
+        ["an approval whose note says no in fullwidth", "approve, \uFF4E\uFF4F"],
+        ["an approval whose note says deny in fullwidth", "approve, \uFF44\uFF45\uFF4E\uFF59"],
+        ["an approval whose note says rejected", "approve; approve b: rejected"],
+        ["an approval whose note says not ok", "approve, not ok"],
+        ["an approval whose note says don't", "approve; approve b: don't ship"],
+        ["an approval whose note says cancel", "approve: cancel"]
+      ]
+    end
+    with_them do
+      it "asks again, deciding nothing" do
         asked = []
         decide(reply, "deny", asked:)
 
@@ -1077,14 +1080,24 @@ RSpec.describe Lain::Epic::Gate do
         Lain::Epic::Submission.wave(slug: "frugirl", views:, number: 2)
       end
 
-      ["approve; deny asr-vad asr-vad-live", "approve; deny asr-vad, asr-vad-live",
-       "approve; deny asr-vad and asr-vad-live", "approve; deny asr-vad, asr-vad-live: same bug",
-       "deny asr-vad asr-vad-live; approve asr-adapter", "approve, but deny asr-vad",
-       "deny: approve asr-adapter later", "approve; hold asr-vad: also deny asr-adapter",
-       # 1 guard each: a note without a colon, an id in an id clause's note, a verdict word in a bare note
-       "approve; deny asr-vad wrong crate", "approve; deny asr-vad: same as asr-adapter",
-       "approve, but deny the rest"].each do |reply|
-        it "asks again on #{reply.inspect}, recording no decision for it" do
+      where(:reply) do
+        [
+          ["approve; deny asr-vad asr-vad-live"],
+          ["approve; deny asr-vad, asr-vad-live"],
+          ["approve; deny asr-vad and asr-vad-live"],
+          ["approve; deny asr-vad, asr-vad-live: same bug"],
+          ["deny asr-vad asr-vad-live; approve asr-adapter"],
+          ["approve, but deny asr-vad"],
+          ["deny: approve asr-adapter later"],
+          ["approve; hold asr-vad: also deny asr-adapter"],
+          # 1 guard each: a note without a colon, an id in an id clause's note, a verdict word in a bare note
+          ["approve; deny asr-vad wrong crate"],
+          ["approve; deny asr-vad: same as asr-adapter"],
+          ["approve, but deny the rest"]
+        ]
+      end
+      with_them do
+        it "asks again on that reply, recording no decision for it" do
           asked = []
           decide(reply, "deny", asked:, of: real_wave)
 
@@ -1269,8 +1282,9 @@ RSpec.describe Lain::Epic::Gate do
     end
 
     # Guarded rather than coerced: `to_f` would journal "answered instantly", a measurement nobody made.
-    [nil, "quick", -3.0].each do |latency|
-      it "refuses a latency of #{latency.inspect}" do
+    where(:latency) { [[nil], ["quick"], [-3.0]] }
+    with_them do
+      it "refuses that latency" do
         expect { record(latency:) }.to raise_error(ArgumentError, /latency/)
       end
     end
@@ -1317,8 +1331,9 @@ RSpec.describe Lain::Epic::Gate do
       expect { record(issue_id: "  ") }.to raise_error(ArgumentError, /issue_id/)
     end
 
-    [[], ["a"], 7, { "a" => 1 }].each do |damaged|
-      it "refuses an issue_id of #{damaged.inspect} -- an issue is named by text or not at all" do
+    where(:damaged) { [[[]], [["a"]], [7], [{ "a" => 1 }]] }
+    with_them do
+      it "refuses that damaged issue_id -- an issue is named by text or not at all" do
         expect { record(issue_id: damaged) }.to raise_error(ArgumentError, /issue_id/)
       end
     end

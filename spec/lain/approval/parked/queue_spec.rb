@@ -578,8 +578,9 @@ RSpec.describe Lain::Approval::Parked::Queue do
 
     def pending = described_class::Pending.new(effect: tool_call, identity: Lain::Requester.main, clock: -> { 0.0 })
 
-    [true, false, "approve", :approve, nil].each do |answer|
-      it "refuses #{answer.inspect}, and nothing is approved" do
+    where(:answer) { [[true], [false], ["approve"], [:approve], [nil]] }
+    with_them do
+      it "refuses that answer, and nothing is approved" do
         asked = pending
 
         expect { asked.decide(answer, surface: "tty") }.to raise_error(ArgumentError, /not a verdict/)

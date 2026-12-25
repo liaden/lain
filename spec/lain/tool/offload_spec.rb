@@ -43,7 +43,7 @@ RSpec.describe Lain::Tool::Offload do
   end
 
   it "keeps a sibling fiber running while the work holds its thread" do
-    Dir.mktmpdir("lain-offload") do |dir|
+    in_tmpdir(prefix: "lain-offload") do |dir|
       File.write(File.join(dir, "a.txt"), "a")
 
       ran = sibling_ticks_during do |ticked, deadline|

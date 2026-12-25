@@ -511,8 +511,9 @@ RSpec.describe Lain::Chores::Runner, :seam do
   describe "the wait's answer" do
     before { chores("- [ ] add a spec for Foo#bar") }
 
-    { 1 => "not landed", 2 => "wait timed out", 3 => "no drainer" }.each do |code, said|
-      it "reads #{code} as #{said} and keeps the lease for a human" do
+    where(:code, :said) { [[1, "not landed"], [2, "wait timed out"], [3, "no drainer"]] }
+    with_them do
+      it "reads the exit code as its meaning and keeps the lease for a human" do
         allow(lander).to receive(:wait).and_return(code)
 
         outcome = runner(spawner: chat(commit: true)).to_a.sole

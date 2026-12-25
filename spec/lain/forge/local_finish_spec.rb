@@ -224,7 +224,7 @@ RSpec.describe Lain::Forge::LocalFinish, :seam do
     end
 
     it "lists untracked files from the repository root when the project is a subdirectory of it" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         repo = File.join(File.realpath(tmp), "repo")
         FileUtils.mkdir_p(File.join(repo, "app"))
         SeedRepo.git(tmp, "init", "-q", "-b", "main", repo)

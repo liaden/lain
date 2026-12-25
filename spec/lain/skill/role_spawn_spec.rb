@@ -198,8 +198,8 @@ RSpec.describe Lain::Skill::RoleSpawn do
       seen = []
       builder = ToolRegistry.builder { |env, **| ToolRegistry::UNGUARDED.call(env).tap { seen << env.cwd } }
 
-      Dir.mktmpdir do |first|
-        Dir.mktmpdir do |second|
+      in_tmpdir do |first|
+        in_tmpdir do |second|
           current = Lain::WorkerEnv.default.with(cwd: File.realpath(first))
           spawn = seam(provider: mock(text_response("ruled")), tool_middleware: builder, worker_env: -> { current })
           current = Lain::WorkerEnv.default.with(cwd: File.realpath(second))
@@ -582,7 +582,7 @@ RSpec.describe Lain::Skill::RoleSpawn do
     end
 
     it "runs the child in the held checkout, and takes no lease of its own" do
-      Dir.mktmpdir do |held|
+      in_tmpdir do |held|
         File.write(File.join(held, "held.txt"), "written in the held checkout\n")
         provider = mock(tool_response(["r1", "read_file", { "path" => "held.txt" }]), text_response("done"))
 
@@ -758,7 +758,7 @@ RSpec.describe Lain::Skill::RoleSpawn do
     end
 
     it "spawns the placed role in a kept directory of its own, over its place's seam" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         provider = mock(tool_response(["r1", "read_file", { "path" => "/nowhere/at/all" }]), text_response("done"))
 
         placed_spawn(provider, File.realpath(root)).call(:researcher, :fresh, "go")
@@ -772,7 +772,7 @@ RSpec.describe Lain::Skill::RoleSpawn do
     end
 
     it "reopens an unplaced role's resumed spike in the sandbox units it was given" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         spike = File.realpath(root)
         named = []
         units = Class.new do
@@ -788,7 +788,7 @@ RSpec.describe Lain::Skill::RoleSpawn do
     end
 
     it "leaves a role with no place spawning over the held seam" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         provider = mock(tool_response(["r1", "read_file", { "path" => "/nowhere/at/all" }]), text_response("done"))
 
         placed_spawn(provider, root).call(:dev, :fresh, "go")
@@ -801,7 +801,7 @@ RSpec.describe Lain::Skill::RoleSpawn do
     # The never-parking guard holds no child in a lease, so a placed role
     # refuses there rather than running unconfined.
     it "refuses a placed role through never_parking, before any spawn" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         provider = mock(text_response("unused"))
         spawn = placed_spawn(provider, root)
 
@@ -817,7 +817,7 @@ RSpec.describe Lain::Skill::RoleSpawn do
     end
 
     it "keeps the placed role in its own directory within a held environment" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         provider = mock(tool_response(["r1", "read_file", { "path" => "/nowhere/at/all" }]), text_response("done"))
 
         placed_spawn(provider, File.realpath(root)).within(Lain::WorkerEnv.default).call(:researcher, :fresh, "go")
@@ -837,7 +837,7 @@ RSpec.describe Lain::Skill::RoleSpawn do
     def provider = mock(text_response(oversized), text_response(oversized))
 
     it "hands a fanned-out researcher's parent the spilled file, not the floor's refusal" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         searching = Lain::Toolset.new(union.to_a + [Lain::Tools::WebFetch.new, Lain::Tools::WebSearch.new])
         result = seam(provider:, toolset: searching, answer: spilling(dir)).call(:researcher, :fresh, "go")
 
@@ -847,7 +847,7 @@ RSpec.describe Lain::Skill::RoleSpawn do
     end
 
     it "keeps the answer it was built with through within and never_parking" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         spawn = seam(provider: mock(*Array.new(4) { text_response(oversized) }), answer: spilling(dir),
                      tool_middleware: Lain::CLI::ToolGuard.detached(journal: Lain::Channel::Null.instance))
 

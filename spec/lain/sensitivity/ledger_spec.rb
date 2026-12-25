@@ -576,7 +576,7 @@ RSpec.describe Lain::Sensitivity::Ledger do
     end
 
     it "writes nothing to disk when releasing" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         Dir.chdir(dir) do
           ledger.release(path, two)
           ledger.outstanding(path, two)

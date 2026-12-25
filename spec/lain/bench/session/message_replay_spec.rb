@@ -269,8 +269,9 @@ RSpec.describe Lain::Bench::Session::MessageReplay do
     # writer emits a record missing a key; a hand-edited or truncated journal
     # can.
     describe "a record missing a key its rebuild needs" do
-      %w[digest kind payload from to correlation].each do |key|
-        it "refuses as Corrupt, naming the record and the missing #{key} key" do
+      where(:key) { [["digest"], ["kind"], ["payload"], ["from"], ["to"], ["correlation"]] }
+      with_them do
+        it "refuses as Corrupt, naming the record and the missing key" do
           records = linked_messages(1)
           records.last.delete(key)
 
@@ -305,8 +306,9 @@ RSpec.describe Lain::Bench::Session::MessageReplay do
       # comparison, which is the honest place for it.
       # `false` is the same damage one value over, and a kind holds a name out
       # of a closed enum, so no falsey value is a kind at all.
-      [nil, false].each do |value|
-        it "refuses a kind present as #{value.inspect} as Corrupt, not as Event's own bare refusal" do
+      where(:value) { [[nil], [false]] }
+      with_them do
+        it "refuses a falsey kind as Corrupt, not as Event's own bare refusal" do
           records = linked_messages(1)
           records.last["kind"] = value
 

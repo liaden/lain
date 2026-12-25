@@ -60,7 +60,7 @@ RSpec.describe Lain::Bench::Harness::Confinement do
 
     # The profile the sandbox journals for one judge-approved call, read off its own record.
     def judged_profile(exec, journal)
-      Dir.mktmpdir("judged-profile") do |dir|
+      in_tmpdir(prefix: "judged-profile") do |dir|
         root = File.realpath(dir)
         ruling = Lain::Approval::Escalation::Ruling.allow(rung: Lain::Approval::Judged::NAME, because: "spec")
         request = Lain::Confine::Request.new(ruling:, executables: [], cwd: root, root:, tool_use_id: "tu_judged")

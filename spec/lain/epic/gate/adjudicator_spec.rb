@@ -505,16 +505,19 @@ RSpec.describe Lain::Epic::Gate::Adjudicator do
     # content-addressed and a bare APPROVE closed the gate on an empty evidence
     # section. Reproduced end-to-end before the fix at
     # `approved=true roles=[:evidence_researcher, :gate_adjudicator] parked=0`.
-    {
-      "a non-breaking space (U+00A0)" => " ",
-      "an ideographic space (U+3000)" => "　",
-      "a figure space (U+2007)" => " ",
-      "a zero-width space (U+200B)" => "​",
-      "a zero-width no-break space (U+FEFF)" => "﻿",
-      "a word joiner (U+2060)" => "⁠",
-      "mixed unicode blanks" => " ​ 　﻿"
-    }.each do |label, blank|
-      it "refuses findings that are only #{label}" do
+    where(:label, :blank) do
+      [
+        ["a non-breaking space (U+00A0)", " "],
+        ["an ideographic space (U+3000)", "　"],
+        ["a figure space (U+2007)", " "],
+        ["a zero-width space (U+200B)", "​"],
+        ["a zero-width no-break space (U+FEFF)", "﻿"],
+        ["a word joiner (U+2060)", "⁠"],
+        ["mixed unicode blanks", " ​ 　﻿"]
+      ]
+    end
+    with_them do
+      it "refuses findings that are only of that kind" do
         approved, spawn = blank_spike(blank)
 
         expect(approved).to be(false)

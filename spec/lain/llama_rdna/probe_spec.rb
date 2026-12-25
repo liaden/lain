@@ -59,17 +59,20 @@ RSpec.describe Lain::LlamaRdna::Probe do
       expect(probe.window).to eq(4096)
     end
 
-    [
-      '{"default_generation_settings":{"n_ctx":"\u001b]0;pwn\u0007"}}',
-      '{"default_generation_settings":{"n_ctx":3.5}}',
-      '{"default_generation_settings":{"n_ctx":true}}',
-      '{"default_generation_settings":{"n_ctx":-1}}',
-      '{"default_generation_settings":{"n_ctx":[1]}}',
-      '{"default_generation_settings":[]}',
-      "[]",
-      "<html>"
-    ].each do |body|
-      it "has no window for #{body.inspect}" do
+    where(:body) do
+      [
+        ['{"default_generation_settings":{"n_ctx":"\u001b]0;pwn\u0007"}}'],
+        ['{"default_generation_settings":{"n_ctx":3.5}}'],
+        ['{"default_generation_settings":{"n_ctx":true}}'],
+        ['{"default_generation_settings":{"n_ctx":-1}}'],
+        ['{"default_generation_settings":{"n_ctx":[1]}}'],
+        ['{"default_generation_settings":[]}'],
+        ["[]"],
+        ["<html>"]
+      ]
+    end
+    with_them do
+      it "has no window for the body" do
         stub_props(body)
 
         expect(probe.window).to be_nil

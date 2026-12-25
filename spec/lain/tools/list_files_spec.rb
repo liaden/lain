@@ -177,7 +177,7 @@ RSpec.describe Lain::Tools::ListFiles do
     it "honors an absolute path as given, whatever the WorkerEnv cwd" do
       touch("a.txt")
 
-      Dir.mktmpdir do |elsewhere|
+      in_tmpdir do |elsewhere|
         result = tool.call({ path: tmpdir }, invocation_with(session_at(elsewhere)))
 
         expect(result).to eq(Lain::Tool::Result.ok("a.txt"))

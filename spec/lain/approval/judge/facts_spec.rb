@@ -77,7 +77,7 @@ RSpec.describe Lain::Approval::Judge::Facts do
   end
 
   it "says a user stage nothing changed this session is unchanged" do
-    Dir.mktmpdir("judge-facts-home") do |home|
+    in_tmpdir(prefix: "judge-facts-home") do |home|
       tool = plant(File.join(File.realpath(home), ".local", "bin", "mytool"))
 
       expect(lines_of(facts_of("mytool", path: File.dirname(tool))))

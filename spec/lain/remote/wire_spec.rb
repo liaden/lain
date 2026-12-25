@@ -116,8 +116,9 @@ RSpec.describe Lain::Remote::Wire do
               described_class.unpack(committed("hello_v3"), as: described_class::Hello).wire_version]).to eq([1, 3])
     end
 
-    %w[session project].each do |field|
-      it "refuses an item without the #{field} it came from, naming the field" do
+    where(:field) { [["session"], ["project"]] }
+    with_them do
+      it "refuses an item without the field it came from, naming the field" do
         lacking = MessagePack.unpack(described_class.pack(call_item))
         lacking["ParkedCall"].delete(field)
 

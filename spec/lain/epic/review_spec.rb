@@ -485,7 +485,7 @@ RSpec.describe Lain::Epic::Review do
 
   # Scenario: the baton blocks regeneration while open
   it "blocks a journaled home from regenerating the reviewed path until the review settles" do
-    Dir.mktmpdir do |tmp|
+    in_tmpdir do |tmp|
       home = home_in(tmp)
       journaled = Lain::Epic::Home::Journaled.new(home, journal:, reviews: review)
       journaled.write_epic(two_issue_graph)
@@ -501,7 +501,7 @@ RSpec.describe Lain::Epic::Review do
   end
 
   it "keys the baton on the ABSOLUTE path the journaled home asks about, and journals that same string" do
-    Dir.mktmpdir do |tmp|
+    in_tmpdir do |tmp|
       home = home_in(tmp)
       review.open(path: home.epic.path, written:)
 

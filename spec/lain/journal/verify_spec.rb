@@ -38,8 +38,9 @@ RSpec.describe Lain::Journal::Verify do
   describe "an edit to a middle record" do
     before { write_chained(5) }
 
-    %w[ts type n text].each do |field|
-      it "names line 4 when the #{field} field of line 3 changes by one byte" do
+    where(:field) { [["ts"], ["type"], ["n"], ["text"]] }
+    with_them do
+      it "names line 4 when that field of line 3 changes by one byte" do
         edited = lines
         edited[2] = edited[2].sub(/("#{field}":"?)./, '\\1x')
         rewrite(edited)

@@ -7,7 +7,7 @@ RSpec.describe Lain::Skill::Library do
   # under `.lain/skills` and one slot override under `.lain/slots`. Loading from
   # this one root is what proves the pair comes from a single read.
   def with_project(&block)
-    Dir.mktmpdir do |root|
+    in_tmpdir do |root|
       write(File.join(root, ".lain", "skills", "greet", "skill.md"), "# Greet\nSay hello.\n")
       write(File.join(root, ".lain", "slots", "system.md"), "Be terse.\n")
       yield(root)
@@ -97,7 +97,7 @@ RSpec.describe Lain::Skill::Library do
     end
 
     it "accepts a hole file the project skill declares" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         project_skill(root, slots: "spot")
 
         expect(described_class.load(root:).renderer.render(:where)).to eq("here")
@@ -105,7 +105,7 @@ RSpec.describe Lain::Skill::Library do
     end
 
     it "refuses a hole file the project skill did not declare" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         project_skill(root, slots: "sopt")
 
         expect { described_class.load(root:) }
@@ -116,7 +116,7 @@ RSpec.describe Lain::Skill::Library do
 
   describe "the backend's injected paths" do
     it "puts the epic home under the injected state home" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write(File.join(root, ".lain", "skills", "where", "skill.md"), "<%= epic_home %>")
         state = File.join(root, "custom-state")
         paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => state }))
@@ -129,7 +129,7 @@ RSpec.describe Lain::Skill::Library do
 
   describe "the backend with an untrusted config" do
     it "still answers #slots, since no template read the epic home" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         write(File.join(root, ".lain", "config.rb"), "epics_home :repo\n")
         xdg = %w[CONFIG STATE DATA].to_h { |kind| ["XDG_#{kind}_HOME", File.join(root, kind.downcase)] }
         paths = Lain::Paths.new(env: SpecHome.env(xdg))

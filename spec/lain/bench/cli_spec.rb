@@ -181,7 +181,7 @@ RSpec.describe Lain::Bench::CLI do
     # A typo'd or empty directory must not fall through to "needs at least two
     # recordings" -- the experimenter typed a directory, so name the directory.
     it "refuses a directory holding no *.ndjson sessions, naming the directory" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         expect { cli.variance_report([tmp]) }
           .to raise_error(described_class::Refusal, /#{Regexp.escape(tmp)}/)
       end
@@ -190,7 +190,7 @@ RSpec.describe Lain::Bench::CLI do
     # Dir.glob would read "run[1]" as a character class and match nothing; a
     # directory's name must never be parsed as a pattern.
     it "loads a directory whose name carries glob metacharacters" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         dir = File.join(tmp, "run[1]")
         FileUtils.mkdir(dir)
         Dir.children(fixture_dir).each { |name| FileUtils.cp(File.join(fixture_dir, name), dir) }
@@ -202,7 +202,7 @@ RSpec.describe Lain::Bench::CLI do
     # paths are gone -- so this layer probes each recording as it loads and
     # names the one file to regenerate, not the whole directory.
     it "refuses an orphan-baseline recording as a Refusal naming the file" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         FileUtils.cp(File.join(fixture_dir, "one.ndjson"), tmp)
         bytes = File.read(File.join(fixture_dir, "two.ndjson"))
         orphan = bytes.each_line.find { |line| line.include?("request_sent") }
@@ -216,7 +216,7 @@ RSpec.describe Lain::Bench::CLI do
     # path, and an experimenter with a directory of n sessions needs to know
     # WHICH file to regenerate.
     it "lets Session::Corrupt raise on a tampered file, naming the file" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         FileUtils.cp(File.join(fixture_dir, "one.ndjson"), tmp)
         forged = File.read(File.join(fixture_dir, "two.ndjson")).sub("aspirin", "forged!")
         File.write(File.join(tmp, "two.ndjson"), forged)
@@ -232,7 +232,7 @@ RSpec.describe Lain::Bench::CLI do
     # down now; what this pins is the door -- same damage, same file, same
     # named answer, whichever layer catches it.
     it "names the file when a message record's causal_parents holds a null" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         FileUtils.cp(File.join(fixture_dir, "one.ndjson"), tmp)
         event = Lain::Ext::Event.new(kind: :message, body: { "text" => "which dose?" }, from: "agent", to: "human")
         malformed = Lain::Telemetry::Message.from_event(event).to_journal.merge("causal_parents" => [nil])
@@ -252,7 +252,7 @@ RSpec.describe Lain::Bench::CLI do
         e
       end
       allow(Lain::Bench::Session).to receive(:load).and_raise(miss)
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         FileUtils.cp(File.join(fixture_dir, "one.ndjson"), tmp)
         expect { cli.variance_report([tmp]) }
           .to raise_error(Lain::Bench::Session::Corrupt, /one\.ndjson: no object/)
@@ -270,7 +270,7 @@ RSpec.describe Lain::Bench::CLI do
       let(:flip) { { "type" => "mode_switch", "from_scope" => "checkout", "to_scope" => "checkout" } }
 
       it "refuses recordings under different modes as a Refusal naming the sources" do
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           { "one.ndjson" => %w[ask bypass], "two.ndjson" => %w[bypass ask] }.each do |name, (from, to)|
             line = JSON.generate(flip.merge("from_approval" => from, "to_approval" => to))
             File.write(File.join(tmp, name), File.read(File.join(fixture_dir, name)) + "#{line}\n")
@@ -282,7 +282,7 @@ RSpec.describe Lain::Bench::CLI do
       end
 
       it "refuses a journal of one harness held against one naming another, naming the sources" do
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           FileUtils.cp(File.join(fixture_dir, "one.ndjson"), tmp)
           head, *rest = File.readlines(File.join(fixture_dir, "two.ndjson"))
           parsed = JSON.parse(head)
@@ -304,7 +304,7 @@ RSpec.describe Lain::Bench::CLI do
       end
 
       it "refuses recordings started days apart as a Refusal naming the spread and the flag" do
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           restamp(tmp, "one.ndjson" => "2026-10-01T09:00:00Z", "two.ndjson" => "2026-10-01T10:00:00Z",
                        "three.ndjson" => "2026-10-20T09:00:00Z")
           expect { cli.variance_report([tmp]) }
@@ -313,7 +313,7 @@ RSpec.describe Lain::Bench::CLI do
       end
 
       it "renders the same recordings under a wider window, naming it in the header" do
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           restamp(tmp, "one.ndjson" => "2026-10-01T09:00:00Z", "two.ndjson" => "2026-10-01T10:00:00Z",
                        "three.ndjson" => "2026-10-20T09:00:00Z")
           expect(cli.variance_report([tmp], window_hours: 720))
@@ -327,7 +327,7 @@ RSpec.describe Lain::Bench::CLI do
       end
 
       it "refuses a recording with no start time, naming the file" do
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           restamp(tmp, "one.ndjson" => "2026-10-01T09:00:00Z", "two.ndjson" => nil,
                        "three.ndjson" => "2026-10-01T09:30:00Z")
           expect { cli.variance_report([tmp]) }
@@ -336,7 +336,7 @@ RSpec.describe Lain::Bench::CLI do
       end
 
       it "refuses recordings from different hosts as a Refusal naming the sources" do
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           FileUtils.cp(File.join(fixture_dir, "one.ndjson"), tmp)
           head, *rest = File.readlines(File.join(fixture_dir, "two.ndjson"))
           moved = JSON.parse(head).merge("writer" => { "pid" => 1, "start" => "0", "host" => "elsewhere" })
@@ -347,7 +347,7 @@ RSpec.describe Lain::Bench::CLI do
       end
 
       it "refuses recordings whose degraded sets differ as a Refusal naming the sources" do
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           FileUtils.cp(File.join(fixture_dir, "one.ndjson"), tmp)
           degraded = { "type" => "capability_degraded", "capability" => "prompt_caching" }
           File.write(File.join(tmp, "two.ndjson"),
@@ -549,8 +549,8 @@ RSpec.describe Lain::Bench::CLI do
     end
 
     it "reaches every arm with ONE resolved backend, each arm leasing under its own name", :seam do
-      Dir.mktmpdir("lain-bench-project") do |project|
-        Dir.mktmpdir("lain-bench-runtime") do |runtime|
+      in_tmpdir(prefix: "lain-bench-project") do |project|
+        in_tmpdir(prefix: "lain-bench-runtime") do |runtime|
           FileUtils.mkdir_p(File.join(project, ".git"))
           journal = Lain::Channel.new
           cli.arm_report(arms, tasks:, spawn_seam:, grader:, isolation: "worktree", root: project, journal:,
@@ -596,6 +596,7 @@ RSpec.describe Lain::Bench::CLI do
   # example here drives scripted seams through a Provider::Mock and resolves no
   # live provider.
   describe "#altitude_report" do
+    in_tmpdir(:@root)
     # The seams the epic and planned arms are driven by. Anonymous classes
     # rather than named ones: a constant defined in an example group is a
     # Lint/ConstantDefinitionInBlock offence, and these have no life outside it.
@@ -661,11 +662,11 @@ RSpec.describe Lain::Bench::CLI do
     # own resolution, and anthropic's model default is a constant.
     def backend
       Lain::CLI::Backend.new({ provider: "anthropic", max_tokens: Lain::Bench::SpawnSeam::DEFAULT_MAX_TOKENS },
-                             root: Dir.pwd)
+                             root: @root)
     end
 
     def with_fixture
-      Dir.mktmpdir("lain-altitude-cli") do |dir|
+      in_tmpdir(prefix: "lain-altitude-cli") do |dir|
         path = File.join(dir, "tasks.yml")
         File.write(path, ALTITUDE_CLI_SUITE)
         yield path
@@ -758,8 +759,9 @@ RSpec.describe Lain::Bench::CLI do
   # One provider serves every arm, so its own records go to the one file this
   # comparison has: the journal its grades and leases land in.
   describe "#arms_report's provider" do
+    in_tmpdir(:@root)
     let(:journal) { Lain::Channel.new }
-    let(:backend) { Lain::CLI::Backend.new({ provider: "anthropic", max_tokens: 64 }, root: Dir.pwd) }
+    let(:backend) { Lain::CLI::Backend.new({ provider: "anthropic", max_tokens: 64 }, root: @root) }
     let(:uncaching) do
       Lain::Provider::Mock.new(capabilities: [], responses: [text_response("FILE lib/widget.rb\nEND",
                                                                            usage: Lain::Usage.new(input_tokens: 8))])
@@ -790,8 +792,9 @@ RSpec.describe Lain::Bench::CLI do
   # The production path: arms_report builds the tools and the guard the arms run with, and
   # --confine workspace is what puts the sandbox under their bash.
   describe "#arms_report under --confine workspace", :seam do
+    in_tmpdir(:@root)
     let(:journal) { RecordingChannel.new }
-    let(:backend) { Lain::CLI::Backend.new({ provider: "anthropic", max_tokens: 64 }, root: Dir.pwd) }
+    let(:backend) { Lain::CLI::Backend.new({ provider: "anthropic", max_tokens: 64 }, root: @root) }
     let(:execs) { [] }
     let(:tools) do
       lambda { |recorder:, journal:, exec: nil, resolver: nil|
@@ -849,7 +852,7 @@ RSpec.describe Lain::Bench::CLI do
     end
 
     it "writes no record when the run is refused before it starts" do
-      unroutable = Lain::CLI::Backend.new({ provider: "ollama", model: "qwen3:4b" }, root: Dir.pwd)
+      unroutable = Lain::CLI::Backend.new({ provider: "ollama", model: "qwen3:4b" }, root: @root)
       refused = begin
         cli.arms_report(fixture_path: File.join(__dir__, "..", "..", "fixtures", "arms", "tasks.yml"),
                         backend: unroutable, journal:, isolation: "none", arms: workspace, probe:)
@@ -862,7 +865,7 @@ RSpec.describe Lain::Bench::CLI do
     end
 
     it "builds the project and paths from the injected ones rather than the process's" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         root = File.realpath(dir)
         project = Lain::Project.new(root:, cwd: root, kind: :project, detected_by: :flag)
         allow(Lain::Project::Resolver).to receive(:default_project)
@@ -903,7 +906,7 @@ RSpec.describe Lain::Bench::CLI do
       # The profile each arm's sandbox journals for one judge-approved call, read off the stamped copy the
       # run journal holds.
       def switches
-        Dir.mktmpdir("judged-profile") do |dir|
+        in_tmpdir(prefix: "judged-profile") do |dir|
           root = File.realpath(dir)
           ruling = Lain::Approval::Escalation::Ruling.allow(rung: Lain::Approval::Judged::NAME, because: "spec")
           execs.compact.each_with_index.map do |exec, i|
@@ -928,11 +931,12 @@ RSpec.describe Lain::Bench::CLI do
   end
 
   describe "#arms_report refuses before any record is written" do
+    in_tmpdir(:@root)
     let(:journal) { Lain::Channel.new }
-    let(:backend) { Lain::CLI::Backend.new({ provider: "anthropic", max_tokens: 64 }, root: Dir.pwd) }
+    let(:backend) { Lain::CLI::Backend.new({ provider: "anthropic", max_tokens: 64 }, root: @root) }
 
     def refusal(fixture, isolation: "none")
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "tasks.yml")
         File.write(path, fixture) if fixture
         allow(backend).to receive(:provider)
@@ -987,8 +991,9 @@ RSpec.describe Lain::Bench::CLI do
   # the runs that finished must not be thrown away with the report that would
   # have summarized every arm, so an interrupt answers with the table so far.
   describe "#arms_report, interrupted" do
+    in_tmpdir(:@root)
     let(:journal) { Lain::Channel.new }
-    let(:backend) { Lain::CLI::Backend.new({ provider: "anthropic", max_tokens: 64 }, root: Dir.pwd) }
+    let(:backend) { Lain::CLI::Backend.new({ provider: "anthropic", max_tokens: 64 }, root: @root) }
 
     def arms(**)
       cli.arms_report(fixture_path: File.join(__dir__, "..", "..", "fixtures", "arms", "tasks.yml"), backend:,
@@ -1039,8 +1044,9 @@ RSpec.describe Lain::Bench::CLI do
   # not a crash of the comparison, and the money spent on every other run is
   # still owed a report.
   describe "#arms_report, when a task hits the iteration ceiling" do
+    in_tmpdir(:@root)
     let(:journal) { Lain::Channel.new }
-    let(:backend) { Lain::CLI::Backend.new({ provider: "anthropic", max_tokens: 64 }, root: Dir.pwd) }
+    let(:backend) { Lain::CLI::Backend.new({ provider: "anthropic", max_tokens: 64 }, root: @root) }
     let(:looping) do
       loop_turns = Array.new(30) do |i|
         unresolved = { "type" => "tool_use", "id" => "t#{i}", "name" => "nothing#{i}", "input" => {} }
@@ -1087,6 +1093,7 @@ RSpec.describe Lain::Bench::CLI do
   end
 
   describe "#record" do
+    in_tmpdir(:@root)
     let(:usage) { Lain::Usage.new(input_tokens: 120, output_tokens: 30) }
 
     # The last mock response repeats once exhausted, so one script drives
@@ -1105,7 +1112,7 @@ RSpec.describe Lain::Bench::CLI do
     def backend(**options)
       Lain::CLI::Backend.new(
         { provider: "anthropic", max_tokens: described_class::RECORD_DEFAULTS.fetch(:max_tokens), **options },
-        root: Dir.pwd
+        root: @root
       ).tap { _1.egress_literals.bind_env }
     end
 
@@ -1131,7 +1138,7 @@ RSpec.describe Lain::Bench::CLI do
     end
 
     it "records n loadable sessions through the injected provider, one numbered file per run" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         out = File.join(tmp, "sessions")
         paths = cli.record(taskfile: write_taskfile(tmp), runs: 2, out:,
                            backend: backend(model: "claude-sonnet-4-6"), provider:)
@@ -1144,7 +1151,7 @@ RSpec.describe Lain::Bench::CLI do
     end
 
     it "writes each session in the live header shape and closes it on its head" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         path = cli.record(taskfile: write_taskfile(tmp), runs: 1, out: File.join(tmp, "sessions"),
                           backend: backend(model: "claude-sonnet-4-6"), provider:).first
         records = File.foreach(path).map { |line| JSON.parse(line) }
@@ -1160,7 +1167,7 @@ RSpec.describe Lain::Bench::CLI do
     end
 
     it "asks one prompt per non-blank task file line, per run" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         cli.record(taskfile: write_taskfile(tmp), runs: 2, out: File.join(tmp, "sessions"),
                    backend: backend(model: "claude-sonnet-4-6"), provider:)
         expect(provider.call_count).to eq(2)
@@ -1177,7 +1184,7 @@ RSpec.describe Lain::Bench::CLI do
     # default to, and the recorded session is what says which side of that line
     # a number came from.
     it "records a toolless run by default, and the session says so" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         out = File.join(tmp, "sessions")
         paths = cli.record(taskfile: write_taskfile(tmp), runs: 1, out:, backend:, provider:)
 
@@ -1190,7 +1197,7 @@ RSpec.describe Lain::Bench::CLI do
     # capability set that can act outside the run's own memory, with nothing
     # isolating where it acts, is refused at the door.
     it "refuses a writing toolset, because it has nothing to isolate one with" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         expect do
           cli.record(taskfile: write_taskfile(tmp), runs: 1, out: File.join(tmp, "sessions"),
                      backend:, provider:, tools: Lain::Bench::Harness::TOOLS)
@@ -1199,7 +1206,7 @@ RSpec.describe Lain::Bench::CLI do
     end
 
     it "writes nothing at all when it refuses the pair" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         out = File.join(tmp, "sessions")
         FileUtils.mkdir_p(out)
         suppress(described_class::Refusal) do
@@ -1215,7 +1222,7 @@ RSpec.describe Lain::Bench::CLI do
     # RunRecorder spawns on WorkerEnv.default, so nothing it is handed is
     # contained and its own default is toolless for that reason.
     it "records a run through the real floor when the recorder is explicitly given one" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         recorder = described_class::RunRecorder.new(
           provider:, context: backend(model: "claude-sonnet-4-6").context,
           attribution: Lain::Telemetry::SlotFills.from(backend.slots), prompts: ["what is the aspirin dosing?"],
@@ -1229,7 +1236,7 @@ RSpec.describe Lain::Bench::CLI do
     end
 
     it "records a toolless run when the recorder is built with no tools named" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         recorder = described_class::RunRecorder.new(
           provider:, context: backend.context,
           attribution: Lain::Telemetry::SlotFills.from(backend.slots), prompts: ["what is the aspirin dosing?"],
@@ -1246,7 +1253,7 @@ RSpec.describe Lain::Bench::CLI do
     # context strategy at all -- and a strategy that leaves no record is a
     # measurement a comparison cannot attribute.
     it "records which pipeline rendered each request when one is wired" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         out = File.join(tmp, "sessions")
         paths = cli.record(taskfile: write_taskfile(tmp), runs: 1, out:, backend:, provider:,
                            instrumentation: compacting_harness)
@@ -1257,7 +1264,7 @@ RSpec.describe Lain::Bench::CLI do
     end
 
     it "records sessions Variance can report over" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         out = File.join(tmp, "sessions")
         cli.record(taskfile: write_taskfile(tmp), runs: 2, out:,
                    backend: backend(model: "claude-sonnet-4-6"), provider:)
@@ -1270,7 +1277,7 @@ RSpec.describe Lain::Bench::CLI do
     # an occupied path REFUSES -- Journal.open appends, and a second header in
     # one file would destroy both sweeps' loadability.
     it "refuses to overwrite an existing session file, leaving the recorded bytes untouched" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         out = File.join(tmp, "sessions")
         record = -> { cli.record(taskfile: write_taskfile(tmp), runs: 2, out:, backend:, provider:) }
         before = record.call.map { |path| File.binread(path) }
@@ -1282,7 +1289,7 @@ RSpec.describe Lain::Bench::CLI do
 
     # A money-spending command must not read `-n 0` as instant success.
     it "refuses a run count below one" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         expect { cli.record(taskfile: write_taskfile(tmp), runs: 0, out: tmp, backend:, provider:) }
           .to raise_error(described_class::Refusal, /at least one run/)
       end
@@ -1291,7 +1298,7 @@ RSpec.describe Lain::Bench::CLI do
     # Integer(2.5) truncates to 2 -- on a money-spending sweep, `-n 2.5` must
     # refuse rather than quietly record fewer runs than typed.
     it "refuses a fractional run count rather than truncating it" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         expect { cli.record(taskfile: write_taskfile(tmp), runs: 2.5, out: tmp, backend:, provider:) }
           .to raise_error(described_class::Refusal, /whole number/)
       end
@@ -1300,7 +1307,7 @@ RSpec.describe Lain::Bench::CLI do
     # A name outside the advertised set is a typo on a money-spending command,
     # and reading it as the default would silently measure a different run.
     it "refuses a --memory name that is not a memory source" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         expect { cli.record(taskfile: write_taskfile(tmp), runs: 1, out: tmp, backend:, provider:, memory: "store") }
           .to raise_error(described_class::Refusal, /empty or project/)
       end
@@ -1335,14 +1342,14 @@ RSpec.describe Lain::Bench::CLI do
     end
 
     it "refuses a missing task file with a Refusal, not a raw ENOENT" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         expect { cli.record(taskfile: File.join(tmp, "absent.txt"), runs: 2, out: tmp, backend:, provider:) }
           .to raise_error(described_class::Refusal, /no task file/)
       end
     end
 
     it "refuses a task file with no prompts" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         blank = File.join(tmp, "task.txt")
         File.write(blank, "\n \n")
         expect { cli.record(taskfile: blank, runs: 2, out: tmp, backend:, provider:) }
@@ -1356,7 +1363,7 @@ RSpec.describe Lain::Bench::CLI do
     it "refuses to build the real provider without ANTHROPIC_API_KEY" do
       allow(ENV).to receive(:[]).and_call_original
       allow(ENV).to receive(:[]).with("ANTHROPIC_API_KEY").and_return(nil)
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         expect { cli.record(taskfile: write_taskfile(tmp), runs: 2, out: tmp, backend:) }
           .to raise_error(described_class::MissingAPIKey, /ANTHROPIC_API_KEY/)
       end
@@ -1366,7 +1373,7 @@ RSpec.describe Lain::Bench::CLI do
     # unknown --provider name raises the one named Lain error from either path,
     # never Thor::Error out of lib/.
     it "raises Lain::CLI::UnknownProvider on an unknown --provider name" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         expect { cli.record(taskfile: write_taskfile(tmp), runs: 2, out: tmp, backend: backend(provider: "gemini")) }
           .to raise_error(Lain::CLI::UnknownProvider, /gemini/)
       end
@@ -1386,7 +1393,7 @@ RSpec.describe Lain::Bench::CLI do
 
       it "lands a truncated stream in the run file it cut short" do
         stub_unterminated_stream
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           paths = cli.record(taskfile: write_taskfile(tmp), runs: 1, out: File.join(tmp, "sessions"),
                              backend: backend(provider: "ollama", model: "qwen3:4b"))
 
@@ -1396,7 +1403,7 @@ RSpec.describe Lain::Bench::CLI do
 
       it "gives every run file its own capability record" do
         stub_unterminated_stream
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           paths = cli.record(taskfile: write_taskfile(tmp), runs: 2, out: File.join(tmp, "sessions"),
                              backend: backend(provider: "ollama", model: "qwen3:4b"))
 
@@ -1427,7 +1434,7 @@ RSpec.describe Lain::Bench::CLI do
       end
 
       it "sets run 1 aside, records run 2, and variance names run 1 as failed" do
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           out = record_with_first_failing(tmp, runs: 2)
 
           expect(Dir.children(out).sort).to eq(%w[1.failed.ndjson 2.ndjson])
@@ -1437,7 +1444,7 @@ RSpec.describe Lain::Bench::CLI do
       end
 
       it "reports over the runs that recorded, listing the failed one apart with why it failed" do
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           report = cli.variance_report([record_with_first_failing(tmp, runs: 3)])
 
           expect(report).to start_with("Variance — 2 recordings")
@@ -1447,7 +1454,7 @@ RSpec.describe Lain::Bench::CLI do
       end
 
       it "says which run was set aside, and why, where it would have named the path" do
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           out = File.join(tmp, "sessions")
           said = cli.record(taskfile: write_taskfile(tmp), runs: 2, out:, backend: backend(model: "claude-sonnet-4-6"),
                             provider: failing.new(responses: [text_response("fine", usage:)]))
@@ -1463,7 +1470,7 @@ RSpec.describe Lain::Bench::CLI do
         refusing = Class.new(Lain::Provider::Mock) do
           def complete(*) = raise(Lain::Provider::Ollama::APIError, "connection refused")
         end
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           out = File.join(tmp, "sessions")
 
           expect do
@@ -1478,7 +1485,7 @@ RSpec.describe Lain::Bench::CLI do
         refusing = Class.new(Lain::Provider::Mock) do
           def complete(*) = raise(Lain::Provider::Ollama::APIError, "connection refused")
         end
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           out = File.join(tmp, "sessions")
           suppress(described_class::Refusal) do
             cli.record(taskfile: write_taskfile(tmp), runs: 2, out:, backend: backend(model: "m"),
@@ -1497,7 +1504,7 @@ RSpec.describe Lain::Bench::CLI do
     # landed before the kill, but no turns and no session_closed. It is
     # listed, never a reason to refuse every other recording beside it.
     it "lists a session file that was never closed as set aside rather than refusing the directory" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         out = File.join(tmp, "sessions")
         cli.record(taskfile: write_taskfile(tmp), runs: 2, out:, backend: backend(model: "claude-sonnet-4-6"),
                    provider:)
@@ -1515,7 +1522,7 @@ RSpec.describe Lain::Bench::CLI do
 
     # A file from before the header was written first has none at all.
     it "lists a session file with no header as set aside rather than refusing the directory" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         out = File.join(tmp, "sessions")
         cli.record(taskfile: write_taskfile(tmp), runs: 2, out:, backend: backend(model: "claude-sonnet-4-6"),
                    provider:)
@@ -1545,7 +1552,7 @@ RSpec.describe Lain::Bench::CLI do
     # A stream cut short answers with no usage at all, and averaged in it reads
     # as a free run.
     it "leaves a zero-usage run beside a truncated stream out of variance, and names it" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         out = File.join(tmp, "sessions")
         cli.record(taskfile: write_taskfile(tmp), runs: 2, out:, backend: backend(model: "claude-sonnet-4-6"),
                    provider:)
@@ -1560,7 +1567,7 @@ RSpec.describe Lain::Bench::CLI do
 
     # A spawned child that paid says nothing about whether the run's own turns were measured.
     it "still sets the run aside when only a spawned child's usage beside a truncated stream is nonzero" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         out = File.join(tmp, "sessions")
         cli.record(taskfile: write_taskfile(tmp), runs: 2, out:, backend: backend(model: "claude-sonnet-4-6"),
                    provider:)
@@ -1576,7 +1583,7 @@ RSpec.describe Lain::Bench::CLI do
     end
 
     it "still sets the run aside when only the judge's usage beside a truncated stream is nonzero" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         out = File.join(tmp, "sessions")
         cli.record(taskfile: write_taskfile(tmp), runs: 2, out:, backend: backend(model: "claude-sonnet-4-6"),
                    provider:)
@@ -1594,7 +1601,7 @@ RSpec.describe Lain::Bench::CLI do
     # The counter-example: a stream cut short on a run that still paid for
     # tokens measured something, and stays in the distribution.
     it "keeps a run with usage beside a truncated stream in variance" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         out = File.join(tmp, "sessions")
         cli.record(taskfile: write_taskfile(tmp), runs: 2, out:, backend: backend(model: "claude-sonnet-4-6"),
                    provider:)
@@ -1615,7 +1622,7 @@ RSpec.describe Lain::Bench::CLI do
     # session HEADER carries them and the recording still replays dry.
     describe "an ollama temp-0 arm" do
       it "records the sampler extra into the session header and replays dry" do
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           out = File.join(tmp, "sessions")
           cli.record(taskfile: write_taskfile(tmp), runs: 1, out:, provider:,
                      backend: backend(provider: "ollama", temperature: 0, seed: 7))
@@ -1636,7 +1643,7 @@ RSpec.describe Lain::Bench::CLI do
       end
 
       it "emits exactly one slot_fills record per recorded session" do
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           out = File.join(tmp, "sessions")
           paths = cli.record(taskfile: write_taskfile(tmp), runs: 2, out:,
                              backend: backend(model: "claude-sonnet-4-6"), provider:)
@@ -1646,7 +1653,7 @@ RSpec.describe Lain::Bench::CLI do
       end
 
       it "records fills Loader#slot_fills reads back as the session's attribution" do
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           out = File.join(tmp, "sessions")
           cli.record(taskfile: write_taskfile(tmp), runs: 1, out:,
                      backend: backend(model: "claude-sonnet-4-6"), provider:)
@@ -1670,7 +1677,7 @@ RSpec.describe Lain::Bench::CLI do
       end
 
       it "attributes a --system override so the digest still joins onto the journaled system bytes" do
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           out = File.join(tmp, "sessions")
           cli.record(taskfile: write_taskfile(tmp), runs: 1, out:, system: "Reply with one word.",
                      backend: backend(model: "claude-sonnet-4-6"), provider:)
@@ -1684,7 +1691,7 @@ RSpec.describe Lain::Bench::CLI do
       end
 
       it "attributes the default slot render so the digest joins onto the journaled system bytes" do
-        Dir.mktmpdir do |tmp|
+        in_tmpdir do |tmp|
           out = File.join(tmp, "sessions")
           cli.record(taskfile: write_taskfile(tmp), runs: 1, out:,
                      backend: backend(model: "claude-sonnet-4-6"), provider:)
@@ -1718,7 +1725,7 @@ RSpec.describe Lain::Bench::CLI do
     end
 
     it "scores a recorded local run offline and states PASS" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         out = cli.oracle_calibration_report(oracle: "local", recorded: recording(tmp, definition))
 
         expect(out).to include("wrong approves: 0 of 150", "PASS")
@@ -1727,7 +1734,7 @@ RSpec.describe Lain::Bench::CLI do
 
     it "reads a cloud recording at the cloud tier's address" do
       cloud = Lain::Oracle::SecretRead.definition(tier: :cloud)
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         file = recording(tmp, cloud)
 
         expect(cli.oracle_calibration_report(oracle: "cloud", recorded: file)).to include("PASS")
@@ -2198,6 +2205,7 @@ RSpec.describe Lain::Bench::CLI do
     end
 
     describe "under a local summarizer" do
+      in_tmpdir(:@root)
       let(:replies) do
         Array.new(40) do
           Lain::Response.new(model: "local-m", stop_reason: :end_turn,
@@ -2208,7 +2216,7 @@ RSpec.describe Lain::Bench::CLI do
       let(:provider) { Lain::Provider::Mock.new(responses: replies) }
       let(:backend) do
         Lain::CLI::Backend.new({ provider: "ollama", summarizer_model: "local-m", summarizer_max_tokens: 256,
-                                 max_tokens: 64 }, root: Dir.pwd).tap do |built|
+                                 max_tokens: 64 }, root: @root).tap do |built|
           allow(built).to receive(:provider).and_return(provider)
         end
       end
@@ -2326,15 +2334,18 @@ RSpec.describe Lain::Bench::CLI do
       # A summarizer is asked while the preflight renders, before anyone confirms a price, and even a
       # loopback ollama can bill through a cloud tag, so --live replays recorded answers only.
       describe "beside a summarizer" do
-        {
-          "an anthropic one" => { provider: "ollama", summarizer_provider: "anthropic",
-                                  summarizer_model: "claude-haiku-5-5" },
-          "a loopback ollama" => { provider: "anthropic", api_base: "http://127.0.0.1:11434",
-                                   summarizer_provider: "ollama" },
-          "a loopback ollama on a cloud tag" => { provider: "ollama", summarizer_provider: "ollama",
-                                                  summarizer_model: "glm-5.3:cloud" }
-        }.each do |label, options|
-          it "refuses #{label} under --summarizer local, naming the recorded path, and posts nothing" do
+        where(:case_name, :options) do
+          [
+            ["an anthropic one", { provider: "ollama", summarizer_provider: "anthropic",
+                                   summarizer_model: "claude-haiku-5-5" }],
+            ["a loopback ollama", { provider: "anthropic", api_base: "http://127.0.0.1:11434",
+                                    summarizer_provider: "ollama" }],
+            ["a loopback ollama on a cloud tag", { provider: "ollama", summarizer_provider: "ollama",
+                                                   summarizer_model: "glm-5.3:cloud" }]
+          ]
+        end
+        with_them do
+          it "refuses under --summarizer local, naming the recorded path, and posts nothing" do
             summarizer = Lain::CLI::Backend.new(options, root: tmp)
 
             expect do
@@ -2382,7 +2393,7 @@ RSpec.describe Lain::Bench::CLI do
     end
 
     it "refuses a fixture with no probes, naming its path" do
-      Dir.mktmpdir("memory-sweep-cli") do |dir|
+      in_tmpdir(prefix: "memory-sweep-cli") do |dir|
         path = File.join(dir, "empty.yml")
         File.write(path, YAML.load_file(fixture_path).merge("probes" => []).to_yaml)
 

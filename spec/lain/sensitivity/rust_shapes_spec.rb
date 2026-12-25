@@ -58,17 +58,20 @@ RSpec.describe Lain::Sensitivity::RustShapes do
     end
   end
 
-  {
-    "a \\G anchor" => /\Ga/,
-    "a possessive quantifier" => /a++b/,
-    "an absence operator" => /(?~ab)/,
-    "a comment group" => /a(?#note)b/,
-    "a \\K keep" => /a\Kb/,
-    "a subexpression call" => /(?<x>a)\g<x>/,
-    "a backreference to a repeated name" => /(?<v>a)|(?<v>b)\k<v>/,
-    "a possessive interval" => /a{1,2}+b/
-  }.each do |feature, regexp|
-    it "refuses #{feature} by the shape's name" do
+  where(:feature, :regexp) do
+    [
+      ["a \\G anchor", /\Ga/],
+      ["a possessive quantifier", /a++b/],
+      ["an absence operator", /(?~ab)/],
+      ["a comment group", /a(?#note)b/],
+      ["a \\K keep", /a\Kb/],
+      ["a subexpression call", /(?<x>a)\g<x>/],
+      ["a backreference to a repeated name", /(?<v>a)|(?<v>b)\k<v>/],
+      ["a possessive interval", /a{1,2}+b/]
+    ]
+  end
+  with_them do
+    it "refuses that feature by the shape's name" do
       expect { described_class.compile({ "odd shape" => regexp }) }
         .to raise_error(described_class::Untranslatable, /odd shape/)
     end

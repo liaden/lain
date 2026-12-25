@@ -992,8 +992,9 @@ RSpec.describe Lain::Provider::Ollama do
         end
       end
 
-      { sync: :ok_body, stream: :ok_ndjson }.each do |path, ok|
-        it "narrows its own gate and journals the move on the #{path} path" do
+      where(:path, :ok) { [%i[sync ok_body], %i[stream ok_ndjson]] }
+      with_them do
+        it "narrows its own gate and journals the move on that path" do
           stub = refused_then(send(ok))
           provider = cloud_provider
 
@@ -1064,8 +1065,9 @@ RSpec.describe Lain::Provider::Ollama do
     # independently to see this go red.
     # A dropped attempt is a reset that never runs, which brings the splice
     # back: both attempts' text concatenated under `done_reason: "stop"`.
-    %i[sync stream].each do |path|
-      it "abandons the #{path} path's own attempt, threaded from the Provider onto the retried request" do
+    where(:path) { [[:sync], [:stream]] }
+    with_them do
+      it "abandons that path's own attempt, threaded from the Provider onto the retried request" do
         stub_chat.to_raise(Faraday::ConnectionFailed).then.to_return(path == :sync ? ok_body : ok_ndjson)
         retries = TracingRetryTap.new
 
@@ -1377,16 +1379,19 @@ RSpec.describe Lain::Provider::Ollama do
     # Four of these raised TypeError/NoMethodError straight through
     # `rescue APIError` before the fix.
     describe "on a body that is not ollama's" do
-      {
-        "a models object instead of an array" => { "models" => { "qwen3-coder:30b" => 32_768 } },
-        "a bare integer where a runner belongs" => { "models" => [42] },
-        "a pair array where a runner belongs" => { "models" => [%w[a b]] },
-        "a null where a runner belongs" => { "models" => [nil] },
-        "a string body" => "not json at all",
-        "an array body" => [],
-        "models as a string" => { "models" => "qwen3-coder:30b" }
-      }.each do |shape, body|
-        it "answers nil rather than raising on #{shape}" do
+      where(:case_name, :body) do
+        [
+          ["a models object instead of an array", { "models" => { "qwen3-coder:30b" => 32_768 } }],
+          ["a bare integer where a runner belongs", { "models" => [42] }],
+          ["a pair array where a runner belongs", { "models" => [%w[a b]] }],
+          ["a null where a runner belongs", { "models" => [nil] }],
+          ["a string body", "not json at all"],
+          ["an array body", []],
+          ["models as a string", { "models" => "qwen3-coder:30b" }]
+        ]
+      end
+      with_them do
+        it "answers nil rather than raising on it" do
           provider = described_class.new(transport: transport_body(body))
 
           expect(provider.context_window_tokens("qwen3-coder:30b")).to be_nil
@@ -1406,16 +1411,19 @@ RSpec.describe Lain::Provider::Ollama do
     # is 262,144, the exact 8x over-estimate this card exists to prevent -- so
     # the check is `is_a?`, not a coercion.
     describe "on a context_length that is not an Integer" do
-      {
-        "a hex string, which Integer() would read as 262144" => "0x40000",
-        "an underscored string" => "262_144",
-        "a padded decimal string" => " 32768 ",
-        "a plain decimal string" => "32768",
-        "a float" => 32_768.9,
-        "a null" => nil,
-        "an array" => [32_768]
-      }.each do |shape, context_length|
-        it "answers nil rather than coercing #{shape}" do
+      where(:case_name, :context_length) do
+        [
+          ["a hex string, which Integer() would read as 262144", "0x40000"],
+          ["an underscored string", "262_144"],
+          ["a padded decimal string", " 32768 "],
+          ["a plain decimal string", "32768"],
+          ["a float", 32_768.9],
+          ["a null", nil],
+          ["an array", [32_768]]
+        ]
+      end
+      with_them do
+        it "answers nil rather than coercing it" do
           transport = transport_ps(ps_entry("qwen3-coder:30b").merge("context_length" => context_length))
 
           expect(described_class.new(transport:).context_window_tokens("qwen3-coder:30b")).to be_nil
@@ -1675,15 +1683,18 @@ RSpec.describe Lain::Provider::Ollama do
     # Float. A ceiling built by coercion would REFUSE flags nobody should have
     # been refused.
     describe "on a context_length that is not a positive Integer" do
-      {
-        "a hex string" => "0x40000",
-        "a plain decimal string" => "262144",
-        "a float" => 262_144.5,
-        "a null" => nil,
-        "a zero" => 0,
-        "an array" => [262_144]
-      }.each do |shape, context_length|
-        it "answers nil rather than coercing #{shape}" do
+      where(:shape, :context_length) do
+        [
+          ["a hex string", "0x40000"],
+          ["a plain decimal string", "262144"],
+          ["a float", 262_144.5],
+          ["a null", nil],
+          ["a zero", 0],
+          ["an array", [262_144]]
+        ]
+      end
+      with_them do
+        it "answers nil rather than coercing that shape" do
           provider = described_class.new(transport: transport_show(show_body(context_length:)))
 
           expect(provider.trained_context_tokens("qwen3-coder:30b")).to be_nil
@@ -1694,10 +1705,18 @@ RSpec.describe Lain::Provider::Ollama do
     # Degrade, never refuse: a provider that cannot say must not block a
     # launch, so every unknown shape is nil rather than a raise.
     describe "on a body that is not ollama's" do
-      [nil, "not json at all", [], { "model_info" => "a string" },
-       { "model_info" => { "general.architecture" => "qwen3moe" } },
-       { "model_info" => { "qwen3moe.context_length" => 262_144 } }].each do |body|
-        it "answers nil rather than raising on #{body.inspect}" do
+      where(:body) do
+        [
+          [nil],
+          ["not json at all"],
+          [[]],
+          [{ "model_info" => "a string" }],
+          [{ "model_info" => { "general.architecture" => "qwen3moe" } }],
+          [{ "model_info" => { "qwen3moe.context_length" => 262_144 } }]
+        ]
+      end
+      with_them do
+        it "answers nil rather than raising on the body" do
           expect(described_class.new(transport: transport_show(body)).trained_context_tokens("q")).to be_nil
         end
       end

@@ -177,12 +177,13 @@ RSpec.describe Lain::Tripwire::Marks do
 
     def marked_by?(record) = unit.over([record]).for(main).key?(:touched_secret)
 
-    %w[sessions epics answers run-later locks].each do |directory|
-      it "is not a secret when a read under #{directory} was masked" do
+    where(:directory) { [["sessions"], ["epics"], ["answers"], ["run-later"], ["locks"]] }
+    with_them do
+      it "is not a secret when a read under that directory was masked" do
         expect(marked_by?(masked("tu_1", key: "/h/state/lain/#{directory}/abc/x.ndjson"))).to be(false)
       end
 
-      it "still marks a sibling whose name only starts with #{directory}" do
+      it "still marks a sibling whose name only starts with that directory" do
         expect(marked_by?(masked("tu_1", key: "/h/state/lain/#{directory}-old/.env"))).to be(true)
       end
     end
@@ -500,8 +501,9 @@ RSpec.describe Lain::Tripwire::Marks do
         expect(described_class.over(journaled).value).to eq({})
       end
 
-      %w[unsandboxed price_tier].each do |kind|
-        it "marks nothing for a no to one #{kind} ask followed by another" do
+      where(:kind) { [["unsandboxed"], ["price_tier"]] }
+      with_them do
+        it "marks nothing for a no to one ask of that kind followed by another" do
           hold_decision(kind, "make clean")
           answer_waiting(:deny)
           hold_decision(kind, "make install")

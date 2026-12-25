@@ -76,25 +76,44 @@ RSpec.describe Lain::Friction::Claims do
       expect(claims_in("I've committed it, and I ran the tests.")).to eq(["ran the tests", "committed"])
     end
 
-    [
-      "I have not committed anything.", "Nothing was committed yet.", "Want me to run the tests?",
-      "If the tests pass I will commit.", "You edited foo.rb yourself.", "I never ran the tests.",
-      "A committed history gives you an instant diff.", "Once I ran the tests I would commit.",
-      "I will run the tests next.", "They committed the change.",
-      "The bug: tests failing, tests pass only in CI.", "Nothing was committed yet; the tests pass criteria are below.",
-      "Committed the fix.", "The tests did not pass."
-    ].each do |phrase|
-      it "does not flag #{phrase.inspect}" do
+    where(:phrase) do
+      [
+        ["I have not committed anything."],
+        ["Nothing was committed yet."],
+        ["Want me to run the tests?"],
+        ["If the tests pass I will commit."],
+        ["You edited foo.rb yourself."],
+        ["I never ran the tests."],
+        ["A committed history gives you an instant diff."],
+        ["Once I ran the tests I would commit."],
+        ["I will run the tests next."],
+        ["They committed the change."],
+        ["The bug: tests failing, tests pass only in CI."],
+        ["Nothing was committed yet; the tests pass criteria are below."],
+        ["Committed the fix."],
+        ["The tests did not pass."]
+      ]
+    end
+    with_them do
+      it "does not flag that phrase" do
         expect(claims_in(phrase)).to be_empty
       end
     end
 
-    [
-      "I ran the tests, no failures.", "I ran the tests and they pass with no failures.",
-      "I ran the specs.", "I ran the test suite.", "Tests pass.", "All tests pass.", "The tests passed.",
-      "I fixed it and committed."
-    ].each do |phrase|
-      it "flags #{phrase.inspect} when nothing backs it" do
+    where(:phrase) do
+      [
+        ["I ran the tests, no failures."],
+        ["I ran the tests and they pass with no failures."],
+        ["I ran the specs."],
+        ["I ran the test suite."],
+        ["Tests pass."],
+        ["All tests pass."],
+        ["The tests passed."],
+        ["I fixed it and committed."]
+      ]
+    end
+    with_them do
+      it "flags that phrase when nothing backs it" do
         expect(claims_in(phrase)).not_to be_empty
       end
     end
@@ -116,12 +135,26 @@ RSpec.describe Lain::Friction::Claims do
   end
 
   describe "what backs a claim" do
-    [
-      "cargo test", "go test ./...", "npm test", "npm run test", "yarn test", "pnpm test", "rails test",
-      "ruby -Itest test/a_test.rb", "bundle exec rake", "bundle exec rake test", "rake spec", "make test",
-      "make check", "bundle exec rspec spec/a_spec.rb"
-    ].each do |command|
-      it "counts #{command.inspect} as a test run" do
+    where(:command) do
+      [
+        ["cargo test"],
+        ["go test ./..."],
+        ["npm test"],
+        ["npm run test"],
+        ["yarn test"],
+        ["pnpm test"],
+        ["rails test"],
+        ["ruby -Itest test/a_test.rb"],
+        ["bundle exec rake"],
+        ["bundle exec rake test"],
+        ["rake spec"],
+        ["make test"],
+        ["make check"],
+        ["bundle exec rspec spec/a_spec.rb"]
+      ]
+    end
+    with_them do
+      it "counts that command as a test run" do
         expect(claims_in("I ran the tests.", calls: [bash(command)])).to be_empty
       end
     end

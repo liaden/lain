@@ -58,11 +58,16 @@ RSpec.describe Lain::Provider::ModelCapabilities do
       expect(Lain::Provider::Ollama.new.model_capabilities("nosuch:1b").provenance).to eq(described_class::UNKNOWN)
     end
 
-    [{ "model_info" => { "general.architecture" => "qwen3" } },
-     { "capabilities" => nil },
-     { "capabilities" => "tools" },
-     "not a description at all"].each do |body|
-      it "answers unknown rather than empty for #{body.inspect}" do
+    where(:body) do
+      [
+        [{ "model_info" => { "general.architecture" => "qwen3" } }],
+        [{ "capabilities" => nil }],
+        [{ "capabilities" => "tools" }],
+        ["not a description at all"]
+      ]
+    end
+    with_them do
+      it "answers unknown rather than empty for the body" do
         answer = local(transport_show(body)).model_capabilities("qwen3:4b")
 
         expect([answer.provenance, answer.supports?(:tools)])

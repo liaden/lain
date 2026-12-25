@@ -85,7 +85,7 @@ RSpec.describe "variance session fixtures" do
   # digests -- no timestamp, pid, or ordering leak anywhere in the file.
   describe "regeneration (VarianceFixtures.write)" do
     it "writes files byte-identical to the committed fixtures" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         written = Lain::Bench::VarianceFixtures.write(dir: tmp)
         written.zip(paths).each do |fresh, committed|
           expect(File.binread(fresh)).to eq(File.binread(committed))
@@ -96,7 +96,7 @@ RSpec.describe "variance session fixtures" do
     # Journal.open appends; a regeneration that appended instead of replacing
     # would double the file on the second run and corrupt the fixtures.
     it "is idempotent: writing twice into the same directory yields the same bytes" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         first = Lain::Bench::VarianceFixtures.write(dir: tmp).map { |path| File.binread(path) }
         second = Lain::Bench::VarianceFixtures.write(dir: tmp).map { |path| File.binread(path) }
         expect(second).to eq(first)

@@ -56,10 +56,15 @@ RSpec.describe Lain::Sensitivity::ScanInput do
     end
 
     # Each reads notes.txt through a stage lain cannot read, so no path it names says what the output holds.
-    { "a python one-liner" => %q(cat package-lock.json; python3 -c "print(open('notes.txt').read())"),
-      "a ruby one-liner" => %q(cat package-lock.json; ruby -e 'puts File.read("notes.txt")'),
-      "an exported variable" => 'cat package-lock.json "$F"' }.each do |what, command|
-      it "gives no exemption to a lockfile read beside #{what}" do
+    where(:case_name, :command) do
+      [
+        ["a python one-liner", %q(cat package-lock.json; python3 -c "print(open('notes.txt').read())")],
+        ["a ruby one-liner", %q(cat package-lock.json; ruby -e 'puts File.read("notes.txt")')],
+        ["an exported variable", 'cat package-lock.json "$F"']
+      ]
+    end
+    with_them do
+      it "gives no exemption to a lockfile read beside it" do
         expect(of(command).checksums).to be(false)
       end
     end

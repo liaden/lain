@@ -25,8 +25,9 @@ RSpec.describe Lain::Review::Queue::Checkouts, :seam do
     expect(checkouts.for("fuze/api")).to eq(dir)
   end
 
-  ["core.worktree", "core.bare"].each do |key|
-    it "maps a clone whose config sets #{key}" do
+  where(:key) { [["core.worktree"], ["core.bare"]] }
+  with_them do
+    it "maps a clone whose config sets that key" do
       dir = clone_at("api", "git@github.com:fuze/api.git")
       SeedRepo.git(dir, "config", key, key == "core.bare" ? "true" : File.join(root, "gone", "missing"))
 

@@ -70,13 +70,13 @@ module RecordedLlamaServer
                                    project: Lain::Project.new(root: project, cwd: project,
                                                               kind: :project, detected_by: :flag))
     recorder, session = wiring.run_state(nil)
-    agent = wiring.wire_agent(channel: Lain::Channel.new, recorder:, session:, backend:)
+    agent = wiring.wire_agent(channel: Lain::Channel.new, recorder:, session:, backend: backend(project))
     agent.ask("read_file NOTES.md")
   end
 
-  def backend
+  def backend(root)
     Lain::CLI::Backend.new({ provider: "llama-server", model: MODEL, api_base: API_BASE,
-                             max_tokens: 400, temperature: 0, seed: 1 }, root: Dir.pwd)
+                             max_tokens: 400, temperature: 0, seed: 1 }, root:)
   end
 
   def turns(run) = run.records.select { |record| record["type"] == "turn" }

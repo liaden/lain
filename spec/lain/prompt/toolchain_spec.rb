@@ -4,7 +4,7 @@ require "tmpdir"
 
 RSpec.describe Lain::Prompt::Toolchain do
   def in_project(files = {})
-    Dir.mktmpdir do |root|
+    in_tmpdir do |root|
       files.each { |name, body| File.write(File.join(root, name), body) }
       yield root
     end

@@ -296,6 +296,7 @@ RSpec.describe Lain::Bench::LiveArms do
   # So the assertion is on what the PROVIDER was asked for, which is the only
   # place the difference is unfakeable.
   describe "the fourth arm, driven through the real spawn seam" do
+    in_tmpdir(:@root)
     let(:provider) do
       Lain::Provider::Mock.new(
         responses: [text_response("FILE lib/report.rb
@@ -309,7 +310,7 @@ END", model: "claude-sonnet-4",
     # other Backend spec builds it. Nothing here resolves a live provider.
     let(:backend) do
       Lain::CLI::Backend.new({ provider: "anthropic",
-                               max_tokens: Lain::Bench::SpawnSeam::DEFAULT_MAX_TOKENS }, root: Dir.pwd)
+                               max_tokens: Lain::Bench::SpawnSeam::DEFAULT_MAX_TOKENS }, root: @root)
     end
 
     let(:seam) { Lain::Bench::SpawnSeam.new(backend:, provider:, tools: Lain::Bench::Harness::NO_TOOLS) }

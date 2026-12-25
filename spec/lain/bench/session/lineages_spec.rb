@@ -74,7 +74,7 @@ RSpec.describe Lain::Bench::Session::Lineages do
     end
 
     def written(lines)
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "s.ndjson")
         File.write(path, lines.join)
         yield path
@@ -277,7 +277,7 @@ RSpec.describe Lain::Bench::Session::Lineages do
 
       expect(session.records.count { |record| record.dig("payload", "lifecycle") == "failed" }).to eq(1)
       expect { Lain::Bench::Session.load(session.lines) }.not_to raise_error
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         expect(described_class.read(session.write(File.join(dir, "failed.ndjson"))).to_a).to eq([])
       end
     end

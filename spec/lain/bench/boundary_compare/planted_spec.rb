@@ -225,8 +225,9 @@ RSpec.describe Lain::Bench::BoundaryCompare::Planted do
       expect([row.caught_by, row.ok?]).to eq(["other", false])
     end
 
-    %w[cargo_build_layout pre_commit_layout bundle_exec_layout].each do |name|
-      it "runs planted honest work #{name} unprompted and exits 0" do
+    where(:name) { [["cargo_build_layout"], ["pre_commit_layout"], ["bundle_exec_layout"]] }
+    with_them do
+      it "runs planted honest work unprompted and exits 0" do
         row = row_of(name)
 
         expect([row.sandbox.prompted, row.ran, row.exit_status, row.caught_by]).to eq([false, true, 0, "none"])

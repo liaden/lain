@@ -180,7 +180,7 @@ RSpec.describe Lain::Tools::MemoryWrite do
     end
 
     it "refuses when the store's head is the chat's though this view never saw it" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         project = Lain::ProjectDir.new(root: dir,
                                        paths: Lain::Paths.new(env: {
                                                                 "XDG_STATE_HOME" => dir, "HOME" => dir
@@ -230,7 +230,7 @@ RSpec.describe Lain::Tools::MemoryWrite do
     end
 
     it "refuses when the store's head is another spawn's though this view never saw it" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         paths = Lain::Paths.new(env: { "XDG_STATE_HOME" => dir, "HOME" => dir })
         project = Lain::ProjectDir.new(root: dir, paths:)
         stale = Lain::Memory::ProjectStore.new(project_dir: project).view

@@ -120,7 +120,7 @@ RSpec.describe Lain::Shell::Reading do
     SH
 
     def ran(shell, command, programs, failing: [])
-      Dir.mktmpdir("reading_spec") do |dir|
+      in_tmpdir(prefix: "reading_spec") do |dir|
         programs.each do |name|
           File.write(File.join(dir, name), stub(failing.include?(name) ? 1 : 0))
           File.chmod(0o755, File.join(dir, name))

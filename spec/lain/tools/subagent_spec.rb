@@ -747,7 +747,7 @@ RSpec.describe Lain::Tools::Subagent do
     end
 
     def published_fleet(events = record.events)
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         feed = Lain::StatusFeed.new(path: File.join(dir, "state.json"))
         events.each { |event| feed << event }
         feed.state.fetch("fleet")
@@ -1025,7 +1025,7 @@ RSpec.describe Lain::Tools::Subagent do
       end
 
       def fleet_rows
-        Dir.mktmpdir do |dir|
+        in_tmpdir do |dir|
           feed = Lain::StatusFeed.new(path: File.join(dir, "state.json"))
           record.events.each { |event| feed << event }
           feed.state.fetch("fleet_tree")
@@ -2210,7 +2210,7 @@ RSpec.describe Lain::Tools::Subagent do
     end
 
     it "reshapes the child system to the role prelude segments when a persona is wired" do
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         slots = Lain::Prompt::Slots.load(root:)
         role = Lain::Role::Catalog.fetch(:researcher)
         read_union = Lain::Toolset.new([Lain::Tools::ReadFile.new, Lain::Tools::ListFiles.new,
@@ -3026,6 +3026,7 @@ RSpec.describe Lain::Tools::Subagent do
     end
 
     describe "sizing a child's window" do
+      in_tmpdir(:@root)
       let(:telemetry) { Lain::Channel.new }
       let(:probed) { Lain::ContextWindow.new(windows: {}, fallback: 32_768) }
 
@@ -3052,7 +3053,7 @@ RSpec.describe Lain::Tools::Subagent do
 
       it "reaches a child through the production seam, sized by the backend's probed window" do
         channel = Lain::Channel.new
-        backend = Lain::CLI::Backend.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: Dir.pwd)
+        backend = Lain::CLI::Backend.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: @root)
         allow(backend).to receive(:context_window).and_return(probed)
         built = Lain::CLI::Wiring::ToolsetBuild.new(
           backend:, provider: mock, chronicle: Lain::CLI::Chronicle::Null.new, options: {},
@@ -4910,7 +4911,7 @@ RSpec.describe Lain::Tools::Subagent do
       # LOAD, so `--fork` and `--resume` meet it alike -- and both read a FILE,
       # which is the one shape neither can be driven without.
       def reopened(bytes)
-        Dir.mktmpdir do |state_home|
+        in_tmpdir do |state_home|
           paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => state_home }))
           File.write(File.join(paths.sessions_dir, "20260101T000000-1.ndjson"), bytes)
           yield Lain::CLI::Resume.new(paths:)
@@ -5174,8 +5175,9 @@ RSpec.describe Lain::Tools::Subagent do
                      .map { |record| view.update(record) }.last)
       end
 
-      %i[fresh inherit].each do |prefix|
-        it "names the child apart from its parent at the TTY drain, on a #{prefix} spawn" do
+      where(:prefix) { [[:fresh], [:inherit]] }
+      with_them do
+        it "names the child apart from its parent at the TTY drain, on a spawn with that prefix" do
           expect(tty_senders(pending_pair(prefix))).to contain_exactly("agent", "researcher")
         end
       end
@@ -5832,7 +5834,7 @@ RSpec.describe Lain::Tools::Subagent do
     end
 
     it "records the reads of a child its spawner leased a checkout cut at a commit" do
-      Dir.mktmpdir("lain-reviewer-reads") do |dir|
+      in_tmpdir(prefix: "lain-reviewer-reads") do |dir|
         File.write(File.join(dir, "a.rb"), "a\n")
         File.write(File.join(dir, "b.rb"), "b\n")
         provider = mock(tool_response(["r1", "read_file", { "path" => File.join(dir, "a.rb") }],
@@ -5850,7 +5852,7 @@ RSpec.describe Lain::Tools::Subagent do
 
     # The clean-exit reading is pinned against the bash tool's own result, not a copy of its wording.
     it "counts a real bash read that exited 0, and not one that failed" do
-      Dir.mktmpdir("lain-reviewer-bash") do |dir|
+      in_tmpdir(prefix: "lain-reviewer-bash") do |dir|
         File.write(File.join(dir, "a.rb"), "a\n")
         provider = mock(tool_response(["b1", "bash", { "command" => "cat a.rb" }],
                                       ["b2", "bash", { "command" => "cat gone.rb" }]),
@@ -5909,7 +5911,7 @@ RSpec.describe Lain::Tools::Subagent do
     end
 
     it "ends a reviewer's prompt with the files of the change and their line counts" do
-      Dir.mktmpdir("lain-reviewer-change") do |dir|
+      in_tmpdir(prefix: "lain-reviewer-change") do |dir|
         issue_branch_over_epic(dir)
 
         text = prompt_text_of(dir, answer:)
@@ -5921,7 +5923,7 @@ RSpec.describe Lain::Tools::Subagent do
     end
 
     it "leaves the prompt of a child that reviews nothing as it was given" do
-      Dir.mktmpdir("lain-reviewer-change") do |dir|
+      in_tmpdir(prefix: "lain-reviewer-change") do |dir|
         issue_branch_over_epic(dir)
 
         expect(prompt_text_of(dir, answer: Lain::Tools::Subagent::Answer.new)).to eq("review it")
@@ -5929,7 +5931,7 @@ RSpec.describe Lain::Tools::Subagent do
     end
 
     it "says the list is unavailable, rather than saying nothing, when git cannot compare with the epic" do
-      Dir.mktmpdir("lain-reviewer-change") do |dir|
+      in_tmpdir(prefix: "lain-reviewer-change") do |dir|
         issue_branch_over_epic(dir)
         SeedRepo.git(dir, "branch", "--delete", "--force", "epic/demo")
 
@@ -5939,7 +5941,7 @@ RSpec.describe Lain::Tools::Subagent do
     end
 
     it "adds nothing when the issue branch changes nothing over the epic" do
-      Dir.mktmpdir("lain-reviewer-change") do |dir|
+      in_tmpdir(prefix: "lain-reviewer-change") do |dir|
         SeedRepo.into(dir, {})
         SeedRepo.git(dir, "branch", "epic/demo")
 
@@ -5951,7 +5953,7 @@ RSpec.describe Lain::Tools::Subagent do
       def briefing_of(dir) = review.briefing(dir)
 
       it "reads a binary file, a rename and a name with a tab sensibly" do
-        Dir.mktmpdir("lain-reviewer-change") do |dir|
+        in_tmpdir(prefix: "lain-reviewer-change") do |dir|
           SeedRepo.into(dir, {})
           File.write(File.join(dir, "old.txt"), "1\n2\n3\n4\n5\n6\n")
           commit_all(dir, "old")
@@ -5968,7 +5970,7 @@ RSpec.describe Lain::Tools::Subagent do
       end
 
       it "caps the list and says how many files it leaves out" do
-        Dir.mktmpdir("lain-reviewer-change") do |dir|
+        in_tmpdir(prefix: "lain-reviewer-change") do |dir|
           SeedRepo.into(dir, {})
           SeedRepo.git(dir, "branch", "epic/demo")
           57.times { |n| File.write(File.join(dir, format("f%02d.txt", n)), "x\n") }
@@ -6181,7 +6183,7 @@ RSpec.describe Lain::Tools::Subagent do
     end
 
     it "hands the guard the environment the child runs in, its leased checkout included" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         cwds = []
         tool = build_subagent(provider: mock(text_response("done")),
                               isolation: Lain::Isolation::Leases.new(backend: SubagentSpecIsolation.new(dir)),

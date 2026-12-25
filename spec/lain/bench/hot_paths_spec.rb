@@ -58,7 +58,7 @@ RSpec.describe Lain::Bench::HotPaths do
 
   describe "the mask list row" do
     it "lists a real checkout's ignored secrets, while the bash rows keep their stub", :seam do
-      Dir.mktmpdir("hot-path-mask-spec") do |dir|
+      in_tmpdir(prefix: "hot-path-mask-spec") do |dir|
         masks = described_class::Corpus.mask_list(File.realpath(dir))
 
         expect(masks.masks.map { File.basename(_1.path) }).to include(".env")
@@ -78,7 +78,7 @@ RSpec.describe Lain::Bench::HotPaths do
 
   describe "the history rows' fixtures" do
     it "hold sensitive values the scan finds, in a repository built under a fresh directory", :seam do
-      Dir.mktmpdir("hot-path-history-spec") do |dir|
+      in_tmpdir(prefix: "hot-path-history-spec") do |dir|
         root = FileUtils.mkdir_p(File.join(File.realpath(dir), "repo")).first
         described_class::Corpus.history_repo(root, paths: 30, sensitive: 3, refs: 4)
         paths = described_class::Corpus.state(File.join(dir, "state"))
@@ -191,7 +191,7 @@ RSpec.describe Lain::Bench::HotPaths do
 
   describe "the sandbox row's call", :seam do
     it "runs true through the sandbox exec, in the scratch repository" do
-      Dir.mktmpdir("hot-path-sandbox") do |dir|
+      in_tmpdir(prefix: "hot-path-sandbox") do |dir|
         scratch = File.realpath(dir)
         bash = described_class.const_get(:Bash).new(probe: described_class::Corpus.probe, scratch:)
         skip(bash.unavailable("sandbox")) if bash.unavailable("sandbox")

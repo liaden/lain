@@ -730,8 +730,9 @@ RSpec.describe Lain::Epic::SignoffQueue do
     # A damaged line: an issue id that is not text would stringify into an
     # issue nobody has, park where no issue's question looks, and read as
     # drained for every real issue. Refused before anything stringifies it.
-    [[], ["a"], 7, { "a" => 1 }].each do |damaged|
-      it "refuses a deferral whose issue_id is #{damaged.inspect}, rather than parking it out of sight" do
+    where(:damaged) { [[[]], [["a"]], [7], [{ "a" => 1 }]] }
+    with_them do
+      it "refuses a deferral whose issue_id is that damaged value, rather than parking it out of sight" do
         line = deferral(stage: "issue_plan").to_journal.merge("issue_id" => damaged)
 
         expect { described_class.from_journal([line]) }.to raise_error(described_class::UnreadableRecord, /issue_id/)

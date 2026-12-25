@@ -32,8 +32,9 @@ RSpec.describe Lain::Middleware::TripwireStop do
   describe "a requester the tripwire stopped" do
     before { stops.trip("researcher") }
 
-    %i[ask auto bypass].each do |level|
-      it "refuses its next call outright under #{level}, saying a running call was left to finish" do
+    where(:level) { [[:ask], [:auto], [:bypass]] }
+    with_them do
+      it "refuses its next call outright at that level, saying a running call was left to finish" do
         env, reached = through(layer(level, requester: "researcher"))
 
         expect(reached).to be_empty
@@ -63,8 +64,9 @@ RSpec.describe Lain::Middleware::TripwireStop do
   describe "a main agent the tripwire paused" do
     before { stops.trip("researcher") }
 
-    %i[ask auto].each do |level|
-      it "hands its next call to the asking rung under #{level}, barred from automatic approval" do
+    where(:level) { [[:ask], [:auto]] }
+    with_them do
+      it "hands its next call to the asking rung at that level, barred from automatic approval" do
         env, reached = through(layer(level))
         handed = reached.sole
 
@@ -95,8 +97,9 @@ RSpec.describe Lain::Middleware::TripwireStop do
                                           "final" => true)
     end
 
-    %i[ask auto].each do |level|
-      it "refuses its call in its own words under unattended #{level}, where nobody can be asked" do
+    where(:level) { [[:ask], [:auto]] }
+    with_them do
+      it "refuses its call in its own words when unattended at that level, where nobody can be asked" do
         env, reached = through(layer(level, attended: false))
 
         expect(reached).to be_empty

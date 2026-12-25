@@ -8,7 +8,7 @@ RSpec.describe Lain::Skill::Renderer do
   # override tree the Slots read. Rendering is session-fixed and pure: loaded
   # once from disk here, then composed in memory.
   def with_project(shipped: {}, overrides: {})
-    Dir.mktmpdir do |root|
+    in_tmpdir do |root|
       shipped_dir = File.join(root, "shipped")
       shipped.each { |path, body| write(File.join(shipped_dir, path), body) }
       overrides.each do |(skill, hole), body|
@@ -33,14 +33,15 @@ RSpec.describe Lain::Skill::Renderer do
 
   describe "the shipped skills carry the critique stopping rule" do
     def shipped(name)
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         yield described_class.new(catalog: Lain::Skill::Catalog.load(root:), slots: Lain::Prompt::Slots.load(root:))
                              .render(name)
       end
     end
 
-    %w[create-plan execute-plan].each do |name|
-      it "tells #{name} to stop on a round with only nits, cap at 4 and reset on a user message" do
+    where(:name) { [["create-plan"], ["execute-plan"]] }
+    with_them do
+      it "tells that name to stop on a round with only nits, cap at 4 and reset on a user message" do
         shipped(name) do |text|
           expect(text).to include("only nits", "4 rounds", "user message")
           expect(text).to include("abandon") if name == "execute-plan"
@@ -176,7 +177,7 @@ RSpec.describe Lain::Skill::Renderer do
 
   describe "declared locals" do
     def with_locals(shipped, locals)
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         dir = File.join(root, "shipped")
         shipped.each { |path, body| write(File.join(dir, path), body) }
         catalog = Lain::Skill::Catalog.load(root:, shipped_dir: dir)

@@ -44,8 +44,9 @@ RSpec.describe Lain::Config::JudgeSection do
       expect(section(others: { judge_timeout: 90 }).timeout(:judge_timeout, at, 30)).to eq(90)
     end
 
-    [0, -1, "soon", Float::INFINITY].each do |bad|
-      it "refuses #{bad.inspect}, naming the key" do
+    where(:bad) { [[0], [-1], ["soon"], [Float::INFINITY]] }
+    with_them do
+      it "refuses that value, naming the key" do
         expect { section(others: { timeout: bad }).timeout(:timeout, at, 300) }
           .to raise_error(Lain::Config::Refusal, /timeout must be above 0 seconds/)
       end

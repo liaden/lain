@@ -104,7 +104,7 @@ RSpec.describe Lain::Review::Queue::LocalChanges, :seam do
   end
 
   it "skips the commits of a sha256 repository, 1 note each, and lists its branches" do
-    Dir.mktmpdir("lain-sha256") do |raw|
+    in_tmpdir(prefix: "lain-sha256") do |raw|
       repo = File.realpath(raw)
       sh = ->(*args) { SeedRepo.git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", *args) }
       sh.call("init", "-q", "--object-format=sha256", "-b", "main")
@@ -118,8 +118,9 @@ RSpec.describe Lain::Review::Queue::LocalChanges, :seam do
     end
   end
 
-  ["core.worktree", "core.bare"].each do |key|
-    it "lists the dirty tree of the project when #{key} names something else" do
+  where(:key) { [["core.worktree"], ["core.bare"]] }
+  with_them do
+    it "lists the dirty tree of the project when the key names something else" do
       elsewhere = "#{@repo}-elsewhere"
       FileUtils.mkdir_p(elsewhere)
       File.write(File.join(@repo, "README"), "dirty\n")
@@ -209,7 +210,7 @@ RSpec.describe Lain::Review::Queue::LocalChanges, :seam do
   end
 
   it "lists no commit row for a recent root commit, which has no parent to range from" do
-    Dir.mktmpdir("lain-root-commit") do |fresh|
+    in_tmpdir(prefix: "lain-root-commit") do |fresh|
       SeedRepo.git(fresh, "init", "-q")
       File.write(File.join(fresh, "f"), "x")
       SeedRepo.git(fresh, "add", "f")
@@ -220,7 +221,7 @@ RSpec.describe Lain::Review::Queue::LocalChanges, :seam do
   end
 
   it "answers nothing for a repository with no commit yet" do
-    Dir.mktmpdir("lain-unborn") do |empty|
+    in_tmpdir(prefix: "lain-unborn") do |empty|
       SeedRepo.git(empty, "init", "-q")
       File.write(File.join(empty, "f"), "x")
 

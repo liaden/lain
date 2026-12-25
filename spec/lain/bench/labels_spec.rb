@@ -45,10 +45,19 @@ RSpec.describe Lain::Bench::Labels do
     expect { described_class.load(sidecar("nope"), allowed:) }.to raise_error(ArgumentError, /line 1/)
   end
 
-  [["[]", "an array"], ["5", "a number"], ["null", "null"], ['"x"', "a string"],
-   ['{"label":"prompt"}', "no digest"], ['{"digest":"","label":"prompt"}', "an empty digest"],
-   ['{"digest":7,"label":"prompt"}', "a non-string digest"]].each do |line, what|
-    it "refuses a line that is #{what}, naming the line" do
+  where(:line, :what) do
+    [
+      ["[]", "an array"],
+      ["5", "a number"],
+      ["null", "null"],
+      ['"x"', "a string"],
+      ['{"label":"prompt"}', "no digest"],
+      ['{"digest":"","label":"prompt"}', "an empty digest"],
+      ['{"digest":7,"label":"prompt"}', "a non-string digest"]
+    ]
+  end
+  with_them do
+    it "refuses the line, naming it" do
       expect { described_class.load(sidecar(line), allowed:) }
         .to raise_error(ArgumentError, /labels line 1 is not an object with a digest/)
     end

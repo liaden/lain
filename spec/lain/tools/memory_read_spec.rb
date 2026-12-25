@@ -88,7 +88,7 @@ RSpec.describe Lain::Tools::MemoryRead do
     end
 
     def consolidate(provider, recorder)
-      Dir.mktmpdir do |root|
+      in_tmpdir do |root|
         Lain::Consolidation.new(provider:, recorder:, context: Lain::Context.new(model: "clerk-model", max_tokens: 256),
                                 slots: Lain::Prompt::Slots.load(root:), journal: []).call(lineages)
       end

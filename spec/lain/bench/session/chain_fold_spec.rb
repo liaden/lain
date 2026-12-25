@@ -128,14 +128,17 @@ RSpec.describe Lain::Bench::Session::ChainFold do
     # Each of these raised something different and unrescued before the guard:
     # NoMethodError from three frames inside Event for the first three,
     # ArgumentError from #sort for the mixed array, MissingObject for the rest.
-    {
-      "a null" => nil,
-      "a bare digest String" => "blake3:not-a-list",
-      "a number" => 42,
-      "an array mixing digests with a number" => ["blake3:a", 42],
-      "an array of objects" => [{ "a" => 1 }]
-    }.each do |shape, value|
-      it "raises Corrupt naming the field for #{shape}" do
+    where(:case_name, :value) do
+      [
+        ["a null", nil],
+        ["a bare digest String", "blake3:not-a-list"],
+        ["a number", 42],
+        ["an array mixing digests with a number", ["blake3:a", 42]],
+        ["an array of objects", [{ "a" => 1 }]]
+      ]
+    end
+    with_them do
+      it "raises Corrupt naming the causal_parents field when its value is malformed" do
         expect { folded_with(value) }.to raise_error(Lain::Bench::Session::Corrupt, /causal_parents/)
       end
     end
@@ -156,8 +159,9 @@ RSpec.describe Lain::Bench::Session::ChainFold do
       Lain::SessionRecord.turn(base.commit(role: :user, content: text("dose?")).head)
     end
 
-    %w[role content digest].each do |key|
-      it "raises Corrupt naming the turn record and its missing #{key} key" do
+    where(:key) { [["role"], ["content"], ["digest"]] }
+    with_them do
+      it "raises Corrupt naming the turn record and its missing key" do
         expect { folded([turn_record.except(key)]) }
           .to raise_error(Lain::Bench::Session::Corrupt) { |error|
             expect(error).to be_a(Lain::Error)
@@ -169,9 +173,14 @@ RSpec.describe Lain::Bench::Session::ChainFold do
     # A rewound record's own two anchors, on the same argument: `from` is what
     # the fold's head is checked against and `to` is what it then checks out,
     # so a fold that cannot read either cannot say where the chain stands.
-    { "from" => { "type" => "rewound", "to" => nil },
-      "to" => { "type" => "rewound", "from" => nil } }.each do |key, record|
-      it "raises Corrupt naming the rewound record and its missing #{key} key" do
+    where(:key, :record) do
+      [
+        ["from", { "type" => "rewound", "to" => nil }],
+        ["to", { "type" => "rewound", "from" => nil }]
+      ]
+    end
+    with_them do
+      it "raises Corrupt naming the rewound record and its missing key" do
         expect { folded([record]) }
           .to raise_error(Lain::Bench::Session::Corrupt) { |error|
             expect(error.message).to include("rewound record 0", key)
@@ -189,8 +198,9 @@ RSpec.describe Lain::Bench::Session::ChainFold do
     # closing.
     # `false` is the same damage one value over, and a role holds a name out of
     # a closed enum, so no falsey value is a role at all.
-    [nil, false].each do |value|
-      it "raises Corrupt for a role present as #{value.inspect}, as it does for an absent one" do
+    where(:value) { [[nil], [false]] }
+    with_them do
+      it "raises Corrupt for a falsey role, as it does for an absent one" do
         expect { folded([turn_record.merge("role" => value)]) }
           .to raise_error(Lain::Bench::Session::Corrupt) { |error|
             expect(error.message).to include("turn record 0", "role")

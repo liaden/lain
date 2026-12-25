@@ -262,7 +262,7 @@ RSpec.describe Lain::Shell::Pipeline do
     # and detached. Refusing up front is what keeps that from leaking a live
     # process -- and from letting stage one's side effects happen anyway.
     it "runs nothing at all when a later stage will not run" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         marker = File.join(dir, "ran")
         result = run([["touch", marker], ["lain-no-such-program"]])
         expect(result.exit_status).not_to eq(0)
@@ -273,7 +273,7 @@ RSpec.describe Lain::Shell::Pipeline do
 
   describe "the worker environment" do
     it "runs in the given cwd" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         expect(run([["pwd"]], cwd: dir).stdout.strip).to eq(File.realpath(dir))
       end
     end
@@ -281,7 +281,7 @@ RSpec.describe Lain::Shell::Pipeline do
     # A program written as a relative path resolves after the child's chdir, so
     # the pre-flight has to ask the TERM's cwd about it rather than `Dir.pwd`.
     it "resolves a relative program path against the given cwd" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         script = File.join(dir, "probe.sh")
         File.write(script, "#!/bin/sh\necho ran\n")
         File.chmod(0o755, script)
@@ -317,7 +317,7 @@ RSpec.describe Lain::Shell::Pipeline do
     # up front keeps the two arms' posture the same: an ok result, exit 1, the
     # directory named.
     it "refuses a cwd that does not exist, with the shell arm's exit-1 posture" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         missing = File.join(dir, "missing")
         result = run([["pwd"]], cwd: missing)
         expect(result.exit_status).to eq(1)
@@ -451,7 +451,7 @@ RSpec.describe Lain::Shell::Pipeline do
     end
 
     it "kills a TERM-ignoring command through the group without the setsid binary" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         pidfile = File.join(dir, "pid")
         pipeline = described_class.new(grace: 0.2, setsid: "/nonexistent/lain/setsid")
         capture = Lain::Exec::Capture::Bounded.new(ceiling: 1_048_576)
@@ -466,7 +466,7 @@ RSpec.describe Lain::Shell::Pipeline do
     end
 
     it "starts through the setsid binary where one exists" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         marker = File.join(dir, "ran")
         wrapper = File.join(dir, "setsid")
         File.write(wrapper, "#!/bin/sh\ntouch #{marker}\nexec /usr/bin/setsid \"$@\"\n")
@@ -553,7 +553,7 @@ RSpec.describe Lain::Shell::Pipeline do
     end
 
     it "stops at the first pipeline that fails, so nothing after it starts" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         marker = File.join(dir, "ran")
         result = run_sequence([%w[false]], [["touch", marker]])
 
@@ -573,7 +573,7 @@ RSpec.describe Lain::Shell::Pipeline do
     end
 
     it "does not start a later pipeline once the deadline has passed" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         first = File.join(dir, "first")
         second = File.join(dir, "second")
         jumped = false
@@ -622,7 +622,7 @@ RSpec.describe Lain::Shell::Pipeline do
     end
 
     it "refuses a stdout discarded before a pipe, running nothing" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         marker = File.join(dir, "ran")
         result = run_stages(stage(["touch", marker], :stdout), stage(%w[wc -c]))
 
@@ -664,7 +664,7 @@ RSpec.describe Lain::Shell::Pipeline do
     # The timeout message embeds the pre-kill capture, and the exec-boundary
     # parity group pins that NEITHER arm discards it.
     it "carries the output produced before the kill" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "log")
         File.write(path, "before\n")
         expect { run([["tail", "-f", path]], timeout: 0.3) }
@@ -692,7 +692,7 @@ RSpec.describe Lain::Shell::Pipeline do
     # process in its group: a shell that ignores TERM, and the grandchild it is
     # waiting on, both end once the grace runs out.
     it "kills a TERM-ignoring command and its grandchild within the grace" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         pidfile = File.join(dir, "grandchild")
         started = monotonic
 
@@ -740,7 +740,7 @@ RSpec.describe Lain::Shell::Pipeline do
     end
 
     it "kills the whole process group rather than leaving it running" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "log")
         File.write(path, "x\n")
         started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -771,7 +771,7 @@ RSpec.describe Lain::Shell::Pipeline do
     end
 
     it "lists the children of the tasks still alive when another task exited before its file was read" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         alive = File.join(dir, "alive")
         File.write(alive, "12 34\n")
 
@@ -829,7 +829,7 @@ RSpec.describe Lain::Shell::Pipeline do
     # The group does not exist until /usr/bin/setsid has run, so a signal to the
     # group alone misses a stage stopped before that.
     it "stops a stage that has not yet made its session" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         slow = File.join(dir, "slow-setsid")
         File.write(slow, "#!/bin/sh\nsleep 0.4\nexec /usr/bin/setsid \"$@\"\n")
         File.chmod(0o755, slow)
@@ -845,7 +845,7 @@ RSpec.describe Lain::Shell::Pipeline do
     end
 
     it "delivers a stop's TERM once to a stage already in its own group" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         log = File.join(dir, "terms")
         script = File.join(dir, "counting")
         File.write(script, "#!/bin/sh\ntrap 'echo t >> #{log}' TERM\nwhile :; do sleep 0.05; done\n")
@@ -859,7 +859,7 @@ RSpec.describe Lain::Shell::Pipeline do
     end
 
     it "still kills the group when a second stop lands during the grace wait" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         script = stubborn(dir, "stubborn", "exec sleep 8")
         started = monotonic
 

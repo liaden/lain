@@ -93,7 +93,7 @@ RSpec.describe Lain::Middleware::Sensitivity do
 
   describe "the journal" do
     it "names where a link leads when the refused path is one" do
-      Dir.mktmpdir("refused-link") do |tmp|
+      in_tmpdir(prefix: "refused-link") do |tmp|
         real_home = File.realpath(tmp)
         FileUtils.mkdir_p(File.join(real_home, ".ssh"))
         File.write(File.join(real_home, ".ssh", "id_ed25519"), "x")
@@ -588,8 +588,9 @@ RSpec.describe Lain::Middleware::Sensitivity do
       expect(reached).to be_empty
     end
 
-    %w[grep glob list_files].each do |tool|
-      it "refuses #{tool} outside every bind" do
+    where(:tool) { [["grep"], ["glob"], ["list_files"]] }
+    with_them do
+      it "refuses that tool outside every bind" do
         path = File.join(@sandbox_home, ".config", "other")
 
         expect(through(sandboxed, call(tool, { "path" => path, "pattern" => "x" })).first)
@@ -648,8 +649,9 @@ RSpec.describe Lain::Middleware::Sensitivity do
         File.write(File.join(app_dir, "a.rb"), "a\n")
       end
 
-      %w[bash write_file edit_file].each do |tool|
-        it "asks the parts nothing for a #{tool} call, which reads nothing in this process" do
+      where(:tool) { [["bash"], ["write_file"], ["edit_file"]] }
+      with_them do
+        it "asks the parts nothing for a tool call, which reads nothing in this process" do
           input = { "command" => "true", "path" => File.join(app_dir, "f"), "content" => "x" }
           listing(counted, call(tool, input), "ran")
 

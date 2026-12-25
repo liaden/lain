@@ -15,7 +15,7 @@ RSpec.describe "Prompt slot journalling" do
   # A throwaway project dir with an optional .lain/slots/ tree, mirroring
   # slots_spec: slots are session-fixed, read once from disk here.
   def with_project(slots = {})
-    Dir.mktmpdir do |root|
+    in_tmpdir do |root|
       slots.each do |name, body|
         path = File.join(root, ".lain", "slots", "#{name}.md")
         FileUtils.mkdir_p(File.dirname(path))

@@ -185,12 +185,17 @@ RSpec.describe Lain::Provider::AnthropicWire do
 
       def decode(blocks, **extra) = includer.new.respond(assembled(content: blocks, **extra))
 
-      [["a thinking signature", { "type" => "thinking", "thinking" => "x", "signature" => :bad }],
-       ["redacted thinking data", { "type" => "redacted_thinking", "data" => :bad }],
-       ["a citation's cited_text", { "type" => "text", "text" => "x", "citations" => [{ "cited_text" => :bad }] }],
-       ["a text block's extra field",
-        { "type" => "text", "text" => "x", "extra" => { "k" => [:bad] } }]].each do |label, block|
-        it "repairs invalid UTF-8 in #{label}" do
+      where(:case_name, :block) do
+        [
+          ["a thinking signature", { "type" => "thinking", "thinking" => "x", "signature" => :bad }],
+          ["redacted thinking data", { "type" => "redacted_thinking", "data" => :bad }],
+          ["a citation's cited_text", { "type" => "text", "text" => "x", "citations" => [{ "cited_text" => :bad }] }],
+          ["a text block's extra field",
+           { "type" => "text", "text" => "x", "extra" => { "k" => [:bad] } }]
+        ]
+      end
+      with_them do
+        it "repairs invalid UTF-8 in it" do
           repaired = decode([swap_bad(block)]).content
 
           expect(Lain::Provider::Plain.plain?(repaired)).to be(true)
@@ -210,8 +215,9 @@ RSpec.describe Lain::Provider::AnthropicWire do
         expect(response.stop_details).to eq({ "explanation" => "ab\uFFFDcd" })
       end
 
-      %w[name id].each do |field|
-        it "reads a tool call whose #{field} is invalid UTF-8 as an unusable call" do
+      where(:field) { [["name"], ["id"]] }
+      with_them do
+        it "reads a tool call whose given field is invalid UTF-8 as an unusable call" do
           block = { "type" => "tool_use", "id" => "tu_1", "name" => "t", "input" => {}, field => bad.dup }
 
           response = decode([block], stop_reason: "tool_use")
@@ -251,8 +257,9 @@ RSpec.describe Lain::Provider::AnthropicWire do
       end
     end
 
-    ['{"n":NaN}', '{"n":1e999}', '{"n":'].each do |json|
-      it "reads a tool input String #{json} the same way" do
+    where(:json) { [['{"n":NaN}'], ['{"n":1e999}'], ['{"n":']] }
+    with_them do
+      it "reads a tool input String of that JSON the same way" do
         blocks = [{ "type" => "tool_use", "id" => "tu_1", "name" => "t", "input" => json }]
 
         response = includer.new.respond(assembled(content: blocks, stop_reason: "tool_use"))

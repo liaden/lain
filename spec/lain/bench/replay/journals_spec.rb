@@ -18,7 +18,7 @@ RSpec.describe Lain::Bench::Replay::Journals do
 
   describe "the committed fixtures" do
     it "are what the record writers produce today" do
-      Dir.mktmpdir("lain-replay-fixtures") do |dir|
+      in_tmpdir(prefix: "lain-replay-fixtures") do |dir|
         FileUtils.cp(File.join(fixtures, "rules_a.rb"), dir)
         LadderSessionFixtures.write(dir)
 
@@ -44,7 +44,7 @@ RSpec.describe Lain::Bench::Replay::Journals do
     end
 
     it "leaves out a call of a tool the replay holds none for" do
-      Dir.mktmpdir("lain-replay-journals") do |dir|
+      in_tmpdir(prefix: "lain-replay-journals") do |dir|
         other = File.join(dir, "other.ndjson")
         File.write(other, File.read(ask).gsub('"name":"bash"', '"name":"mystery"'))
 
@@ -53,7 +53,7 @@ RSpec.describe Lain::Bench::Replay::Journals do
     end
 
     it "refuses a session recording another format, with the other-format reason and the path" do
-      Dir.mktmpdir("lain-replay-journals-old") do |dir|
+      in_tmpdir(prefix: "lain-replay-journals-old") do |dir|
         old = File.join(dir, "old.ndjson")
         lines = File.readlines(ask)
         header = JSON.parse(lines.first).except("provenance").merge("format" => 2)

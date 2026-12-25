@@ -271,6 +271,7 @@ RSpec.describe Lain::Oracle::Model do
   # the summarizer in markdown, raising UndecodableAnswer and leaving every span
   # uncollapsed.
   describe "structured output" do
+    in_tmpdir(:@root)
     let(:source) { "a long tool result" }
     let(:max_tokens) { 256 }
 
@@ -279,7 +280,7 @@ RSpec.describe Lain::Oracle::Model do
     # reads as a mistake even where it is inert.
     def summarizer_oracle(provider, model:)
       backend = Lain::CLI::Backend.new({ provider: "ollama", summarizer_model: model, summarizer_max_tokens: max_tokens,
-                                         max_tokens: 64 }, root: Dir.pwd)
+                                         max_tokens: 64 }, root: @root)
       allow(backend).to receive(:provider).and_return(provider)
       Lain::CLI::Backend::Summarizer.new(backend:).oracle
     end
