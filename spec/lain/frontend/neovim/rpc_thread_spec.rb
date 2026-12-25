@@ -44,47 +44,25 @@ RSpec.describe Lain::Frontend::Neovim::RpcThread::Listener do
   subject(:listener) { described_class.new }
 
   describe "the abstract base" do
-    it "refuses RPC-thread death" do
-      expect { listener.died }.to raise_error(NotImplementedError, /must implement #died/)
+    where(:hand_off, :args) do
+      [
+        [:died, []],
+        [:resend, [["line"]]],
+        [:compose_written, [["line"], 1]],
+        [:compose_abandoned, [1]],
+        [:question_written, [["line"], "blake3:x"]],
+        [:question_abandoned, ["blake3:x"]],
+        [:review_annotated, [{ "side" => "new" }]],
+        [:review_verdict_given, ["approve"]],
+        [:review_close_given, []]
+      ]
     end
 
-    it "refuses a resend" do
-      expect { listener.resend(["line"]) }.to raise_error(NotImplementedError, /must implement #resend/)
-    end
-
-    it "refuses a compose write" do
-      expect { listener.compose_written(["line"], 1) }
-        .to raise_error(NotImplementedError, /must implement #compose_written/)
-    end
-
-    it "refuses a compose abandon" do
-      expect { listener.compose_abandoned(1) }
-        .to raise_error(NotImplementedError, /must implement #compose_abandoned/)
-    end
-
-    it "refuses a question write" do
-      expect { listener.question_written(["line"], "blake3:x") }
-        .to raise_error(NotImplementedError, /must implement #question_written/)
-    end
-
-    it "refuses a question abandon" do
-      expect { listener.question_abandoned("blake3:x") }
-        .to raise_error(NotImplementedError, /must implement #question_abandoned/)
-    end
-
-    it "refuses a review annotate write" do
-      expect { listener.review_annotated({ "side" => "new" }) }
-        .to raise_error(NotImplementedError, /must implement #review_annotated/)
-    end
-
-    it "refuses a review verdict write" do
-      expect { listener.review_verdict_given("approve") }
-        .to raise_error(NotImplementedError, /must implement #review_verdict_given/)
-    end
-
-    it "refuses a review close" do
-      expect { listener.review_close_given }
-        .to raise_error(NotImplementedError, /must implement #review_close_given/)
+    with_them do
+      it "refuses the hand-off" do
+        expect { listener.public_send(hand_off, *args) }
+          .to raise_error(NotImplementedError, /must implement ##{hand_off}/)
+      end
     end
   end
 end
@@ -617,79 +595,43 @@ RSpec.describe Lain::Frontend::Neovim::RenderQueue do
     end
   end
 
-  it "sends a review-open render command down the sole RPC owner" do
-    queue = described_class.new
-    session = instance_double(Neovim::Session)
-    client = instance_double(Neovim::Client, session:)
-    allow(session).to receive(:notify)
+  # Ruby runs git, never the editor, so the changeset's old side arrives as lines
+  # already read. The sidebar is a singleton, which is why it has no name argument,
+  # and the sides ride its rail because the editor builds its windows from it.
+  describe "each rail sends its own entry point and payload" do
+    def sent(queue)
+      session = instance_double(Neovim::Session)
+      allow(session).to receive(:notify)
+      queue.drain(instance_double(Neovim::Client, session:))
+      session
+    end
 
-    queue.post(:review, "/epics/alpha/epic.md", 7, "alpha")
-    queue.drain(client)
+    where(:rail, :args, :entry, :payload) do
+      [
+        [:review, ["/epics/alpha/epic.md", 7, "alpha"], "open_review", ["/epics/alpha/epic.md", 7, "alpha"]],
+        [:question_settled, ["blake3:c0ffee", "09:05"], "set_question_settled", ["blake3:c0ffee", "09:05"]],
+        [:question, ["lain://question", ["## `q` (choose one)"], "blake3:c0ffee"], "set_question",
+         ["lain://question", ["## `q` (choose one)"], "blake3:c0ffee"]],
+        [:review_sidebar, [["  M lib/lain/agent.rb"], 3, %w[old new]], "set_review",
+         [["  M lib/lain/agent.rb"], 3, %w[old new]]],
+        [:review_sidebar, [["  A guide.md"], 1, ["new"]], "set_review", [["  A guide.md"], 1, ["new"]]],
+        [:changeset, ["lib/lain/agent.rb", ["was"], 12, { "old" => "base0", "new" => "head1" }], "open_changeset",
+         ["lib/lain/agent.rb", ["was"], 12, { "old" => "base0", "new" => "head1" }]],
+        [:thread, ["anchor-1", ["why this way?"]], "set_thread", ["anchor-1", ["why this way?"]]],
+        [:notice, ["done in 12s, 3 turns"], "notice", ["done in 12s, 3 turns"]],
+        [:epic_doc, ["lain://epic/a/research.md", ["# R"]], "set_epic_doc", ["lain://epic/a/research.md", ["# R"]]]
+      ]
+    end
 
-    expect(session).to have_received(:notify).with("nvim_exec_lua", described_class::DISPATCH,
-                                                   ["open_review", ["/epics/alpha/epic.md", 7, "alpha"]])
-  end
+    with_them do
+      it "notifies the session with nvim_exec_lua, DISPATCH and the row's entry and arguments" do
+        queue = described_class.new
+        queue.post(rail, *args)
 
-  it "sends a question-settled command carrying the digest and the time" do
-    queue = described_class.new
-    session = instance_double(Neovim::Session)
-    client = instance_double(Neovim::Client, session:)
-    allow(session).to receive(:notify)
-
-    queue.post(:question_settled, "blake3:c0ffee", "09:05")
-    queue.drain(client)
-
-    expect(session).to have_received(:notify).with(
-      "nvim_exec_lua", described_class::DISPATCH, ["set_question_settled", ["blake3:c0ffee", "09:05"]]
-    )
-  end
-
-  it "sends a question-open render command carrying the buffer, the document and the digest" do
-    queue = described_class.new
-    session = instance_double(Neovim::Session)
-    client = instance_double(Neovim::Client, session:)
-    allow(session).to receive(:notify)
-
-    queue.post(:question, "lain://question", ["## `q` (choose one)"], "blake3:c0ffee")
-    queue.drain(client)
-
-    expect(session).to have_received(:notify).with(
-      "nvim_exec_lua", described_class::DISPATCH,
-      ["set_question", ["lain://question", ["## `q` (choose one)"], "blake3:c0ffee"]]
-    )
-  end
-
-  # The sidebar is a SINGLETON in the review's own tabpage, so the lua half
-  # names its own buffer and there is no `name` argument to disambiguate one
-  # from another -- the difference from the view rail, which serves five.
-  it "sends a review-sidebar render carrying the lines and the rendering's stamp" do
-    queue = described_class.new
-    session = instance_double(Neovim::Session)
-    client = instance_double(Neovim::Client, session:)
-    allow(session).to receive(:notify)
-
-    queue.post(:review_sidebar, ["  M lib/lain/agent.rb"], 3, %w[old new])
-    queue.drain(client)
-
-    expect(session).to have_received(:notify).with("nvim_exec_lua", described_class::DISPATCH,
-                                                   ["set_review", [["  M lib/lain/agent.rb"], 3, %w[old new]]])
-  end
-
-  # The sides ride THIS rail rather than the changeset open, and the reason is
-  # ordering rather than taste: the editor builds its windows at first paint,
-  # from the sidebar render, so a fact carried by the open arrives after the
-  # window it would have prevented already exists.
-  it "sends the sides the round presents, so a one-sided round says so before any row is opened" do
-    queue = described_class.new
-    session = instance_double(Neovim::Session)
-    client = instance_double(Neovim::Client, session:)
-    allow(session).to receive(:notify)
-
-    queue.post(:review_sidebar, ["  A guide.md"], 1, ["new"])
-    queue.drain(client)
-
-    expect(session).to have_received(:notify).with("nvim_exec_lua", described_class::DISPATCH,
-                                                   ["set_review", [["  A guide.md"], 1, ["new"]]])
+        expect(sent(queue)).to have_received(:notify)
+          .with("nvim_exec_lua", described_class::DISPATCH, [entry, payload])
+      end
+    end
   end
 
   # The lua half has to BIND what Ruby sends: an entry point taking two
@@ -740,63 +682,6 @@ RSpec.describe Lain::Frontend::Neovim::RenderQueue do
     queue.drain(instance_double(Neovim::Client, session:))
 
     expect(parked.join(5)).to be(parked)
-  end
-
-  # Ruby runs git, never the editor: the old side arrives as LINES this side
-  # already read, and the revisions ride along because only Ruby knows which
-  # two commits the pair is showing.
-  it "sends a changeset open carrying the path, the old side's lines, the target line and both revisions" do
-    queue = described_class.new
-    session = instance_double(Neovim::Session)
-    client = instance_double(Neovim::Client, session:)
-    allow(session).to receive(:notify)
-
-    queue.post(:changeset, "lib/lain/agent.rb", ["was"], 12, { "old" => "base0", "new" => "head1" })
-    queue.drain(client)
-
-    expect(session).to have_received(:notify).with(
-      "nvim_exec_lua", described_class::DISPATCH,
-      ["open_changeset", ["lib/lain/agent.rb", ["was"], 12, { "old" => "base0", "new" => "head1" }]]
-    )
-  end
-
-  it "sends a thread render keyed by the anchor id rather than a line" do
-    queue = described_class.new
-    session = instance_double(Neovim::Session)
-    client = instance_double(Neovim::Client, session:)
-    allow(session).to receive(:notify)
-
-    queue.post(:thread, "anchor-1", ["why this way?"])
-    queue.drain(client)
-
-    expect(session).to have_received(:notify).with("nvim_exec_lua", described_class::DISPATCH,
-                                                   ["set_thread", ["anchor-1", ["why this way?"]]])
-  end
-
-  it "sends a notice as the sentence alone" do
-    queue = described_class.new
-    session = instance_double(Neovim::Session)
-    client = instance_double(Neovim::Client, session:)
-    allow(session).to receive(:notify)
-
-    queue.post(:notice, "done in 12s, 3 turns")
-    queue.drain(client)
-
-    expect(session).to have_received(:notify).with("nvim_exec_lua", described_class::DISPATCH,
-                                                   ["notice", ["done in 12s, 3 turns"]])
-  end
-
-  it "sends an epic document keyed by its lain://epic name" do
-    queue = described_class.new
-    session = instance_double(Neovim::Session)
-    client = instance_double(Neovim::Client, session:)
-    allow(session).to receive(:notify)
-
-    queue.post(:epic_doc, "lain://epic/a/research.md", ["# R"])
-    queue.drain(client)
-
-    expect(session).to have_received(:notify).with("nvim_exec_lua", described_class::DISPATCH,
-                                                   ["set_epic_doc", ["lain://epic/a/research.md", ["# R"]]])
   end
 
   # The flag itself, at the object that carries it: every OTHER producer here is

@@ -55,6 +55,7 @@ group :test do
   gem "parallel_tests", "~> 5.0"
   gem "prop_check", "~> 1.0" # property tests for the algebra: monoid/semilattice laws
   gem "rspec", "~> 3.0"
+  gem "rspec-parameterized", "~> 2.0", require: false
   # Suite profiling lenses, dormant until their env vars ask: TEST_STACK_PROF=1
   # (flamegraphs, via stackprof), TAG_PROF=type, EVENT_PROF=... -- required from
   # spec_helper, a no-op on a plain run.
