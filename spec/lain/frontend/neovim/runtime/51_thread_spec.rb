@@ -1599,8 +1599,9 @@ RSpec.describe Lain::Frontend::Neovim, "the review thread pane", :nvim do
     # actually has, so they are the widths the property is pinned at. The remedy
     # is `__lain.review_refused`, which fits the line to the screen and was
     # measured never to block at 60, 80, 100 or 110.
-    [80, 100].each do |columns|
-      it "leaves the editor answering RPC on each of its three refusals at #{columns} columns" do
+    where(:columns) { [[80], [100]] }
+    with_them do
+      it "leaves the editor answering RPC on each of its three refusals at that width" do
         open_counter
         attach_ui(columns:, lines: 24)
         expect(lua("return #vim.api.nvim_list_uis()", [])).to be_positive
@@ -1769,8 +1770,9 @@ RSpec.describe Lain::Frontend::Neovim, "the review thread pane", :nvim do
     # so a traceback too wide for it raises the hit-enter prompt that queues
     # every non-fast RPC request -- and the widths a cockpit pane actually has
     # are 80 and 100.
-    [80, 100].each do |columns|
-      it "opens without raising, without a traceback and without blocking at #{columns} columns" do
+    where(:columns) { [[80], [100]] }
+    with_them do
+      it "opens without raising, without a traceback and without blocking at that width" do
         attach_ui(columns:, lines: 24)
         # THE NON-VACUITY GUARD: a command that really does `error()`, driven
         # the same way on the same UI. Without it a "did not block" pass says

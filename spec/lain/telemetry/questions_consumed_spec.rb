@@ -95,7 +95,7 @@ RSpec.describe Lain::Telemetry::QuestionsConsumed do
   # {Lain::Frontend::Neovim::InboxView#update} is the nvim arm's equivalent
   # public entry, reaching the same read through `#consume`.
   it "leaves both inbox surfaces unraised across every shape a caller might hand it", :seam do
-    Dir.mktmpdir("t7-questions-consumed-seam") do |dir|
+    in_tmpdir(prefix: "t7-questions-consumed-seam") do |dir|
       store = Lain::Dag::Factory.store
       parent = Lain::Dag::Factory.timeline(store:).commit(role: :user,
                                                           content: [{

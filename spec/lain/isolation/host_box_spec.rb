@@ -478,8 +478,9 @@ RSpec.describe Lain::Isolation::HostBox do
       expect(refusal(plain) { git("echo y > g && git add g && git commit -qm g", plain) }).to eq([false, ""])
     end
 
-    %w[commondir config.worktree modules hooks].each do |name|
-      it "refuses a #{name} the box created in a plain checkout" do
+    where(:name) { [["commondir"], ["config.worktree"], ["modules"], ["hooks"]] }
+    with_them do
+      it "refuses that kind of entry the box created in a plain checkout" do
         FileUtils.rm_rf(File.join(plain, ".git", name))
 
         expect(refusal(plain) { FileUtils.touch(File.join(plain, ".git", name)) }).to match([true, /#{name}/])

@@ -85,7 +85,7 @@ RSpec.describe Lain::Confine::Bwrap do
       end
 
       it "reads each file from what it wrote, though a link replaced its path before the reopen" do
-        Dir.mktmpdir("lain-host") do |host|
+        in_tmpdir(prefix: "lain-host") do |host|
           File.write(secret = File.join(host, "secret"), "host secret\n")
           allow(Tempfile).to receive(:create).and_wrap_original do |create, *args, **options, &block|
             create.call(*args, **options) do |file|
@@ -419,7 +419,7 @@ RSpec.describe Lain::Confine::Bwrap do
     def executable(dir, name) = File.join(dir, name).tap { File.write(_1, "#!/bin/sh\n") }.tap { File.chmod(0o755, _1) }
 
     it "resolves bwrap and strace on PATH and launches the ones it found" do
-      Dir.mktmpdir("lain-bwrap-path") do |dir|
+      in_tmpdir(prefix: "lain-bwrap-path") do |dir|
         found = %w[bwrap strace].map { executable(dir, _1) }
         traced = Lain::Confine::Profile.new(name: :workspace, trace: true)
         launcher = described_class.on_path(fence: "/f/lain-fence", env: { "PATH" => dir })
@@ -430,7 +430,7 @@ RSpec.describe Lain::Confine::Bwrap do
     end
 
     it "answers nil for a bwrap that is only in the cwd through an empty PATH entry" do
-      Dir.mktmpdir("lain-bwrap-cwd") do |dir|
+      in_tmpdir(prefix: "lain-bwrap-cwd") do |dir|
         executable(dir, "bwrap")
 
         launcher = Dir.chdir(dir) { described_class.on_path(fence: "/f/lain-fence", env: { "PATH" => "::" }) }
@@ -498,7 +498,7 @@ RSpec.describe Lain::Confine::Bwrap do
     end
 
     it "hides the whole runtime directory outside /run, before any bind, with no lain folder yet" do
-      Dir.mktmpdir("lain-runtime") do |dir|
+      in_tmpdir(prefix: "lain-runtime") do |dir|
         argv = flags(grepping, using: at_runtime(dir))
 
         expect(argv).to include_bwrap_mount("--tmpfs", dir)
@@ -508,7 +508,7 @@ RSpec.describe Lain::Confine::Bwrap do
     end
 
     it "binds a grant inside a hidden runtime directory back over the mask" do
-      Dir.mktmpdir("lain-runtime") do |dir|
+      in_tmpdir(prefix: "lain-runtime") do |dir|
         inner = File.join(dir, "project")
         argv = flags(Lain::Confine::Profile.new(name: :workspace, trace: false, read_dirs: [inner]),
                      using: at_runtime(dir))
@@ -519,7 +519,7 @@ RSpec.describe Lain::Confine::Bwrap do
     end
 
     it "masks a runtime directory after a wider grant, which would otherwise show it again" do
-      Dir.mktmpdir("lain-runtime") do |dir|
+      in_tmpdir(prefix: "lain-runtime") do |dir|
         FileUtils.mkdir_p(runtime = File.join(dir, "rt"))
         wide = Lain::Confine::Profile.new(name: :workspace, trace: false, write_dirs: [dir])
         argv = flags(wide, using: at_runtime(runtime))
@@ -530,7 +530,7 @@ RSpec.describe Lain::Confine::Bwrap do
     end
 
     it "makes a missing runtime directory outside the private mounts, for its owner only, and hides it" do
-      Dir.mktmpdir("lain-runtime") do |dir|
+      in_tmpdir(prefix: "lain-runtime") do |dir|
         missing = File.join(dir, "rt")
 
         argv = flags(grepping, using: at_runtime(missing))
@@ -576,7 +576,7 @@ RSpec.describe Lain::Confine::Bwrap do
     end
 
     it "refuses a write grant that is a link landing inside /run" do
-      Dir.mktmpdir("lain-runtime") do |dir|
+      in_tmpdir(prefix: "lain-runtime") do |dir|
         File.symlink("/run/systemd", link = File.join(dir, "link"))
         argv = flags(Lain::Confine::Profile.new(name: :workspace, trace: false, write_dirs: [link]))
 
@@ -629,7 +629,7 @@ RSpec.describe Lain::Confine::Bwrap do
     end
 
     it "masks the runtime directory after a seal that holds it" do
-      Dir.mktmpdir("lain-runtime") do |dir|
+      in_tmpdir(prefix: "lain-runtime") do |dir|
         FileUtils.mkdir_p(runtime = File.join(dir, "rt"))
         seal = Lain::Confine::Profile::Seal.new(path: dir, absent: false)
         profile = Lain::Confine::Profile.new(name: :workspace, trace: false, sealed: [seal])
@@ -663,9 +663,10 @@ RSpec.describe Lain::Confine::Bwrap do
       expect(argv.join(" ")).not_to include("/tmp/host")
     end
 
-    { "read" => :read_dirs, "write" => :write_dirs }.each do |kind, grant|
-      it "refuses a #{kind} grant of the runtime directory itself" do
-        Dir.mktmpdir("lain-runtime") do |dir|
+    where(:kind, :grant) { [["read", :read_dirs], ["write", :write_dirs]] }
+    with_them do
+      it "refuses granting the runtime dir itself" do
+        in_tmpdir(prefix: "lain-runtime") do |dir|
           granted = Lain::Confine::Profile.new(name: :workspace, trace: false, grant => [dir])
           argv = flags(granted, using: at_runtime(dir))
 
@@ -676,7 +677,7 @@ RSpec.describe Lain::Confine::Bwrap do
     end
 
     it "refuses a grant of a link that lands inside the runtime directory" do
-      Dir.mktmpdir("lain-runtime") do |dir|
+      in_tmpdir(prefix: "lain-runtime") do |dir|
         FileUtils.mkdir_p(inner = File.join(dir, "rt", "lain"))
         File.symlink(inner, link = File.join(dir, "link"))
         wide = Lain::Confine::Profile.new(name: :workspace, trace: false, write_dirs: [link])
@@ -775,7 +776,7 @@ RSpec.describe Lain::Confine::Bwrap do
     end
 
     it "binds a grant that lands under home where it lands, so the link to it still resolves" do
-      Dir.mktmpdir("lain-elsewhere") do |elsewhere|
+      in_tmpdir(prefix: "lain-elsewhere") do |elsewhere|
         FileUtils.mkdir_p(target = File.join(@home, "project"))
         File.symlink(target, link = File.join(elsewhere, "link"))
 

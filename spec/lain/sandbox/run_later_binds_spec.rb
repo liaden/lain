@@ -680,8 +680,9 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
         host_git("config", "include.path", "../team.cfg")
       end
 
-      %w[in-place rewrite].each do |how|
-        it "is told as changed, never as made by the command, when the human edits it #{how}" do
+      where(:how) { [["in-place"], ["rewrite"]] }
+      with_them do
+        it "is told as changed, never as made by the command, when the human edits it that way" do
           part = built
           part.arm(call)
           sleep 0.02
@@ -1395,8 +1396,9 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       records.map(&:subject)
     end
 
-    ["Read-only file system", "Device or resource busy"].each do |reason|
-      it "reads #{reason} as a refusal" do
+    where(:reason) { [["Read-only file system"], ["Device or resource busy"]] }
+    with_them do
+      it "reads it as a refusal" do
         expect(told("sh: .git/hooks/x: #{reason}\n")).to eq([".git/hooks"])
       end
     end

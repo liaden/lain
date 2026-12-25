@@ -28,8 +28,9 @@ RSpec.describe Lain::Sandbox::NestedRepos::Birth do
     expect([reader.of(file), asked]).to eq([Time.at(Rational("1700000000.123456789")), [file]])
   end
 
-  ["0.000000000\n", "", "garbage", nil].each do |output|
-    it "falls back to the ctime when stat answers #{output.inspect}" do
+  where(:output) { [["0.000000000\n"], [""], ["garbage"], [nil]] }
+  with_them do
+    it "falls back to the ctime when stat answers that output" do
       reader = described_class.new(native: native_missing, stat_output: ->(_path) { output })
 
       expect(reader.of(file)).to eq(File.lstat(file).ctime)

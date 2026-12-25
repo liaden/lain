@@ -305,8 +305,9 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
         end
       end
 
-      %w[y n].each do |key|
-        it "sends nothing on #{key} and says <CR> opens it, leaving the call parked" do
+      where(:key) { [["y"], ["n"]] }
+      with_them do
+        it "sends nothing on that key and says <CR> opens it, leaving the call parked" do
           frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
           frontend.run do
@@ -322,8 +323,9 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
         end
       end
 
-      ["hold later", "y once", "y, fine", "n no"].each do |words|
-        it "sends nothing on :LainAnswer #{words}" do
+      where(:words) { [["hold later"], ["y once"], ["y, fine"], ["n no"]] }
+      with_them do
+        it "sends nothing on :LainAnswer with those words" do
           frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
           frontend.run do
@@ -913,7 +915,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
         approve_in_editor("whoami", queue, after: "pwd")
       end
 
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         Timeout.timeout(45) { repl_over(queue, tty: chat_tty(chat, dir)).run(**repl_session) }
       end
 

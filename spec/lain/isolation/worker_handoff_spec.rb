@@ -557,8 +557,9 @@ RSpec.describe Lain::Isolation::WorkerHandoff, :seam do
     # `Async::Cancel` and `Interrupt` are `< Exception`, so no rescue in the
     # object sees them: only the `ensure` runs, and it must anchor before the
     # release under it.
-    [Async::Cancel, Interrupt].each do |klass|
-      it "anchors from the ensure when #{klass} climbs out of the handback" do
+    where(:klass) { [[Async::Cancel], [Interrupt]] }
+    with_them do
+      it "anchors from the ensure when that error class climbs out of the handback" do
         lease = clean_lease
         worker_commit = run_git(lease.worker_env.cwd, "rev-parse", "HEAD").strip
 
@@ -1100,8 +1101,9 @@ RSpec.describe Lain::Isolation::WorkerHandoff, :seam do
       end
     end
 
-    %i[journal compose db_index].each do |kind|
-      it "reaches the checkout through the #{kind} wrapper" do
+    where(:kind) { [[:journal], [:compose], [:db_index]] }
+    with_them do
+      it "reaches the checkout through that kind of wrapper" do
         lease = wrapped_by(kind).acquire("worker-1")
         File.write(File.join(lease.worker_env.cwd, "unsaved.txt"), "never committed\n")
 

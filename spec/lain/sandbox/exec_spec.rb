@@ -232,8 +232,9 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
       expect(shown).to start_with("exit status: 3").and include("a" * 16_379).and end_with(line)
     end
 
-    [16_389, 49_152].each do |size|
-      it "spills #{size} bytes whole, and ends with the note" do
+    where(:size) { [[16_389], [49_152]] }
+    with_them do
+      it "spills it whole, and ends with the note" do
         shown = result(size)
 
         expect(shown).to include("exit status: 3").and end_with(line)
@@ -334,15 +335,16 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
       end.new
     end
 
-    [SystemExit, Async::Cancel, Interrupt].each do |signal|
-      it "runs the other parts' after steps before a #{signal} goes on" do
+    where(:signal) { [[SystemExit], [Async::Cancel], [Interrupt]] }
+    with_them do
+      it "runs the other parts' after steps before that signal goes on" do
         with_parts(raising(signal), recording(called))
 
         expect { run("true") }.to raise_error(signal)
         expect(called.size).to eq(1)
       end
 
-      it "surfaces a #{signal} over a timeout, which is a result" do
+      it "surfaces it over a timeout" do
         with_parts(raising(signal), recording(called))
 
         expect { run("sleep 5", timeout: 1) }.to raise_error(signal)

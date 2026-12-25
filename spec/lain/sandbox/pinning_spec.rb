@@ -67,8 +67,9 @@ RSpec.describe Lain::Sandbox::Pinning do
       end
     end
 
-    %w[--bind --bind-try --dev-bind --dev-bind-try].each do |flag|
-      it "takes #{flag} for a writable directory" do
+    where(:flag) { [["--bind"], ["--bind-try"], ["--dev-bind"], ["--dev-bind-try"]] }
+    with_them do
+      it "takes it for a writable directory" do
         expect(loose(root, flag, "/p", "/p", ro("/p/a/b"))).to eq("/p/a/b" => ["/p/a"])
       end
     end
@@ -309,7 +310,7 @@ RSpec.describe Lain::Sandbox::Pinning do
   end
 
   it "reads the disk it runs on unless it is handed another" do
-    Dir.mktmpdir("pinning") do |dir|
+    in_tmpdir(prefix: "pinning") do |dir|
       top = File.realpath(dir)
       FileUtils.mkdir_p(File.join(top, "a", "b"))
       File.symlink(File.join(top, "a"), File.join(top, "l"))
@@ -428,7 +429,7 @@ RSpec.describe Lain::Sandbox::Pinning do
   end
 
   it "checks what was mounted before the first writable bind, and by what" do
-    Dir.mktmpdir("pinning-before") do |dir|
+    in_tmpdir(prefix: "pinning-before") do |dir|
       top = File.realpath(dir)
       a = File.join(top, "ro")
       FileUtils.mkdir_p([File.join(a, "real"), File.join(top, "c/b/b/c")])

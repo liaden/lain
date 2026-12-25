@@ -247,12 +247,13 @@ RSpec.describe Lain::Sandbox::Hidden do
       expect(%w[/dev/shm /proc].map { hides?(_1, home_part) }).to eq([true, true])
     end
 
-    %w[--bind --bind-try --ro-bind --ro-bind-try --dev-bind --dev-bind-try].each do |word|
-      it "takes #{word} as showing its target" do
+    where(:word) { [["--bind"], ["--bind-try"], ["--ro-bind"], ["--ro-bind-try"], ["--dev-bind"], ["--dev-bind-try"]] }
+    with_them do
+      it "takes that word as showing its target" do
         expect(hides?(other, binds(word, other, other))).to be(false)
       end
 
-      it "takes #{word} as hiding its target when its source lands elsewhere, and the judge's list as showing it" do
+      it "takes that word as hiding its target when its source lands elsewhere, and the judge's list as showing it" do
         part = binds(word, checkout, other)
 
         expect([hides?(other, part), hides?("/opt", binds(word, other, "/opt"))]).to eq([true, true])
@@ -268,8 +269,9 @@ RSpec.describe Lain::Sandbox::Hidden do
       end
     end
 
-    %w[--tmpfs --dev --proc --mqueue].each do |word|
-      it "takes #{word} as hiding what it is mounted over" do
+    where(:word) { [["--tmpfs"], ["--dev"], ["--proc"], ["--mqueue"]] }
+    with_them do
+      it "takes that word as hiding what it is mounted over" do
         expect(hides?("/opt/over", binds(word, "/opt/over"))).to be(true)
       end
     end
@@ -293,8 +295,18 @@ RSpec.describe Lain::Sandbox::Hidden do
 
       def parts_of(words:) = [binds(*words)]
 
-      %w[--bind --bind-try --ro-bind --ro-bind-try --dev-bind --dev-bind-try].each do |word|
-        it "is hidden at both its name and its landing for #{word}" do
+      where(:word) do
+        [
+          ["--bind"],
+          ["--bind-try"],
+          ["--ro-bind"],
+          ["--ro-bind-try"],
+          ["--dev-bind"],
+          ["--dev-bind-try"]
+        ]
+      end
+      with_them do
+        it "is hidden at both its name and landing" do
           [[word, devl, devl], [word, dev, devl]].each do |words|
             expect(hidden_at(dev, devl, checkout, words:)).to eq([true, true, true])
           end

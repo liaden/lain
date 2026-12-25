@@ -1403,7 +1403,7 @@ RSpec.describe Lain::Frontend::LineEditor do
     def ready = "\u0001READY\u0001"
 
     def read_through_pty(term, steps, bind_first: false, mode: bind_first ? "bind_first" : "plain")
-      Dir.mktmpdir { |dir| drive_child(term, steps, dir, mode) }
+      in_tmpdir { |dir| drive_child(term, steps, dir, mode) }
     end
 
     # One child reads one line per step. A step's `settle` holds its final Enter
@@ -1482,7 +1482,7 @@ RSpec.describe Lain::Frontend::LineEditor do
     # The gate's emacs defaults include C-x C-x, which would turn lain's C-x
     # into a prefix that waits out Reline's 500ms key-sequence timeout.
     it "fires C-x at once and twice for C-x C-x, and Shift+Tab off ESC [ Z untyped", :aggregate_failures do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         started = nil
         stamp = -> { started = Process.clock_gettime(Process::CLOCK_MONOTONIC) }
         steps = [{ keys: "\x18\r", settle: 0.8, on_write: stamp },
@@ -1498,7 +1498,7 @@ RSpec.describe Lain::Frontend::LineEditor do
     end
 
     it "fires a Tab handler on byte 9 and leaves the draft as typed" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         lines = drive_child("xterm", [{ keys: "draft\t\r" }], dir, "tab_key")
 
         expect([lines, File.readlines(File.join(dir, "hits")).size]).to eq([['"draft"'], 1])
@@ -1506,7 +1506,7 @@ RSpec.describe Lain::Frontend::LineEditor do
     end
 
     it "keeps the keys that arrive in the same write as a Ctrl-C" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         lines = Timeout.timeout(20) do
           drive_child("xterm", [{ keys: "hello\x03", settle: 0.3 }], dir, "int_with_keys")
         end
@@ -1518,7 +1518,7 @@ RSpec.describe Lain::Frontend::LineEditor do
     # A Ctrl-C in the same write as the Enter is raised once the read has returned its line, so the
     # interrupt lands after the line is accepted.
     it "does not take an accepted line for a draft when the interrupt is handled after its Enter" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         lines = Timeout.timeout(20) { drive_child("xterm", [{ keys: "hello\r" }], dir, "int_after_enter") }
 
         expect([lines, File.read(File.join(dir, "typed_at_int"))]).to eq([['"hello"'], "false"])

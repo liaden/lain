@@ -136,7 +136,7 @@ RSpec.describe Lain::Confine::DecoyGuard do
     # The undo is pasted into a shell from wherever the human is, so it names the repo and quotes the path.
     # @return [Array<String>] what the paste left in the directory it ran from
     def pasted(command)
-      Dir.mktmpdir("lain-paste") do |elsewhere|
+      in_tmpdir(prefix: "lain-paste") do |elsewhere|
         system(SeedRepo::SCRUB, "bash", "-c", command, chdir: elsewhere, exception: true)
         Dir.children(elsewhere)
       end

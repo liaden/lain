@@ -110,7 +110,7 @@ RSpec.describe Lain::Confine::ExecRules do
   end
 
   it "runs what is under a root's real landing when the root is spelled through a link" do
-    Dir.mktmpdir("exec-link") do |dir|
+    in_tmpdir(prefix: "exec-link") do |dir|
       real = File.join(File.realpath(dir), "real").tap { FileUtils.mkdir_p(_1) }
       File.symlink(real, File.join(dir, "link"))
 

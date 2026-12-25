@@ -211,7 +211,7 @@ RSpec.describe SandboxGate do
     end
 
     def run_children
-      Dir.mktmpdir("sandbox-gate") do |dir|
+      in_tmpdir(prefix: "sandbox-gate") do |dir|
         helper = File.join(dir, "no_userns.rb")
         File.write(helper, no_userns)
         report = File.join(dir, "report.json")

@@ -812,7 +812,7 @@ RSpec.describe Lain::Frontend::PromptComposer do
     end
 
     it "renders a user config instead when one is found" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         path = File.join(dir, "prompt.toml")
         File.write(path, %(format = "$model "\n))
 
@@ -886,13 +886,13 @@ RSpec.describe Lain::Frontend::PromptComposer do
     let(:paths) { Lain::Paths.new(env: { "HOME" => "/home/nobody", "XDG_CONFIG_HOME" => "/no/such/config" }) }
 
     it "falls back to the shipped default when nobody wrote one" do
-      Dir.mktmpdir do |project|
+      in_tmpdir do |project|
         expect(described_class.config_path(paths:, project:)).to eq(described_class::DEFAULT_CONFIG)
       end
     end
 
     it "prefers the project's own .lain/prompt.toml" do
-      Dir.mktmpdir do |project|
+      in_tmpdir do |project|
         FileUtils.mkdir_p(File.join(project, ".lain"))
         own = File.join(project, ".lain", "prompt.toml")
         File.write(own, %(format = "$model"\n))
@@ -902,7 +902,7 @@ RSpec.describe Lain::Frontend::PromptComposer do
     end
 
     it "takes the XDG config when the project has none of its own" do
-      Dir.mktmpdir do |base|
+      in_tmpdir do |base|
         # Paths suffixes every XDG base with /lain -- so does this spec, rather
         # than restating the join by hand.
         xdg = Lain::Paths.new(env: { "HOME" => "/home/nobody", "XDG_CONFIG_HOME" => base })

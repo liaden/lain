@@ -102,7 +102,7 @@ RSpec.describe Lain::Confine::Probe do
     end
 
     it "reports a bwrap missing from PATH without running anything for it" do
-      Dir.mktmpdir("lain-probe-empty") do |dir|
+      in_tmpdir(prefix: "lain-probe-empty") do |dir|
         absent = Lain::Confine::Bwrap.on_path(fence: "/x/lain-fence", env: { "PATH" => dir })
         subject = described_class.new(fence: "/x/lain-fence", bwrap: absent, runner: recording, ptrace_scope: scope,
                                       journal:)
@@ -267,8 +267,9 @@ RSpec.describe Lain::Confine::Probe do
   end
 
   describe "edge cases" do
-    ["[]", "null", '{"abi":null}', '{"abi":"9"}', "not json"].each do |text|
-      it "reads fence output #{text.inspect} as no Landlock, journalled once" do
+    where(:text) { [["[]"], ["null"], ['{"abi":null}'], ['{"abi":"9"}'], ["not json"]] }
+    with_them do
+      it "reads that fence output as no Landlock, journalled once" do
         answers["lain-fence"] = [text, true]
         subject = probe
 
@@ -277,8 +278,9 @@ RSpec.describe Lain::Confine::Probe do
       end
     end
 
-    ["", "garbage", "1.5"].each do |text|
-      it "treats ptrace_scope #{text.inspect} as a gap" do
+    where(:text) { [[""], ["garbage"], ["1.5"]] }
+    with_them do
+      it "treats that ptrace_scope as a gap" do
         unreadable = described_class.new(fence: "/x/lain-fence", bwrap:, runner:, ptrace_scope: -> { text }, journal:)
         expect(unreadable.supports?(:trace)).to be(false)
       end
@@ -293,7 +295,7 @@ RSpec.describe Lain::Confine::Probe do
     end
 
     it "judges the trace by an actual traced run of the true on PATH" do
-      Dir.mktmpdir("lain-probe-true") do |dir|
+      in_tmpdir(prefix: "lain-probe-true") do |dir|
         File.write(File.join(dir, "true"), "#!/bin/sh\n")
         File.chmod(0o755, File.join(dir, "true"))
         seen = []
@@ -485,7 +487,7 @@ RSpec.describe Lain::Confine::Probe do
     end
 
     it "is not offered where getfattr is not on PATH, since keeping the writes of a call reads their attributes" do
-      Dir.mktmpdir do |bin|
+      in_tmpdir do |bin|
         File.symlink(true_on_path, File.join(bin, "true"))
         subject = described_class.new(fence: "/x/lain-fence", bwrap:, runner:, ptrace_scope: scope, journal:,
                                       env: { "PATH" => bin })
@@ -521,7 +523,7 @@ RSpec.describe Lain::Confine::Probe do
     end
 
     it "kills the child's whole group and reads as unsupported when the bound passes" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         pidfile = File.join(dir, "pid")
         out, ok = described_class.capture(["sh", "-c", "sleep 30 & echo $! > #{pidfile}; wait"], bound: 0.5)
 

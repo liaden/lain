@@ -35,7 +35,7 @@ RSpec.describe Lain::Frontend::Completion do
     end
 
     it "offers a project path for an at prefix" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         FileUtils.mkdir_p(File.join(dir, "lib", "lain", "frontend"))
         File.write(File.join(dir, "lib", "lain", "frontend", "tty.rb"), "")
         sources = Lain::Frontend::Completion::Sources.new(root: dir)
@@ -45,7 +45,7 @@ RSpec.describe Lain::Frontend::Completion do
     end
 
     it "offers the fuzzy matcher's best candidate first" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         %w[app.rb tty.rb utility.rb].each { |name| File.write(File.join(dir, name), "") }
         sources = Lain::Frontend::Completion::Sources.new(root: dir)
 
@@ -64,7 +64,7 @@ RSpec.describe Lain::Frontend::Completion do
     end
 
     it "replaces only the token being completed, leaving the rest of the line intact" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         FileUtils.mkdir_p(File.join(dir, "lib", "lain", "frontend"))
         File.write(File.join(dir, "lib", "lain", "frontend", "tty.rb"), "")
         sources = Lain::Frontend::Completion::Sources.new(root: dir)
@@ -110,7 +110,7 @@ RSpec.describe Lain::Frontend::Completion do
     # candidate the buffer receives are the same scrubbed string -- which is
     # also what keeps the matcher's positions indexing the string on screen.
     it "puts no raw escape on the screen when a filename carries one" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         File.write(File.join(dir, "ev\e[2Jil_tty.rb"), "")
         sources = Lain::Frontend::Completion::Sources.new(root: dir)
 
@@ -121,7 +121,7 @@ RSpec.describe Lain::Frontend::Completion do
     end
 
     it "puts no raw escape into the buffer it hands back either" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         File.write(File.join(dir, "ev\e[2Jil_tty.rb"), "")
         sources = Lain::Frontend::Completion::Sources.new(root: dir)
 
@@ -286,7 +286,7 @@ RSpec.describe Lain::Frontend::TTY do
     it "binds nothing merely by being constructed" do
       Lain::Frontend::LineEditor.unbind_all
 
-      Dir.mktmpdir { |dir| tty_over(dir) }
+      in_tmpdir { |dir| tty_over(dir) }
 
       expect(Lain::Frontend::LineEditor.bound?(Lain::Frontend::Completion::KEYS.first)).to be(false)
     end
@@ -294,7 +294,7 @@ RSpec.describe Lain::Frontend::TTY do
     it "claims the key when it takes the terminal" do
       Lain::Frontend::LineEditor.unbind_all
 
-      Dir.mktmpdir { |dir| prompting(dir) { channel.close } }
+      in_tmpdir { |dir| prompting(dir) { channel.close } }
 
       expect(Lain::Frontend::LineEditor.bound?(Lain::Frontend::Completion::KEYS.first)).to be(true)
     end
@@ -304,7 +304,7 @@ RSpec.describe Lain::Frontend::TTY do
       allow(Lain::Frontend::LineEditor).to receive(:bind)
         .and_raise(Lain::Frontend::LineEditor::KeyTaken, "C-x is already bound by the user's inputrc (as :abort)")
 
-      Dir.mktmpdir { |dir| expect { prompting(dir) { channel.close } }.not_to raise_error }
+      in_tmpdir { |dir| expect { prompting(dir) { channel.close } }.not_to raise_error }
 
       expect(output.string).to include("completion is off")
     end
@@ -314,7 +314,7 @@ RSpec.describe Lain::Frontend::TTY do
     # The prompt as the pump draws it: bracketed by the terminal, which owns the
     # menu drawn under it.
     it "erases the menu once the prompt it was drawn under has been submitted" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         prompting(dir) do |tty|
           Lain::Frontend::Completion.current.call("@tty")
           output.truncate(output.rewind)
@@ -330,7 +330,7 @@ RSpec.describe Lain::Frontend::TTY do
     # CLI::PromptBreaker raises Interrupt into the prompt thread, and completion's
     # dispatch deliberately lets Interrupt through.
     it "erases the menu when the prompt is interrupted rather than answered" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         expect do
           prompting(dir) do |tty|
             Lain::Frontend::Completion.current.call("@tty")
@@ -352,7 +352,7 @@ RSpec.describe Lain::Frontend::TTY do
       countdown
     end
 
-    Dir.mktmpdir do |dir|
+    in_tmpdir do |dir|
       prompting(dir) do
         Lain::Frontend::Completion.current.call("@tty")
         channel.close

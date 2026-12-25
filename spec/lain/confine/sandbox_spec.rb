@@ -134,7 +134,7 @@ RSpec.describe Lain::Confine::Sandbox do
       end
 
       it "refuses a call no human approved outside the sandbox, naming --human remote, and runs nothing" do
-        Dir.mktmpdir("lain-sandbox-unconfined") do |dir|
+        in_tmpdir(prefix: "lain-sandbox-unconfined") do |dir|
           marker = File.join(dir, "ran")
           ruling = Lain::Approval::Escalation::Ruling.abstain(rung: "rules", because: "undecided")
           capture = sandbox.wrap(inner, requirer: "Spec")
@@ -163,7 +163,7 @@ RSpec.describe Lain::Confine::Sandbox do
         let(:runner) { ->(_argv) { ["", false] } }
 
         it "refuses every call with the same sentence rather than running it on the bare exec" do
-          Dir.mktmpdir("lain-sandbox-unconfined") do |dir|
+          in_tmpdir(prefix: "lain-sandbox-unconfined") do |dir|
             marker = File.join(dir, "ran")
             ruling = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "spec", rule: "spec_rule")
             request = Lain::Confine::Request.new(ruling:, executables: [], cwd: dir, root: dir, tool_use_id: "toolu_1")

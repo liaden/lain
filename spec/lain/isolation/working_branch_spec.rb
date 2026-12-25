@@ -136,7 +136,7 @@ RSpec.describe Lain::Isolation::WorkingBranch, :seam do
     end
 
     it "refuses a branch with no commit to branch from, naming it" do
-      Dir.mktmpdir("lain-unborn") do |empty|
+      in_tmpdir(prefix: "lain-unborn") do |empty|
         run_git(empty, "init", "-q", "-b", "fresh")
 
         expect { described_class.checked_out(repo_root: empty).tip }

@@ -125,8 +125,9 @@ RSpec.describe Lain::Frontend::Neovim::RequestBuffer do
         expect(journal).to be_empty
       end
 
-      [nil, "hi", 3].each do |messages|
-        it "journals an edit whose messages are #{messages.inspect} rather than raising on the worker" do
+      where(:messages) { [[nil], ["hi"], [3]] }
+      with_them do
+        it "journals an edit whose messages are that value rather than raising on the worker" do
           resent = buffer.resend(lines_for(baseline.payload.merge("messages" => messages)))
 
           expect(resent).to be_a(Lain::Telemetry::RequestResent)

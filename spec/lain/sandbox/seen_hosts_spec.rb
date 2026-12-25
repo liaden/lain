@@ -725,8 +725,9 @@ RSpec.describe Lain::Sandbox::SeenHosts::History do
       end
     end
 
-    %w[Hash Lain::Telemetry::ToolOutput Lain::Telemetry::TurnUsage].each do |entry_class|
-      it "raises for a #{entry_class} the journal could not encode, whose line holds the fault in its place" do
+    where(:entry_class) { [["Hash"], ["Lain::Telemetry::ToolOutput"], ["Lain::Telemetry::TurnUsage"]] }
+    with_them do
+      it "raises for an entry of that class the journal could not encode, whose line holds the fault in its place" do
         path = file("a.ndjson", line("type" => "journal_error", "entry_class" => entry_class, "error" => "x"))
 
         expect { described_class.new([path], said: []).fold }.to raise_error(described_class::Torn)
@@ -886,8 +887,9 @@ RSpec.describe Lain::Sandbox::SeenHosts::Seeding do
     end
   end
 
-  [StandardError, NoMemoryError, SystemStackError, NotImplementedError].each do |fault|
-    it "is unknown when the read raises #{fault}, and journals that once without its message" do
+  where(:fault) { [[StandardError], [NoMemoryError], [SystemStackError], [NotImplementedError]] }
+  with_them do
+    it "is unknown when the read raises that fault, and journals that once without its message" do
       seeding << output("tu_1", "x.example")
       faults = Thread::Queue.new.tap { journal.observe(_1) }
       gate << -> { raise fault, "https://secret.example" }
@@ -975,8 +977,9 @@ RSpec.describe Lain::Sandbox::SeenHosts::Seeding do
     expect(ran.pop(timeout: 20)).to eq([false])
   end
 
-  [ThreadError, NoMemoryError, NotImplementedError].each do |fault|
-    it "answers a reader, unknown, when starting the thread raises #{fault}, though the journal is closed" do
+  where(:fault) { [[ThreadError], [NoMemoryError], [NotImplementedError]] }
+  with_them do
+    it "answers a reader, unknown, when starting the thread raises that fault, though the journal is closed" do
       seeding
       journal.close
       allow(Thread).to receive(:new).and_raise(fault)
@@ -984,7 +987,7 @@ RSpec.describe Lain::Sandbox::SeenHosts::Seeding do
       expect(foreign?("nobody.example")).to be(true)
     end
 
-    it "keeps #{fault} from the writer whose request starts the thread, and is unknown" do
+    it "keeps it from the writer who starts the thread, and is unknown" do
       seeding
       allow(Thread).to receive(:new).and_raise(fault)
 

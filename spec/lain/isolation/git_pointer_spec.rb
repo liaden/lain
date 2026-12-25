@@ -53,8 +53,9 @@ RSpec.describe Lain::Isolation::GitPointer do
       expect(described_class.read(marker("gitdir: \n"))).to be_nil
     end
 
-    ["gitdir:P\n", "gitdir:\tP\n", "﻿gitdir: P\n", "GITDIR: P\n"].each do |content|
-      it "is nil for #{content.inspect}, which git refuses" do
+    where(:content) { [["gitdir:P\n"], ["gitdir:\tP\n"], ["﻿gitdir: P\n"], ["GITDIR: P\n"]] }
+    with_them do
+      it "is nil for that content, which git refuses" do
         expect(described_class.read(marker(content))).to be_nil
       end
     end

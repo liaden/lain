@@ -292,12 +292,17 @@ RSpec.describe Lain::Isolation::Worktree::Handback, :seam do
       worker
     end
 
-    [["branch.<b>.mergeOptions", "--squash", :ahead],
-     ["branch.<b>.mergeOptions", "--no-commit", :diverged],
-     ["merge.ff", "only", :diverged],
-     ["merge.ff", "false", :ahead],
-     ["merge.verifySignatures", "true", :ahead]].each do |key, value, shape|
-      it "lands the worker's commit, honestly reported, under #{key} = #{value}" do
+    where(:key, :value, :shape) do
+      [
+        ["branch.<b>.mergeOptions", "--squash", :ahead],
+        ["branch.<b>.mergeOptions", "--no-commit", :diverged],
+        ["merge.ff", "only", :diverged],
+        ["merge.ff", "false", :ahead],
+        ["merge.verifySignatures", "true", :ahead]
+      ]
+    end
+    with_them do
+      it "lands the worker's commit, honestly reported, under that key and value" do
         run_git(@repo_root, "config", key.sub("<b>", current_branch), value)
         lease = backend.acquire("worker-1")
         worker = shape == :ahead ? worker_ahead(lease) : worker_diverged(lease)
@@ -820,8 +825,9 @@ RSpec.describe Lain::Isolation::Worktree::Handback, :seam do
   # exist and #continue dies on `pathspec did not match`, leaving the parent
   # stuck mid-merge with only #abandon as an exit.
   describe "a conflicted path git would otherwise quote" do
-    ["föö.txt", "sp ace.txt", "we\nird.txt"].each do |name|
-      it "names #{name.inspect} as it is on disk, and can conclude it" do
+    where(:name) { [["föö.txt"], ["sp ace.txt"], ["we\nird.txt"]] }
+    with_them do
+      it "names that entry as it is on disk, and can conclude it" do
         lease = backend.acquire("worker-1")
         commit_in(@repo_root, "base\n", "base", file: name)
         run_git(lease.worker_env.cwd, "merge", "--ff-only", head_commit(@repo_root))
@@ -1160,8 +1166,9 @@ RSpec.describe Lain::Isolation::Worktree::Handback, :seam do
     # nothing -- and the Journal is the experiment record, not a log. `Interrupt`
     # is here because it is `< Exception`: a `rescue StandardError` would let it
     # past the journalling, which is exactly how this went silent.
-    [Errno::EMFILE, Interrupt].each do |error|
-      it "journals a :failed anchor when git raises #{error}, rather than going silent" do
+    where(:error) { [[Errno::EMFILE], [Interrupt]] }
+    with_them do
+      it "journals a :failed anchor when git raises it, not silence" do
         lease = backend.acquire("worker-1")
         commit_in(lease.worker_env.cwd, "worker\n", "worker work")
         handback = described_class.new(repo_root: @repo_root, base: no_target, journal:,

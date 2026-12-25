@@ -160,7 +160,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # The whole round trip of the long path: opened from a line, typed into,
     # written -- and the note lands on THAT line with THOSE words.
     it "places the note the pane was written with, on the line the pane was opened from" do
-      Dir.mktmpdir("lain-note-pane") do |dir|
+      in_tmpdir(prefix: "lain-note-pane") do |dir|
         write_round(dir)
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
@@ -186,7 +186,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # back in the wrong order -- and every assertion about the notes' content
     # would still pass. Only the order can catch it.
     it "hands a pane note back ahead of a cmdline note placed after the pane opened" do
-      Dir.mktmpdir("lain-note-pane") do |dir|
+      in_tmpdir(prefix: "lain-note-pane") do |dir|
         write_round(dir)
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
@@ -209,7 +209,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # standing, because clearing it would be the one write that says "saved" over
     # text lain never took.
     it "refuses an empty pane in words and leaves the buffer modified" do
-      Dir.mktmpdir("lain-note-pane") do |dir|
+      in_tmpdir(prefix: "lain-note-pane") do |dir|
         write_round(dir)
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
@@ -234,7 +234,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # stays CLEAN on this leg -- its note really was taken, so a write that
     # reported failure would be the lie in the other direction.
     it "places nothing on a second write of a pane whose note is already placed" do
-      Dir.mktmpdir("lain-note-pane") do |dir|
+      in_tmpdir(prefix: "lain-note-pane") do |dir|
         write_round(dir)
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
@@ -259,7 +259,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # with the same characters, byte for byte, and the pane's own key sits beside
     # it rather than in place of it.
     it "leaves the cmdline note keys exactly as they were, and adds the pane's beside them" do
-      Dir.mktmpdir("lain-note-pane") do |dir|
+      in_tmpdir(prefix: "lain-note-pane") do |dir|
         write_round(dir)
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
@@ -285,7 +285,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # pane acquires no stamp and no round memory and binds no note key, and the
     # buffer the human came from still holds both.
     it "acquires no stamp and binds no note key when it is entered inside the review tabpage" do
-      Dir.mktmpdir("lain-note-pane") do |dir|
+      in_tmpdir(prefix: "lain-note-pane") do |dir|
         write_round(dir)
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
@@ -329,7 +329,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # orphaned unnamed scratch buffer behind on every attempt, because the buffer
     # is created before it is named.
     it "opens a pane on a second attach while the first attach's pane is still there" do
-      Dir.mktmpdir("lain-note-pane") do |dir|
+      in_tmpdir(prefix: "lain-note-pane") do |dir|
         write_round(dir)
 
         described_class.new(forks: no_forks, channel:, socket_path: @socket).run do
@@ -370,7 +370,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # `assert_saved` refuses an unsaved reviewed buffer for the neighbouring
     # reason; this is the same obligation.
     it "refuses to settle while a pane still holds a reservation, and names it" do
-      Dir.mktmpdir("lain-note-pane") do |dir|
+      in_tmpdir(prefix: "lain-note-pane") do |dir|
         write_round(dir)
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
@@ -411,7 +411,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # `lain://note/2` -- `free_name` asks the editor, and the editor still has
     # that name spoken for.
     it "gives back the place in line when the pane is renamed out from under lain" do
-      Dir.mktmpdir("lain-note-pane") do |dir|
+      in_tmpdir(prefix: "lain-note-pane") do |dir|
         write_round(dir)
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
@@ -455,7 +455,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # is one whitespace-free token, so the refusal stays inside the budget; the
     # words that followed seed the pane rather than being dropped.
     it "takes the kind as the first word alone, and seeds the pane with what follows it" do
-      Dir.mktmpdir("lain-note-pane") do |dir|
+      in_tmpdir(prefix: "lain-note-pane") do |dir|
         write_round(dir)
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
@@ -481,7 +481,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # "reaching here means they typed something" does not hold. So this leg sets
     # 'modified' itself: a write that placed nothing must not report success.
     it "fails the write and places nothing when the pane has been deleted under it" do
-      Dir.mktmpdir("lain-note-pane") do |dir|
+      in_tmpdir(prefix: "lain-note-pane") do |dir|
         write_round(dir)
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
@@ -516,7 +516,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # moment it opens. The path goes LAST, `assert_saved`'s rule for an unbounded
     # field, so a shortened echo truncates the file and not the way back.
     it "names the buffer the draft lives in, and the line it is against" do
-      Dir.mktmpdir("lain-note-pane") do |dir|
+      in_tmpdir(prefix: "lain-note-pane") do |dir|
         write_round(dir)
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 

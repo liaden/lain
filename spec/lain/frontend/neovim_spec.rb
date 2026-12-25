@@ -186,7 +186,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
 
   describe "an epic document written during the chat" do
     it "appears as a read-only lain://epic buffer, read through the docs reader it was given" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         paths = Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(tmp, "state"), "HOME" => tmp })
         config = Lain::Config.new(epics: Lain::Config::Epics.new(home: :xdg))
         homes = Lain::CLI::EpicMount::Homes.new(journal: [], root: File.join(tmp, "project"), paths:, config:)
@@ -902,7 +902,7 @@ RSpec.describe Lain::Frontend::Neovim do
     # against a COPY so the assertion is about the loader rather than about
     # whatever the tree happens to hold.
     it "changes when one runtime module's bytes change, with no declaration touched" do
-      Dir.mktmpdir("lain-runtime-digest") do |dir|
+      in_tmpdir(prefix: "lain-runtime-digest") do |dir|
         head = File.join(dir, "runtime.lua")
         modules = File.join(dir, "runtime")
         FileUtils.cp(Lain::Frontend::Neovim::RuntimeLoader::HEAD, head)

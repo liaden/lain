@@ -1497,8 +1497,9 @@ RSpec.describe Lain::Frontend::InputPane do
         expect(screen.string).to include("\e[1A\r\e[J")
       end
 
-      %w[approval human].each do |kind|
-        it "sends a Ctrl-C over a line typed at #{kind}> to the chat, which opens its countdown" do
+      where(:kind) { [["approval"], ["human"]] }
+      with_them do
+        it "sends a Ctrl-C over a line typed at that prompt to the chat, which opens its countdown" do
           chat = drawn_pane(kind)
           echo = echoed_until { |seen| seen.include?("#{kind}> ") }
           @pty.first.write("half a thought")
@@ -1569,8 +1570,9 @@ RSpec.describe Lain::Frontend::InputPane do
       [exited, exited ? chat.read.lines.map { |line| JSON.parse(line)["v"] }.include?("signal") : nil]
     end
 
-    %w[TERM HUP].each do |name|
-      it "ends only the pane on #{name}, sending the chat no signal frame" do
+    where(:name) { [["TERM"], ["HUP"]] }
+    with_them do
+      it "ends only the pane, sending the chat no frame" do
         chat = open_pane
         publish(chat, {})
         settles { screen.string.include?("you> ") || nil }

@@ -30,8 +30,9 @@ RSpec.describe Lain::Telemetry::PriceTierCrossed do
     expect(build.call.model).to equal(build.call.model)
   end
 
-  %i[approve deny allow refuse carried].each do |decision|
-    it "accepts the #{decision} decision" do
+  where(:decision) { [[:approve], [:deny], [:allow], [:refuse], [:carried]] }
+  with_them do
+    it "accepts that decision" do
       built = described_class.new(model: "m", prompt_tokens: 1, boundary: 1, standard_cost: 1, tier_cost: 2, decision:)
 
       expect(built.decision).to eq(decision)

@@ -230,8 +230,9 @@ RSpec.describe Lain::Sandbox::Toolchains do
         "XDG_DATA_HOME" => { "XDG_DATA_HOME" => into } }
     end
 
-    %w[CARGO_HOME RUSTUP_HOME MISE_DATA_DIR UV_TOOL_DIR XDG_DATA_HOME].each do |name|
-      it "refuses what #{name} puts in the checkout, in TMPDIR, or behind a link in either" do
+    where(:name) { [["CARGO_HOME"], ["RUSTUP_HOME"], ["MISE_DATA_DIR"], ["UV_TOOL_DIR"], ["XDG_DATA_HOME"]] }
+    with_them do
+      it "refuses what that entry puts in the checkout, in TMPDIR, or behind a link in either" do
         tmpdir = File.join(@home, "scratch")
         inside = [checkout, tmpdir].map { File.join(_1, "moved") }
         FileUtils.mkdir_p(elsewhere = File.join(@home, "elsewhere"))
@@ -480,8 +481,9 @@ RSpec.describe Lain::Sandbox::Toolchains do
         end
       end
 
-      %w[cert.pem cert.crt].each do |name|
-        it "refuses an install whose #{name} is a link, whatever it lands on" do
+      where(:name) { [["cert.pem"], ["cert.crt"]] }
+      with_them do
+        it "refuses an install whose entry of that name is a link, whatever it lands on" do
           targets = [put("elsewhere/key", key), put("elsewhere/certificates", certificate), "/nonexistent"]
           closed
           targets.each do |target|
@@ -492,14 +494,14 @@ RSpec.describe Lain::Sandbox::Toolchains do
           end
         end
 
-        it "refuses an install whose #{name} is a FIFO, and does not wait on it" do
+        it "refuses an install whose entry of that name is a FIFO, and does not wait on it" do
           File.mkfifo(File.join(postgres, name))
           closed
 
           expect(Timeout.timeout(5) { refusal }).to include(postgres, "is private")
         end
 
-        it "refuses an install whose #{name} cannot be read" do
+        it "refuses an install whose entry of that name cannot be read" do
           skip "root reads every file" if Process.uid.zero?
           file = held(name, certificate)
           closed
@@ -747,10 +749,17 @@ RSpec.describe Lain::Sandbox::Toolchains do
         expect([at, refusal]).to match([stable, include(settings, "larger than 1 MiB")])
       end
 
-      { "default_toolchain" => "default_toolchain = 1\n", "a default_toolchain list" => "default_toolchain = ['a']\n",
-        "overrides" => "overrides = 'a'\n", "an overrides list" => "overrides = ['a']\n",
-        "an override" => "[overrides]\n'/srv/other' = 1\n" }.each do |label, text|
-        it "are refused by name where #{label} is not what rustup writes" do
+      where(:label, :text) do
+        [
+          ["default_toolchain", "default_toolchain = 1\n"],
+          ["a default_toolchain list", "default_toolchain = ['a']\n"],
+          ["overrides", "overrides = 'a'\n"],
+          ["an overrides list", "overrides = ['a']\n"],
+          ["an override", "[overrides]\n'/srv/other' = 1\n"]
+        ]
+      end
+      with_them do
+        it "are refused by name where that label is not what rustup writes" do
           File.write(settings, text)
 
           expect(refusal).to include(settings, label[/default_toolchain|override/])
@@ -928,21 +937,22 @@ RSpec.describe Lain::Sandbox::Toolchains do
   end
 
   describe "a pin file" do
-    %w[.tool-versions mise.toml rust-toolchain rust-toolchain.toml].each do |name|
-      it "is refused as #{name} before it is read where it is no regular file" do
+    where(:name) { [[".tool-versions"], ["mise.toml"], ["rust-toolchain"], ["rust-toolchain.toml"]] }
+    with_them do
+      it "is refused by that name, unread, where it is no regular file" do
         file = File.join(checkout, name)
         File.mkfifo(file)
 
         expect(Timeout.timeout(5) { refusal }).to include(file, "is not a regular file")
       end
 
-      it "is refused as #{name} where it lands outside the project, and what it holds is not printed" do
+      it "is refused by that name where it lands outside the project, and what it holds is not printed" do
         File.symlink(put("planted", "planted-secret 1\n"), File.join(checkout, name))
 
         expect(refusal).to include(name, "outside").and(satisfy { !_1.include?("planted-secret") })
       end
 
-      it "is refused as #{name} where it is a link to nothing" do
+      it "is refused by that name where it is a link to nothing" do
         File.symlink("/nonexistent", File.join(checkout, name))
 
         expect(refusal).to include(name)

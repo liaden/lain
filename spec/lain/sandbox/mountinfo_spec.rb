@@ -92,10 +92,17 @@ RSpec.describe Lain::Sandbox::Mountinfo do
   end
 
   describe "the escapes the kernel writes" do
-    {
-      "\\040" => "a b", "\\011" => "a\tb", "\\012" => "a\nb", "\\134" => "a\\b", "\\043" => "a#b"
-    }.each do |escape, name|
-      it "reads #{escape} in a root and a mount point" do
+    where(:escape, :name) do
+      [
+        ["\\040", "a b"],
+        ["\\011", "a\tb"],
+        ["\\012", "a\nb"],
+        ["\\134", "a\\b"],
+        ["\\043", "a#b"]
+      ]
+    end
+    with_them do
+      it "reads it in a root and mount point" do
         escaped = name.sub(/[ \t\n\\#]/) { escape }
         made = mounts(rootfs, [61, 31, "259:1", "/#{escaped}", "/srv/#{escaped}"], [62, 31, "259:1", "/", "/opt/d"])
 
@@ -232,11 +239,17 @@ RSpec.describe Lain::Sandbox::Mountinfo do
       end
     end
 
-    {
-      "a space" => "rw,source=a b", "a backslash that begins no escape" => "rw,dir=a\\x", "nothing" => "",
-      "a byte that is not text" => "rw,dir=caf\xE9", "a carriage return" => "rw,dir=a\rb"
-    }.each do |what, options|
-      it "reads nothing past the separator, so the options of a filesystem may hold #{what}" do
+    where(:what, :options) do
+      [
+        ["a space", "rw,source=a b"],
+        ["a backslash that begins no escape", "rw,dir=a\\x"],
+        ["nothing", ""],
+        ["a byte that is not text", "rw,dir=caf\xE9"],
+        ["a carriage return", "rw,dir=a\rb"]
+      ]
+    end
+    with_them do
+      it "reads nothing past the separator, so the options of a filesystem may hold that text" do
         made = described_class.new("#{line(*rootfs)}32 31 8:3 / /a rw - ext4 /dev/d #{options}\n")
 
         expect(made.holds?("/a", "/a/x")).to be(true)

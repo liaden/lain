@@ -15,7 +15,7 @@ RSpec.describe Lain::Isolation::Null do
     end
 
     it "recomputes the cwd per acquire, so a lease after a chdir names the new dir" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         real = File.realpath(dir)
         Dir.chdir(real) do
           expect(backend.acquire("w").worker_env.cwd).to eq(real)
@@ -24,7 +24,7 @@ RSpec.describe Lain::Isolation::Null do
     end
 
     it "leases at the directory it was built with, wherever the process stands" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         place = File.realpath(dir)
 
         expect(described_class.new(cwd: place).acquire("w").worker_env.cwd).to eq(place)

@@ -45,7 +45,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # looked at; both specs that covered this were green on their own side of
     # the seam.
     it "sends done as one array of args, annotations String-keyed" do
-      Dir.mktmpdir("lain-review") do |dir|
+      in_tmpdir(prefix: "lain-review") do |dir|
         path = File.join(dir, "epic.md")
         File.write(path, "## b2 the thing\n")
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
@@ -72,7 +72,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # doubled -- that is the point. Two green specs on either side of this seam
     # are what let the wire shape drift in the first place.
     it "settles the bound review with what the human saved, and journals the note they left" do
-      Dir.mktmpdir("lain-review") do |dir|
+      in_tmpdir(prefix: "lain-review") do |dir|
         path = File.join(dir, "epic.md")
         File.write(path, written.bytes)
         io = StringIO.new
@@ -145,7 +145,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # covered above ("sends done as one array of args..." and "settles the
     # bound review..."), both of which exercise this exact guard's PASS path.
     it "refuses :LainReviewDone on a modified buffer without a traceback, and leaks nothing to the command inbox" do
-      Dir.mktmpdir("lain-review") do |dir|
+      in_tmpdir(prefix: "lain-review") do |dir|
         path = File.join(dir, "epic.md")
         File.write(path, "## b2 the thing\n")
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)

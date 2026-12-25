@@ -1458,8 +1458,9 @@ RSpec.describe Lain::Frontend::Intake do
       end
     end
 
-    %i[you command].each do |kind|
-      it "clears a line typed at #{kind}> and draws the prompt again" do
+    where(:kind) { [[:you], [:command]] }
+    with_them do
+      it "clears a line typed at that prompt and draws the prompt again" do
         expect(sigint_at(kind, typed: true)).to eq([:cleared, kind, true])
       end
     end
@@ -1679,7 +1680,7 @@ RSpec.describe Lain::Frontend::Intake do
       end
 
       it "shows a non-ASCII branch as the bytes it sends", :seam do
-        Dir.mktmpdir("lain-offer") do |repo|
+        in_tmpdir(prefix: "lain-offer") do |repo|
           root = File.realpath(repo)
           SeedRepo.into(root, {})
           branch = Lain::Review::Queue::Request.load(

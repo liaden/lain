@@ -857,8 +857,9 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # synchronous call, so no redraw lands inside it -- which is what the
     # no-async guard below is really protecting), but the pane must end up
     # showing the new file, in diff mode, either way.
-    %w[old new].each do |closed|
-      it "shows the new file in the #{closed} pane after the human closed it" do
+    where(:closed) { [["old"], ["new"]] }
+    with_them do
+      it "shows the new file in that pane after the human closed it" do
         open_changeset("docs/guide.txt", guide_old_lines)
         stale = buf_in(slots["new"])
         lua("vim.api.nvim_win_close(..., true)", [slots[closed]])

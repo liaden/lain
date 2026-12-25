@@ -161,8 +161,9 @@ RSpec.describe Lain::Isolation::Clone::Registry, :seam do
   end
 
   # Spelled out rather than read from the guard, so dropping a name from it fails here.
-  %w[commondir config.worktree worktrees modules].each do |name|
-    it "runs no git in a clone whose git dir holds #{name}, and names it" do
+  where(:name) { [["commondir"], ["config.worktree"], ["worktrees"], ["modules"]] }
+  with_them do
+    it "runs no git in a clone whose git dir holds it, and names it" do
       registry.add(path, tip, reason: "held")
       FileUtils.mkdir_p(File.join(path, ".git", name))
 

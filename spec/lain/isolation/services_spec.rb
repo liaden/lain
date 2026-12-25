@@ -11,7 +11,7 @@ require "fileutils"
 RSpec.describe Lain::Isolation::Services do
   # Writes a `.lain/services.rb` under a throwaway root and loads it.
   def load_services(source)
-    Dir.mktmpdir("lain-services") do |root|
+    in_tmpdir(prefix: "lain-services") do |root|
       FileUtils.mkdir_p(File.join(root, ".lain"))
       File.write(File.join(root, ".lain", "services.rb"), source)
       trust_project(root)
@@ -21,7 +21,7 @@ RSpec.describe Lain::Isolation::Services do
 
   describe ".load" do
     it "returns an empty, enumerable collection when no .lain/services.rb exists" do
-      Dir.mktmpdir("lain-empty") do |root|
+      in_tmpdir(prefix: "lain-empty") do |root|
         services = described_class.load(root:)
 
         expect(services).to be_empty

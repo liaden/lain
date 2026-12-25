@@ -81,8 +81,9 @@ RSpec.describe Lain::Isolation::Baseline do
     expect(entries).to eq([])
   end
 
-  { "skip-worktree" => "40000000", "assume-valid" => "8000" }.each do |what, flags|
-    it "takes in no path whose entry is flagged #{what}, which a rebase does not write" do
+  where(:what, :flags) { [%w[skip-worktree 40000000], %w[assume-valid 8000]] }
+  with_them do
+    it "takes in no such path, which a rebase does not write" do
       described_class.retake(@path, tree(rebased: "f\0", written: recorded("f", flags:)), from: "x")
 
       expect(entries).to eq([])

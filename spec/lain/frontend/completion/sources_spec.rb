@@ -41,7 +41,7 @@ RSpec.describe Lain::Frontend::Completion::Sources do
     end
 
     it "offers a project path for an at prefix" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         FileUtils.mkdir_p(File.join(dir, "lib", "lain", "frontend"))
         File.write(File.join(dir, "lib", "lain", "frontend", "tty.rb"), "")
 
@@ -52,7 +52,7 @@ RSpec.describe Lain::Frontend::Completion::Sources do
     end
 
     it "leaves a repo's dot directories out of the candidate set" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         FileUtils.mkdir_p(File.join(dir, ".git"))
         File.write(File.join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
         File.write(File.join(dir, "README.md"), "")
@@ -62,7 +62,7 @@ RSpec.describe Lain::Frontend::Completion::Sources do
     end
 
     it "offers files, never the directories on the way to them" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         FileUtils.mkdir_p(File.join(dir, "lib"))
         File.write(File.join(dir, "lib", "a.rb"), "")
 
@@ -71,7 +71,7 @@ RSpec.describe Lain::Frontend::Completion::Sources do
     end
 
     it "walks the directory once however many times completion is requested" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         1000.times { |i| File.write(File.join(dir, "file#{i}.txt"), "") }
         sources = described_class.new(root: dir)
         sources.for(described_class::PATH)
@@ -84,7 +84,7 @@ RSpec.describe Lain::Frontend::Completion::Sources do
     end
 
     it "never descends into a pruned build directory" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         FileUtils.mkdir_p(File.join(dir, "target", "debug"))
         File.write(File.join(dir, "target", "debug", "junk"), "")
         File.write(File.join(dir, "keep.rb"), "")
@@ -96,7 +96,7 @@ RSpec.describe Lain::Frontend::Completion::Sources do
     # A filename is attacker-controlled in any cloned repo -- the same value
     # class as the git branch name Ext::Prompt#sanitize exists for.
     it "strips control bytes out of a filename so a hostile name cannot drive the terminal" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         File.write(File.join(dir, "ev\e[2Jil.rb"), "")
 
         expect(offered(described_class.new(root: dir).for(described_class::PATH))).to eq(["ev[2Jil.rb"])
@@ -104,7 +104,7 @@ RSpec.describe Lain::Frontend::Completion::Sources do
     end
 
     it "strips a newline out of a filename, which would otherwise break the menu's row accounting" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         File.write(File.join(dir, "two\nlines.rb"), "")
 
         expect(offered(described_class.new(root: dir).for(described_class::PATH))).to eq(["twolines.rb"])
@@ -114,7 +114,7 @@ RSpec.describe Lain::Frontend::Completion::Sources do
     # Scrubbing to "" is not a candidate, it is a ghost row: it sorts first and
     # draws a bare sigil the human cannot act on.
     it "drops a filename that is nothing but control bytes, rather than offering an empty row" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         File.write(File.join(dir, "\x01\x02"), "")
         File.write(File.join(dir, "alpha.rb"), "")
 

@@ -97,14 +97,15 @@ RSpec.describe Lain::Confine::Profiles do
         expect([toolchain_of(profiles), toolchain_of(profiles, request(ruling("auto")))]).to eq(%w[stable-x] * 2)
       end
 
-      %w[rust-toolchain.toml rust-toolchain].each do |file|
-        it "is left out where the project or a directory above it holds #{file}, which outranks it" do
+      where(:file) { [["rust-toolchain.toml"], ["rust-toolchain"]] }
+      with_them do
+        it "is left out where the project or a directory above it holds that file, which outranks it" do
           File.write(File.join(@base, file), "[toolchain]\nchannel = \"1.80\"\n")
 
           expect(toolchain_of(named("RUSTUP_TOOLCHAIN" => "stable-x"))).to be_nil
         end
 
-        it "is left out where the directory the call runs in holds #{file}, below the root" do
+        it "is left out where the directory the call runs in holds that file, below the root" do
           sub = File.join(root, "crates", "x").tap { FileUtils.mkdir_p(_1) }
           File.write(File.join(sub, file), "[toolchain]\nchannel = \"1.80\"\n")
           there = request(ruling("rules", rule: "spec_rule")).with(cwd: sub)
@@ -266,8 +267,9 @@ RSpec.describe Lain::Confine::Profiles do
         FileUtils.rm_rf(leases) if leases
       end
 
-      { "the judge" => "auto", "a rule" => "rules", "bypass" => "bypass" }.each do |who, rung|
-        it "confines an automatic approval by #{who} under the workspace profile", :seam do
+      where(:who, :rung) { [["the judge", "auto"], ["a rule", "rules"], ["bypass", "bypass"]] }
+      with_them do
+        it "confines an automatic approval by that party under the workspace profile", :seam do
           expect(profiles.for(request(ruling(rung, rule: "project_rules"))))
             .to have_attributes(name: :workspace, confined?: true, trace: true)
         end
@@ -1200,8 +1202,9 @@ RSpec.describe Lain::Confine::Profiles do
 
         after { ENV.delete("GIT_CONFIG_SYSTEM") }
 
-        %w[0 false no].each do |value|
-          it "still grants the system config when GIT_CONFIG_NOSYSTEM is #{value}", :seam do
+        where(:value) { [["0"], ["false"], ["no"]] }
+        with_them do
+          it "still grants the system config with that GIT_CONFIG_NOSYSTEM value", :seam do
             with_env("GIT_CONFIG_NOSYSTEM" => value) { expect(granted).to all(include(system_file)) }
           end
         end

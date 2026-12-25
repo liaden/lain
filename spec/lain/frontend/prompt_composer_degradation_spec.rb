@@ -15,18 +15,30 @@ RSpec.describe "Lain::Frontend::PromptComposer degradation" do
   def raising(error) = ->(**) { raise error }
 
   describe "rescue policy: what degrades" do
-    [StandardError, RuntimeError, Lain::ContextWindow::UnknownModel,
-     Lain::Frontend::Theme::UnknownToken, NotImplementedError, LoadError,
-     SystemStackError, ArgumentError, KeyError].each do |klass|
-      it "degrades to the bare prompt on #{klass}" do
+    where(:klass) do
+      [
+        [StandardError],
+        [RuntimeError],
+        [Lain::ContextWindow::UnknownModel],
+        [Lain::Frontend::Theme::UnknownToken],
+        [NotImplementedError],
+        [LoadError],
+        [SystemStackError],
+        [ArgumentError],
+        [KeyError]
+      ]
+    end
+    with_them do
+      it "degrades to bare prompt" do
         expect(prompt_for(raising(klass)).compose("> ").line).to eq("> ")
       end
     end
   end
 
   describe "rescue policy: what MUST propagate (Ctrl-C stays alive)" do
-    [Interrupt, SystemExit, NoMemoryError].each do |klass|
-      it "lets #{klass} through" do
+    where(:klass) { [[Interrupt], [SystemExit], [NoMemoryError]] }
+    with_them do
+      it "lets that error class through" do
         expect { prompt_for(raising(klass)).compose("> ") }.to raise_error(klass)
       end
     end
@@ -38,9 +50,17 @@ RSpec.describe "Lain::Frontend::PromptComposer degradation" do
   end
 
   describe "renderers that return the wrong thing" do
-    { "nil" => nil, "an Integer" => 42, "an Array" => %w[a b], "a Symbol" => :nope,
-      "a Hash" => { a: 1 } }.each do |name, value|
-      it "degrades when the renderer returns #{name}" do
+    where(:name, :value) do
+      [
+        ["nil", nil],
+        ["an Integer", 42],
+        ["an Array", %w[a b]],
+        ["a Symbol", :nope],
+        ["a Hash", { a: 1 }]
+      ]
+    end
+    with_them do
+      it "degrades" do
         expect(prompt_for(->(**) { value }).compose("> ").line).to eq("> ")
       end
     end

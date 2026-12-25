@@ -44,7 +44,7 @@ RSpec.describe Lain::Sandbox::Packages::Changes do
   end
 
   it "trusts the pins on disk for a root with no HEAD, as it trusts HEAD's" do
-    Dir.mktmpdir("no-repo") do |dir|
+    in_tmpdir(prefix: "no-repo") do |dir|
       File.write(File.join(dir, "Gemfile.lock"), lock("rack (3.0.8)"))
 
       expect(described_class.under(dir)).to be_empty
@@ -94,7 +94,7 @@ RSpec.describe Lain::Sandbox::Packages::Changes do
 
   it "names a lockfile that is a link or over the size it reads as one unread change" do
     committed("README" => "x")
-    Dir.mktmpdir("target") do |target|
+    in_tmpdir(prefix: "target") do |target|
       File.write(File.join(target, "Gemfile.lock"), lock("rack (3.0.8)"))
       File.symlink(File.join(target, "Gemfile.lock"), File.join(root, "Gemfile.lock"))
       File.write(File.join(root, "Cargo.lock"), "#" * (described_class::LARGEST + 1))
@@ -292,7 +292,7 @@ RSpec.describe Lain::Sandbox::Packages::Changes do
     end
 
     it "is private when a member path climbs out of the root, however it is spelled" do
-      Dir.mktmpdir("outside") do |outside|
+      in_tmpdir(prefix: "outside") do |outside|
         File.write(File.join(outside, "Cargo.toml"), %([package]\nname = "mine"\n))
         write("Cargo.toml",
               %([workspace]\nmembers = ["../#{File.basename(outside)}", "a/../../#{File.basename(outside)}"]\n))
@@ -302,7 +302,7 @@ RSpec.describe Lain::Sandbox::Packages::Changes do
     end
 
     it "is private when a member's Cargo.toml is a link to a manifest outside the root" do
-      Dir.mktmpdir("outside") do |outside|
+      in_tmpdir(prefix: "outside") do |outside|
         File.write(File.join(outside, "Cargo.toml"), %([package]\nname = "mine"\n))
         FileUtils.mkdir_p(File.join(root, "crates", "mine"))
         File.symlink(File.join(outside, "Cargo.toml"), File.join(root, "crates", "mine", "Cargo.toml"))
@@ -313,7 +313,7 @@ RSpec.describe Lain::Sandbox::Packages::Changes do
     end
 
     it "is private when a member directory is a link out of the root" do
-      Dir.mktmpdir("outside") do |outside|
+      in_tmpdir(prefix: "outside") do |outside|
         File.write(File.join(outside, "Cargo.toml"), %([package]\nname = "mine"\n))
         FileUtils.mkdir_p(File.join(root, "crates"))
         File.symlink(outside, File.join(root, "crates", "mine"))
@@ -457,7 +457,7 @@ RSpec.describe Lain::Sandbox::Packages::Changes do
     end
 
     it "reads the lockfiles on disk for a root with no HEAD, and nothing for one it cannot read" do
-      Dir.mktmpdir("no-repo") do |dir|
+      in_tmpdir(prefix: "no-repo") do |dir|
         File.write(File.join(dir, "Gemfile.lock"), lock("rack (3.0.8)"))
         File.write(File.join(dir, "package-lock.json"), "{ not json")
 
@@ -490,7 +490,7 @@ RSpec.describe Lain::Sandbox::Packages::Changes do
     end
 
     it "reads a link's target, so another target is another change" do
-      Dir.mktmpdir("target") do |target|
+      in_tmpdir(prefix: "target") do |target|
         File.symlink(File.join(target, "t"), File.join(root, "Gemfile.lock"))
         File.write(File.join(target, "t"), lock("a (1.0)"))
         first = unread_source
@@ -526,7 +526,7 @@ RSpec.describe Lain::Sandbox::Packages::Changes do
     end
 
     it "moves when a link's target changes" do
-      Dir.mktmpdir("target") do |target|
+      in_tmpdir(prefix: "target") do |target|
         File.write(File.join(target, "t"), "aaaa")
         File.symlink(File.join(target, "t"), File.join(root, "Gemfile.lock"))
         before = described_class.stamp(root)
@@ -614,7 +614,7 @@ RSpec.describe Lain::Sandbox::Packages::Changes do
     end
 
     it "is found in a root that is no repository" do
-      Dir.mktmpdir("no-repo") do |dir|
+      in_tmpdir(prefix: "no-repo") do |dir|
         FileUtils.mkdir_p(File.join(dir, "web"))
         File.write(File.join(dir, "web", "package-lock.json"), npm("evil"))
         FileUtils.mkdir_p(File.join(dir, "node_modules", "x"))
@@ -680,7 +680,7 @@ RSpec.describe Lain::Sandbox::Packages::Changes do
     end
 
     it "is judged for a root with no commit yet" do
-      Dir.mktmpdir("fresh") do |dir|
+      in_tmpdir(prefix: "fresh") do |dir|
         SeedRepo.git(dir, "init", "-q")
         File.write(File.join(dir, ".gitignore"), "web/\n")
         FileUtils.mkdir_p(File.join(dir, "web"))
@@ -764,7 +764,7 @@ RSpec.describe Lain::Sandbox::Packages::Changes do
   describe "a root git cannot list, which is walked on disk" do
     it "does not descend into a dependency directory, and still sees that the bound was passed" do
       stub_const("#{described_class}::MAX_LOCKFILES", 2)
-      Dir.mktmpdir("walked") do |dir|
+      in_tmpdir(prefix: "walked") do |dir|
         %w[a b c node_modules/x].each do |sub|
           FileUtils.mkdir_p(File.join(dir, sub))
           File.write(File.join(dir, sub, "Gemfile.lock"), lock)
@@ -780,7 +780,7 @@ RSpec.describe Lain::Sandbox::Packages::Changes do
     end
 
     def walk(layout)
-      Dir.mktmpdir("walked") do |dir|
+      in_tmpdir(prefix: "walked") do |dir|
         layout.each do |path, body|
           FileUtils.mkdir_p(File.dirname(File.join(dir, path)))
           File.write(File.join(dir, path), body)
@@ -826,7 +826,7 @@ RSpec.describe Lain::Sandbox::Packages::Changes do
     end
 
     it "does not follow a link to a directory" do
-      Dir.mktmpdir("elsewhere") do |elsewhere|
+      in_tmpdir(prefix: "elsewhere") do |elsewhere|
         File.write(File.join(elsewhere, "Gemfile.lock"), lock)
         walk("a/README" => "x") do |dir|
           File.symlink(elsewhere, File.join(dir, "link"))

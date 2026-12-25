@@ -183,7 +183,7 @@ RSpec.describe Lain::Frontend::TTY do
     end
 
     it "leaves the screen alone when told not to draw an alternate one" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         described_class.new(channel:, output:, history_path: File.join(dir, "history"),
                             alternate_screen: false).run { channel.close }
       end

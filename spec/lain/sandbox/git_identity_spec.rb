@@ -122,7 +122,7 @@ RSpec.describe Lain::Sandbox::GitIdentity, :seam do
 
   describe ".for a root with no git dir" do
     it "writes no file and adds no env or binds" do
-      Dir.mktmpdir("lain-gitid-scratch") do |bare|
+      in_tmpdir(prefix: "lain-gitid-scratch") do |bare|
         part = described_class.for(root: bare, paths:)
         part.start
 

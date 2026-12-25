@@ -195,7 +195,7 @@ RSpec.describe Lain::Isolation::Worktree, :seam do
     end
 
     it "refuses LOUDLY when git worktree add fails, never handing back a lease" do
-      Dir.mktmpdir("not-a-repo") do |bogus|
+      in_tmpdir(prefix: "not-a-repo") do |bogus|
         backend = described_class.new(repo_root: File.realpath(bogus), root: @root, base:)
         expect { backend.acquire("worker-1") }.to raise_error(described_class::Refused)
       end
@@ -584,7 +584,7 @@ RSpec.describe Lain::Isolation::Worktree, :seam do
   # lain's git refuses the lazy fetch, so a lease whose tip's files were never fetched cannot be cut.
   describe "a lease from a partial clone that never fetched the tip's files" do
     it "is refused naming the partial clone and how to make it whole" do
-      Dir.mktmpdir("lain-partial") do |dir|
+      in_tmpdir(prefix: "lain-partial") do |dir|
         clone = File.join(File.realpath(dir), "clone")
         SeedRepo.git(@repo_root, "config", "uploadpack.allowFilter", "true")
         SeedRepo.git(dir, "clone", "-q", "--no-checkout", "--filter=blob:none", "file://#{@repo_root}", clone)

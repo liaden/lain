@@ -257,8 +257,9 @@ RSpec.describe Lain::Isolation::WalkedCheckout, :seam do
       expect(globally("[core]\n\teol = crlf\n") { landed_pins }).to include("core.eol=crlf")
     end
 
-    %w[yes 1 TRUE on].each do |spelling|
-      it "pins core.autocrlf #{spelling} as git reads it, true" do
+    where(:spelling) { [["yes"], ["1"], ["TRUE"], ["on"]] }
+    with_them do
+      it "pins core.autocrlf in that spelling as git reads it, true" do
         expect(globally("[core]\n\tautocrlf = #{spelling}\n") { landed_pins }).to include("core.autocrlf=true")
       end
     end

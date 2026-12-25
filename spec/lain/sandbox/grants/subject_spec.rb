@@ -29,9 +29,17 @@ RSpec.describe Lain::Sandbox::Grants::Subject do
     expect([parsed.kind, parsed.name.valid_encoding?, parsed.name.bytes.last]).to eq([:read, false, "b".ord])
   end
 
-  { "no colon" => "crates.io", "nothing" => "", "a kind with a capital" => "Host:x",
-    "a kind of 2 words" => "a b:x", "an empty kind" => ":x" }.each do |what, text|
-    it "refuses a subject with #{what}" do
+  where(:what, :text) do
+    [
+      ["no colon", "crates.io"],
+      ["nothing", ""],
+      ["a kind with a capital", "Host:x"],
+      ["a kind of 2 words", "a b:x"],
+      ["an empty kind", ":x"]
+    ]
+  end
+  with_them do
+    it "refuses a subject with that defect" do
       expect { described_class.parse(text) }.to raise_error(ArgumentError, /subject/)
     end
   end

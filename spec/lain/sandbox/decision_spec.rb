@@ -63,7 +63,7 @@ RSpec.describe Lain::Sandbox::Decision do
   end
 
   it "keeps a write to cargo's mutate lock inside, as the box mounts it" do
-    Dir.mktmpdir("lain-decision-home") do |made|
+    in_tmpdir(prefix: "lain-decision-home") do |made|
       cargo = File.join(made, ".cargo")
       FileUtils.mkdir_p(cargo)
       FileUtils.touch(File.join(cargo, ".package-cache-mutate"))
@@ -73,7 +73,7 @@ RSpec.describe Lain::Sandbox::Decision do
   end
 
   it "spells a home reached through a link as given, since a bash path resolves without landing" do
-    Dir.mktmpdir("lain-decision-home") do |made|
+    in_tmpdir(prefix: "lain-decision-home") do |made|
       FileUtils.mkdir_p(File.join(made, "real", ".cargo", "registry"))
       File.symlink(File.join(made, "real"), linked = File.join(made, "linked"))
 

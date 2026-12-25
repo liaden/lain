@@ -97,9 +97,24 @@ RSpec.describe Lain::Sandbox::Grants::Entry do
     expect(["/Src/A.", "/src/a.", "/Src/A"].map { held.covers?(:write, _1, "agent") }).to eq([true, false, false])
   end
 
-  ["a\u202Eb", "a\u200Bb", "a\uFEFFb", "a\u2028b", "a\u2029b", "a\u00A0b", "a\u3000b", "a\tb", "a\u0085b", " a",
-   "a ", " "].each do |given|
-    it "refuses #{given.inspect} in what is no host, since it shows as something else" do
+  where(:given) do
+    [
+      ["a\u202Eb"],
+      ["a\u200Bb"],
+      ["a\uFEFFb"],
+      ["a\u2028b"],
+      ["a\u2029b"],
+      ["a\u00A0b"],
+      ["a\u3000b"],
+      ["a\tb"],
+      ["a\u0085b"],
+      [" a"],
+      ["a "],
+      [" "]
+    ]
+  end
+  with_them do
+    it "refuses that text in what is no host, since it shows as something else" do
       expect { entry(kind: :write, subject: given) }.to raise_error(ArgumentError)
     end
   end
@@ -142,11 +157,14 @@ RSpec.describe Lain::Sandbox::Grants::Entry do
     end
   end
 
-  [Encoding::ISO_8859_1, Encoding::Windows_1252, Encoding::Shift_JIS, Encoding::UTF_16LE].each do |encoding|
-    it "refuses #{encoding} by its name, and never takes its bytes for other text" do
-      expect { entry(kind: :write, subject: "/\u00C3\u00A9".encode(Encoding::ISO_8859_1).force_encoding(encoding)) }
-        .to raise_error(ArgumentError, /#{encoding}/)
-      expect { entry(subject: (+"crates.io").force_encoding(encoding)) }.to raise_error(ArgumentError, /#{encoding}/)
+  where(:encoding) { [["ISO-8859-1"], ["Windows-1252"], ["Shift_JIS"], ["UTF-16LE"]] }
+  with_them do
+    it "refuses it by name, never as text" do
+      named = Encoding.find(encoding)
+      mistagged = "/\u00C3\u00A9".encode(Encoding::ISO_8859_1).force_encoding(named)
+
+      expect { entry(kind: :write, subject: mistagged) }.to raise_error(ArgumentError, /#{encoding}/)
+      expect { entry(subject: (+"crates.io").force_encoding(named)) }.to raise_error(ArgumentError, /#{encoding}/)
     end
   end
 
@@ -209,10 +227,17 @@ RSpec.describe Lain::Sandbox::Grants::Entry do
     end
   end
 
-  [{}, { "revoke" => "a1" }, { "id" => "a1", "kind" => "host" }, { "id" => 1, "kind" => "host", "subject" => "x" }]
-    .each do |fields|
-      it "reads nothing from #{fields}" do
-        expect(described_class.read(fields)).to be_nil
-      end
+  where(:fields) do
+    [
+      [{}],
+      [{ "revoke" => "a1" }],
+      [{ "id" => "a1", "kind" => "host" }],
+      [{ "id" => 1, "kind" => "host", "subject" => "x" }]
+    ]
+  end
+  with_them do
+    it "reads nothing from those fields" do
+      expect(described_class.read(fields)).to be_nil
     end
+  end
 end

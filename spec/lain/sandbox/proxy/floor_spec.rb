@@ -17,12 +17,20 @@ RSpec.describe Lain::Sandbox::Proxy::Floor do
 
   def resolving(*addresses) = answers.store("example.org", addresses)
 
-  {
-    "10.0.0.5" => :private, "169.254.169.254" => :metadata, "100.100.100.200" => :metadata,
-    "168.63.129.16" => :metadata, "::1" => :loopback, "0.0.0.0" => :unspecified,
-    "fe80::1" => :link_local, "240.0.0.1" => :reserved
-  }.each do |address, klass|
-    it "refuses a name answering #{address} with class #{klass}" do
+  where(:address, :klass) do
+    [
+      ["10.0.0.5", :private],
+      ["169.254.169.254", :metadata],
+      ["100.100.100.200", :metadata],
+      ["168.63.129.16", :metadata],
+      ["::1", :loopback],
+      ["0.0.0.0", :unspecified],
+      ["fe80::1", :link_local],
+      ["240.0.0.1", :reserved]
+    ]
+  end
+  with_them do
+    it "refuses a name answering it" do
       resolving(address)
 
       expect(floor.check("example.org")).to eq(described_class::Refused.new(klass:, address:))

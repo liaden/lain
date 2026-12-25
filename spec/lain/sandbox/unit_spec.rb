@@ -373,8 +373,9 @@ RSpec.describe Lain::Sandbox::Unit do
       expect([unit_dirs, journal.events.size]).to eq([[], 1])
     end
 
-    [SystemExit, Interrupt, Async::Cancel].each do |signal|
-      it "stops the rest and removes the directory before a #{signal} goes on" do
+    where(:signal) { [[SystemExit], [Interrupt], [Async::Cancel]] }
+    with_them do
+      it "stops the rest and removes the directory before that signal goes on" do
         expect { stopping(a: KeyError, b: signal) }.to raise_error(signal)
         expect([events.last, unit_dirs]).to eq([%i[stop a], []])
       end
@@ -385,16 +386,17 @@ RSpec.describe Lain::Sandbox::Unit do
       expect(unit_dirs).to be_empty
     end
 
-    [SystemExit, Async::Cancel].each do |signal|
-      it "never swallows a #{signal} for a crash" do
+    where(:signal) { [[SystemExit], [Async::Cancel]] }
+    with_them do
+      it "never swallows it for a crash" do
         expect { stopping(KeyError.new("original"), b: signal) }.to raise_error(signal)
       end
 
-      it "never replaces a #{signal} that is unwinding" do
+      it "never replaces it when unwinding" do
         expect { stopping(signal.new, b: SystemExit, a: Interrupt) }.not_to raise_error
       end
 
-      it "surfaces a #{signal} over an Interrupt another part raised first" do
+      it "surfaces that signal over an Interrupt another part raised first" do
         expect { stopping(a: signal, b: Interrupt) }.to raise_error(signal)
       end
     end
@@ -430,14 +432,15 @@ RSpec.describe Lain::Sandbox::Unit do
     end
 
     [NoMemoryError, SystemStackError].each do |error|
-      [SystemExit, Async::Cancel].each do |signal|
-        it "surfaces a #{signal} beside a #{error}, whichever part raised first" do
+      where(:signal) { [[SystemExit], [Async::Cancel]] }
+      with_them do
+        it "surfaces that signal beside a #{error}, whichever part raised first" do
           leaving = signal.new
 
           expect([met(nil, error.new, leaving), met(nil, leaving, error.new)]).to eq([leaving, leaving])
         end
 
-        it "never swallows a #{signal} for a #{error} that is unwinding" do
+        it "never swallows that signal for a #{error} that is unwinding" do
           leaving = signal.new
 
           expect(met(error.new, leaving)).to be(leaving)
@@ -476,8 +479,9 @@ RSpec.describe Lain::Sandbox::Unit do
         expect([events.last, unit_dirs]).to eq([%i[stop first], []])
       end
 
-      [SystemExit, Async::Cancel, Interrupt].each do |signal|
-        it "does not swallow a #{signal} another part raised" do
+      where(:signal) { [[SystemExit], [Async::Cancel], [Interrupt]] }
+      with_them do
+        it "does not swallow that signal when another part raised it" do
           raised = signal.new
 
           expect(throwing(nil, raised)).to be(raised)
@@ -548,8 +552,9 @@ RSpec.describe Lain::Sandbox::Unit do
     expect(unit.in_turn([1, 2]) { |n| n == 1 ? raise("1") : n }).to eq([nil, 2])
   end
 
-  [SystemExit, Async::Cancel].each do |signal|
-    it "keeps a #{signal} that comes while it journals a part that failed" do
+  where(:signal) { [[SystemExit], [Async::Cancel]] }
+  with_them do
+    it "keeps that signal when it comes while it journals a part that failed" do
       raised = signal.new
       allow(journal).to receive(:<<).and_raise(raised)
       ran = []

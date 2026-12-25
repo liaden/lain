@@ -157,7 +157,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator::Home, :seam do
   end
 
   it "refuses a directory in no repository, naming it" do
-    Dir.mktmpdir("lain-coordinator-bare") do |bare|
+    in_tmpdir(prefix: "lain-coordinator-bare") do |bare|
       expect { home(bare, "main") }.to raise_error(Lain::Error, /#{Regexp.escape(bare)}/)
     end
   end
@@ -191,7 +191,7 @@ RSpec.describe Lain::Isolation::MergeCoordinator, ".main_root", :seam do
   end
 
   it "refuses a directory in no repository, naming it" do
-    Dir.mktmpdir("lain-coordinator-nowhere") do |nowhere|
+    in_tmpdir(prefix: "lain-coordinator-nowhere") do |nowhere|
       expect { main_root(nowhere) }.to raise_error(Lain::Error, /#{Regexp.escape(nowhere)}/)
     end
   end
@@ -199,7 +199,7 @@ end
 
 RSpec.describe Lain::Isolation::MergeCoordinator::Home, ".for outside a repository", :seam do
   it "refuses in its own words" do
-    Dir.mktmpdir("lain-coordinator-nowhere") do |dir|
+    in_tmpdir(prefix: "lain-coordinator-nowhere") do |dir|
       nowhere = File.realpath(dir)
 
       expect { described_class.for(repo_root: nowhere, branch: "main") }

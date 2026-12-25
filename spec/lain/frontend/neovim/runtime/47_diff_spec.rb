@@ -199,7 +199,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # together, because a key that is bound and refuses is the failure this whole
     # autocmd exists to prevent.
     it "binds the note keys again on a row this round already opened" do
-      Dir.mktmpdir("lain-review-tab") do |dir|
+      in_tmpdir(prefix: "lain-review-tab") do |dir|
         write_round(dir)
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
@@ -226,7 +226,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # path that only Ruby holds, and deriving one from the buffer's name is the
     # second silent spelling of `OLD_PREFIX` that `47_diff.stamp` refuses.
     it "leaves a file no row has opened out of the review, and says how to get back" do
-      Dir.mktmpdir("lain-review-tab") do |dir|
+      in_tmpdir(prefix: "lain-review-tab") do |dir|
         write_round(dir)
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
@@ -252,7 +252,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # human can still see, and landing is what re-acquires the stamp -- so the
     # sentence and the fix are one gesture.
     it "names a way back that works from the buffer the human landed in" do
-      Dir.mktmpdir("lain-review-tab") do |dir|
+      in_tmpdir(prefix: "lain-review-tab") do |dir|
         write_round(dir)
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
@@ -274,7 +274,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # revisited -- and that one is the example below, whose answer is the
     # opposite until the stamp is given back at the boundary.
     it "does not stamp a file the round has moved past in another tabpage" do
-      Dir.mktmpdir("lain-review-tab") do |dir|
+      in_tmpdir(prefix: "lain-review-tab") do |dir|
         write_round(dir)
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
@@ -305,7 +305,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # in the file they are reviewing with the keys the far tabpage took. Crossing
     # a tabpage is a window entry, which is why the runtime watches both.
     it "gives the stamp back when the buffer leaves the review tabpage, and again when it returns" do
-      Dir.mktmpdir("lain-review-tab") do |dir|
+      in_tmpdir(prefix: "lain-review-tab") do |dir|
         write_round(dir)
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
@@ -338,7 +338,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # review has NO tabpage keeps its claim: there is no boundary to be outside
     # of, and only a settle ends a round.
     it "keeps the claim while the review's tabpage is closed" do
-      Dir.mktmpdir("lain-review-tab") do |dir|
+      in_tmpdir(prefix: "lain-review-tab") do |dir|
         write_round(dir)
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
@@ -362,7 +362,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # this round never opened, and the sidebar's own row list would not have
     # agreed that it was under review.
     it "does not hand a later round a file the round before it opened" do
-      Dir.mktmpdir("lain-review-tab") do |dir|
+      in_tmpdir(prefix: "lain-review-tab") do |dir|
         write_round(dir)
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
@@ -383,7 +383,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     end
 
     it "forgets the thread anchors a settled round held" do
-      Dir.mktmpdir("lain-review-tab") do |dir|
+      in_tmpdir(prefix: "lain-review-tab") do |dir|
         write_round(dir)
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
@@ -411,7 +411,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # nothing about `unstamp`; a stamp re-acquired from anywhere but the round's
     # own memory could come back naming the wrong file or the wrong revision.
     it "hands back the stamp this round gave it, after the next row withdrew it" do
-      Dir.mktmpdir("lain-review-tab") do |dir|
+      in_tmpdir(prefix: "lain-review-tab") do |dir|
         write_round(dir)
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
@@ -441,7 +441,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # protects is unchanged -- every claim here names this round's revisions and
     # its own path, so no reader can be handed a file nobody is reviewing.
     it "lets a revisited row claim the review beside the pair being drawn" do
-      Dir.mktmpdir("lain-review-tab") do |dir|
+      in_tmpdir(prefix: "lain-review-tab") do |dir|
         write_round(dir)
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 
@@ -472,7 +472,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
     # every one of them in the same pass. Settling is as permanent for a round as
     # `:saveas` is for one buffer.
     it "stops handing stamps back once the round has settled" do
-      Dir.mktmpdir("lain-review-tab") do |dir|
+      in_tmpdir(prefix: "lain-review-tab") do |dir|
         write_round(dir)
         frontend = described_class.new(forks: no_forks, channel:, socket_path: @socket)
 

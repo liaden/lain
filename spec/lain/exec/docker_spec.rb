@@ -444,7 +444,7 @@ RSpec.describe Lain::Exec::Docker do
 
     # The container cannot follow a host link to a directory it was never given, so it works where the link lands.
     it "mounts and works in the realpath of a symlinked cwd outside the project" do
-      Dir.mktmpdir("lain-docker-linked-cwd") do |dir|
+      in_tmpdir(prefix: "lain-docker-linked-cwd") do |dir|
         real = File.join(File.realpath(dir), "elsewhere")
         FileUtils.mkdir_p(real)
         File.symlink(real, File.join(dir, "link"))

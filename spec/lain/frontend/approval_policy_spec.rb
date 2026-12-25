@@ -317,8 +317,9 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
     expect(output.string).to include("researcher")
   end
 
-  %w[y yes Y YES Yes y. yes!].each do |answer|
-    it "approves on #{answer.inspect}" do
+  where(:answer) { [["y"], ["yes"], ["Y"], ["YES"], ["Yes"], ["y."], ["yes!"]] }
+  with_them do
+    it "approves on that answer" do
       approval = pending
       policy_for("#{answer}\n").decide(approval)
 
@@ -326,8 +327,9 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
     end
   end
 
-  %w[n no N].each do |answer|
-    it "denies on #{answer.inspect}" do
+  where(:answer) { [["n"], ["no"], ["N"]] }
+  with_them do
+    it "denies on that answer" do
       approval = pending
       policy_for("#{answer}\n").decide(approval)
 
@@ -347,8 +349,9 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
   end
 
   # Scenario: a hold postpones the call
-  ["hold after lunch", "hold: after lunch", "Hold, after lunch"].each do |answer|
-    it "postpones on #{answer.inspect}, keeping the words after the hold" do
+  where(:answer) { [["hold after lunch"], ["hold: after lunch"], ["Hold, after lunch"]] }
+  with_them do
+    it "postpones on that answer, keeping the words after the hold" do
       approval = pending
       policy_for("#{answer}\n").decide(approval)
 
@@ -1433,7 +1436,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
     # A link's name says nothing about what it opens, so the human is shown
     # where the path lands whenever that differs from the name.
     it "shows where a linked path lands, both ends escaped" do
-      Dir.mktmpdir("lain-approval-landing") do |dir|
+      in_tmpdir(prefix: "lain-approval-landing") do |dir|
         root = File.realpath(dir)
         File.write(File.join(root, ".env.local"), "x")
         File.symlink(".env.local", File.join(root, "readme2.txt"))

@@ -331,7 +331,7 @@ RSpec.describe Lain::Frontend::Neovim::Surfaces do
     end
 
     it "posts epic.md and every issue view shown for that epic when epic.md is written" do
-      Dir.mktmpdir do |tmp|
+      in_tmpdir do |tmp|
         homes = Lain::CLI::EpicMount::Homes.new(
           journal: [], root: tmp, config: Lain::Config.new(epics: Lain::Config::Epics.new(home: :xdg)),
           paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => tmp, "HOME" => tmp })

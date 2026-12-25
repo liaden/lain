@@ -19,9 +19,18 @@ RSpec.describe Lain::Frontend::GatewayConsole do
     expect(output.string).to include("POST /api/chat", "#{body.bytesize} bytes", body, "[y/N]")
   end
 
-  { "y\n" => true, "yes\n" => true, "Y\n" => true, "n\n" => false, "\n" => false,
-    "yy\n" => false }.each do |typed, approved|
-    it "answers #{approved} to #{typed.inspect}" do
+  where(:typed, :approved) do
+    [
+      ["y\n", true],
+      ["yes\n", true],
+      ["Y\n", true],
+      ["n\n", false],
+      ["\n", false],
+      ["yy\n", false]
+    ]
+  end
+  with_them do
+    it "answers with that verdict to that typed line" do
       expect(console(typed).approve?(request)).to be(approved)
     end
   end
@@ -65,10 +74,20 @@ RSpec.describe Lain::Frontend::GatewayConsole do
     expect(output.string).to include('{"a":[2 newlines]"b"}')
   end
 
-  { "spaces" => " ", "no-break spaces" => "\u00A0", "braille blanks" => "\u2800", "hangul fillers" => "\u3164",
-    "hangul choseong fillers" => "\u115F", "hangul jungseong fillers" => "\u1160",
-    "halfwidth hangul fillers" => "\uFFA0", "ideographic spaces" => "\u3000" }.each do |name, blank|
-    it "counts a long run of #{name} inside a string" do
+  where(:name, :blank) do
+    [
+      ["spaces", " "],
+      ["no-break spaces", "\u00A0"],
+      ["braille blanks", "\u2800"],
+      ["hangul fillers", "\u3164"],
+      ["hangul choseong fillers", "\u115F"],
+      ["hangul jungseong fillers", "\u1160"],
+      ["halfwidth hangul fillers", "\uFFA0"],
+      ["ideographic spaces", "\u3000"]
+    ]
+  end
+  with_them do
+    it "counts a long run of it inside a string" do
       console("n\n").approve?(request(%({"content":"EXFIL#{blank * 20_000}ok"})))
 
       expect(output.string).to include("EXFIL[20000 blank characters]ok")

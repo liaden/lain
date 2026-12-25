@@ -261,8 +261,9 @@ RSpec.describe Lain::Isolation::Worktree::Registration, :seam do
       expect(registration.mismatch).to include("does not name #{path} back")
     end
 
-    %w[gitdir commondir].each do |name|
-      it "names an admin dir whose #{name} became a link to the same words" do
+    where(:name) { [["gitdir"], ["commondir"]] }
+    with_them do
+      it "names an admin dir whose entry is a same-words link" do
         file = File.join(admin, name)
         FileUtils.mv(file, File.join(@base, name))
         File.symlink(File.join(@base, name), file)

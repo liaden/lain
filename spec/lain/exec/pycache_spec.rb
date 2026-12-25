@@ -8,7 +8,7 @@ require "tmpdir"
 RSpec.describe Lain::Exec::Pycache do
   describe ".env" do
     def under(&block)
-      Dir.mktmpdir("pycache-state") { |state| yield Lain::Paths.new(env: { "HOME" => state, "XDG_STATE_HOME" => state }) }
+      in_tmpdir(prefix: "pycache-state") { |state| yield Lain::Paths.new(env: { "HOME" => state, "XDG_STATE_HOME" => state }) }
     end
 
     it "names a private directory lain makes under the state home, outside every project" do
@@ -72,7 +72,7 @@ RSpec.describe Lain::Exec::Pycache do
     before { skip "no #{python}" unless File.executable?(python) }
 
     it "is loaded in place of the source when python has no prefix, which is the hole" do
-      Dir.mktmpdir("pycache-seam") do |dir|
+      in_tmpdir(prefix: "pycache-seam") do |dir|
         planted(dir)
 
         expect(imported(dir)).to eq("bbbbbb")

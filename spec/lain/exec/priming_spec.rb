@@ -78,7 +78,7 @@ RSpec.describe Lain::Exec::Priming do
   describe Lain::Exec::Priming::ByProfile do
     # The call dir is made when the profile is chosen, and nothing else removes it before the call runs.
     it "removes the call's own tmpdir when the prime raises, and lets the error through" do
-      Dir.mktmpdir("lain-priming") do |dir|
+      in_tmpdir(prefix: "lain-priming") do |dir|
         call_dir = File.join(dir, "call").tap { Dir.mkdir(_1) }
         profile = Lain::Confine::Profile.new(name: :workspace, trace: false, write_dirs: [dir], call_tmpdir: call_dir)
         chosen = Struct.new(:profile) { def for(_request) = profile }.new(profile)
@@ -93,7 +93,7 @@ RSpec.describe Lain::Exec::Priming do
     end
 
     it "keeps the call's own tmpdir when the prime succeeds" do
-      Dir.mktmpdir("lain-priming") do |dir|
+      in_tmpdir(prefix: "lain-priming") do |dir|
         call_dir = File.join(dir, "call").tap { Dir.mkdir(_1) }
         profile = Lain::Confine::Profile.new(name: :workspace, trace: false, write_dirs: [dir], call_tmpdir: call_dir)
         chosen = Struct.new(:profile) { def for(_request) = profile }.new(profile)

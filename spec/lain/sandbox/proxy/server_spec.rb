@@ -388,8 +388,9 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
       wait_until(reason: "the place given back") { place? }
     end
 
-    { "client" => Socket, "upstream" => TCPSocket }.each do |side, kind|
-      it "ends both ways, with the place given back, when reading its #{side} fails out of hand" do
+    where(:side, :kind) { [["client", Socket], ["upstream", TCPSocket]] }
+    with_them do
+      it "ends both ways, with the place given back, when reading that side fails out of hand" do
         options[:connections] = 1
         allow_any_instance_of(described_class.const_get(:Tunnel)) # rubocop:disable RSpec/AnyInstance
           .to receive(:received).and_wrap_original do |received, from, buffer|
@@ -581,8 +582,9 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
       expect_refused(connect_to("#{host}:443"), 403, :judge_denied)
     end
 
-    [nil, true, :admitted, "admit"].each do |word|
-      it "refuses when it answers #{word.inspect}" do
+    where(:word) { [[nil], [true], [:admitted], ["admit"]] }
+    with_them do
+      it "refuses when it answers that word" do
         options[:first_contact] = ->(*, **) { word }
 
         expect_refused(connect_to("#{host}:443"), 403, :ungranted)
@@ -595,9 +597,19 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
       expect_refused(connect_to("#{host}:443"), 403, :failed)
     end
 
-    [NotImplementedError, SystemStackError, NoMemoryError, Async::Cancel, SecurityError, Interrupt,
-     SystemExit].each do |fault|
-      it "refuses when it raises #{fault}, and stops every call" do
+    where(:fault) do
+      [
+        [NotImplementedError],
+        [SystemStackError],
+        [NoMemoryError],
+        [Async::Cancel],
+        [SecurityError],
+        [Interrupt],
+        [SystemExit]
+      ]
+    end
+    with_them do
+      it "refuses when it raises, and stops every call" do
         options[:first_contact] = ->(*, **) { raise fault, "judge down" }
         paths = [call, a_call(call_id: "call-2")].map { server.listen(_1) }
         answered = answer(connect_to("#{host}:443"))
@@ -607,7 +619,7 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
           .to eq(["HTTP/1.1 403", [:failed], [true, true]])
       end
 
-      it "refuses when it raises #{fault}, and the call still closes" do
+      it "refuses when it raises, and the call still closes" do
         options[:first_contact] = ->(*, **) { raise fault, "judge down" }
 
         expect_refused(connect_to("#{host}:443"), 403, :failed)
@@ -707,8 +719,9 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
       expect_refused(client, 408, :timed_out, nil)
     end
 
-    [ArgumentError, SystemExit].each do |fault|
-      it "answers 403, and lists and journals it, when reading the request raises #{fault}" do
+    where(:fault) { [[ArgumentError], [SystemExit]] }
+    with_them do
+      it "answers 403, and lists and journals it, when reading the request raises that fault" do
         allow(Lain::Sandbox::Proxy::ConnectLine).to receive(:parse).and_raise(fault)
 
         expect_refused(connect_to("#{host}:443"), 403, :failed, nil)
@@ -949,9 +962,19 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
     expect(answer(connect_to("paste.example:443"))).to start_with("HTTP/1.1 403 ")
   end
 
-  [NotImplementedError, SystemStackError, NoMemoryError, SecurityError, Async::Cancel, Interrupt,
-   SystemExit].each do |fault|
-    it "goes on accepting when the journal raises #{fault}" do
+  where(:fault) do
+    [
+      [NotImplementedError],
+      [SystemStackError],
+      [NoMemoryError],
+      [SecurityError],
+      [Async::Cancel],
+      [Interrupt],
+      [SystemExit]
+    ]
+  end
+  with_them do
+    it "goes on accepting when the journal raises that fault" do
       options[:connections] = 0
       allow(journal).to receive(:<<).and_raise(fault)
 
@@ -959,8 +982,9 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
     end
   end
 
-  [RuntimeError, SystemExit, Async::Cancel].each do |fault|
-    it "answers a refusal the journal raised #{fault} for, and names that fault once" do
+  where(:fault) { [[RuntimeError], [SystemExit], [Async::Cancel]] }
+  with_them do
+    it "answers a refusal the journal raised it for, and names it once" do
       allow(journal).to receive(:<<).and_raise(fault)
       answered = Array.new(2) { answer(connect_to("paste#{_1}.example:443")) }
 
@@ -1211,8 +1235,9 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
       expect(answer(socket)).to eq("")
     end
 
-    [SecurityError, Interrupt, SystemExit].each do |fault|
-      it "closes when the journal raised #{fault} in a thread of the call" do
+    where(:fault) { [[SecurityError], [Interrupt], [SystemExit]] }
+    with_them do
+      it "closes when the journal raised it in a call's thread" do
         allow(journal).to receive(:<<).and_raise(fault)
         path = server.listen(call)
         answer(connect_to("paste.example:443", to: client(path)))
@@ -1514,8 +1539,9 @@ RSpec.describe Lain::Sandbox::Proxy::Server, :seam do
         expect(resolved).to eq(["16909060"])
       end
 
-      %w[1.example 0x7f.example].each do |name|
-        it "leaves the name #{name} to grant and first contact before it is resolved" do
+      where(:name) { [["1.example"], ["0x7f.example"]] }
+      with_them do
+        it "leaves that name to grant and first contact before it is resolved" do
           answers[name] = [public_address]
           named_request = Lain::Sandbox::Proxy::ConnectLine::Connect.new(host: name, port: 443)
 

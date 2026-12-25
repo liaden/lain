@@ -206,8 +206,9 @@ RSpec.describe Lain::Sandbox::FirstContact do
     end
 
     # The floor reads these as literals too, so the judge must not take them for names.
-    %w[134744072 0x08080808 8.8.2056].each do |shape|
-      it "parks #{shape}, which the floor reads as an address, without asking the judge or granting it" do
+    where(:shape) { [["134744072"], ["0x08080808"], ["8.8.2056"]] }
+    with_them do
+      it "parks that shape, which the floor reads as an address, without asking the judge or granting it" do
         expect(reach(shape)).to have_attributes(parked: true)
         expect([judge.asked, stored]).to eq([[], []])
       end
@@ -250,8 +251,9 @@ RSpec.describe Lain::Sandbox::FirstContact do
       expect(admitted).to be_empty
     end
 
-    %w[134744072 0x08080808 8.8.2056 203.0.113.9].each do |shape|
-      it "parks #{shape}, an address in any spelling the floor reads, and admits nothing" do
+    where(:shape) { [["134744072"], ["0x08080808"], ["8.8.2056"], ["203.0.113.9"]] }
+    with_them do
+      it "parks it, an address in any spelling, and admits nothing" do
         expect(reach(shape)).to have_attributes(parked: true)
         expect([judge.asked, stored, admitted]).to eq([[], [], []])
       end

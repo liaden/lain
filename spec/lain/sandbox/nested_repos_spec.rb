@@ -843,8 +843,9 @@ RSpec.describe Lain::Sandbox::NestedRepos do
         expect(vetting { plant("sub", "[core]\n\tbare = false\n") }).to eq({})
       end
 
-      %w[HEAD objects refs].each do |missing|
-        it "is not vetted when it lacks #{missing}" do
+      where(:missing) { [["HEAD"], ["objects"], ["refs"]] }
+      with_them do
+        it "is not vetted when it lacks that piece" do
           vetted = vetting do
             valid("sub", "[core]\n\tbare = false\n")
             FileUtils.rm_rf(File.join(root, "sub", ".git", missing))

@@ -126,7 +126,7 @@ RSpec.describe Lain::Sandbox::Environment do
     end
 
     def run(script, env)
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         home = File.join(File.realpath(dir), "home")
         FileUtils.mkdir_p(File.join(home, "app"))
         part = described_class.from(env, pass: %w[SKIP], paths:)

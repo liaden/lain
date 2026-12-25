@@ -385,7 +385,7 @@ RSpec.describe Lain::Exec::Local do
     end
 
     it "fails a command that opens /dev/tty at once on both arms, and writes nothing to the terminal" do
-      Dir.mktmpdir do |dir|
+      in_tmpdir do |dir|
         seen, written = on_a_pty(dir)
 
         expect(written).not_to include("LAIN-TTY-SCRIBBLE")
