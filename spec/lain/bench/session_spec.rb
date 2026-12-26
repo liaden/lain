@@ -260,7 +260,7 @@ RSpec.describe Lain::Bench::Session do
     let(:source) do
       Lain::Compaction::Source.new(
         need: Lain::Compaction::Need.new(byte_threshold: 3_000), hard_cap: 3_000, keep_last: 2, journal:,
-        cold: Lain::Compaction::Cold.new(cache_profile: { ttl: nil }, journal:), clock: -> { clock_at.first },
+        cold: Lain::Compaction::Cold.new(cache_profile: { ttl: nil }), clock: -> { clock_at.first },
         context_window: Lain::ContextWindow.new(windows: { "claude" => 10_000 }),
         strategy: Lain::Compaction::Source::Collapse.new(policy: Lain::Compaction::Strategy::Elide.new, name: arm)
       )

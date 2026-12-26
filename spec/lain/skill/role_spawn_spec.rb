@@ -640,7 +640,7 @@ RSpec.describe Lain::Skill::RoleSpawn do
       source = lambda do
         Lain::Compaction::Source.new(
           need: Lain::Compaction::Need.new(byte_threshold: 1_000_000),
-          cold: Lain::Compaction::Cold.new(cache_profile: Lain::CacheProfile::NO_CACHING, journal: []),
+          cold: Lain::Compaction::Cold.new(cache_profile: Lain::CacheProfile::NO_CACHING),
           hard_cap: 1_000_000, keep_last: 20, context_window: Lain::ContextWindow.new(windows: { "child" => 8192 })
         )
       end

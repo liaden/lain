@@ -54,7 +54,7 @@ RSpec.describe Lain::SessionRecord::Replay do
 
   def source(oracle:, need:, hard_cap:, journal: Lain::Channel::Null.instance)
     Lain::Compaction::Source.new(
-      need:, cold: Lain::Compaction::Cold.new(cache_profile: { ttl: 300 }, journal:), hard_cap:, keep_last: 2,
+      need:, cold: Lain::Compaction::Cold.new(cache_profile: { ttl: 300 }), hard_cap:, keep_last: 2,
       journal:, clock:, strategy: Lain::Compaction::Strategy::SummarizeConversation.new(oracle:)
     )
   end

@@ -74,7 +74,7 @@ RSpec.describe "a compaction summary laundering a tool result", :seam do
     span_tier = ->(definition) { Lain::Oracle::Model.new(definition:, provider:, model: "qwen3:4b", max_tokens: 512) }
     Lain::Compaction::Source.new(
       need: Lain::Compaction::Need.new(byte_threshold: 1),
-      cold: Lain::Compaction::Cold.new(cache_profile: Lain::CacheProfile::NO_CACHING, journal:),
+      cold: Lain::Compaction::Cold.new(cache_profile: Lain::CacheProfile::NO_CACHING),
       hard_cap: 1, keep_last: 2, journal:,
       strategy: Lain::CLI::CompactionStrategy.resolve("summarizing", tier: span_tier, journal:),
       context_window: Lain::ContextWindow.new(windows: { "qwen3" => 8192 })

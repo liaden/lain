@@ -304,7 +304,7 @@ RSpec.describe Lain::SessionRecord::Salvage do
       def handoff_source(provider)
         Lain::Compaction::Source.new(
           need: Lain::Compaction::Need.new(byte_threshold: 1_000_000),
-          cold: Lain::Compaction::Cold.new(cache_profile: Lain::CacheProfile::NO_CACHING, journal:),
+          cold: Lain::Compaction::Cold.new(cache_profile: Lain::CacheProfile::NO_CACHING),
           hard_cap: 1_000_000, keep_last: 20, journal:,
           fallback: Lain::Compaction::Source::Fallback.new(tier: -> { handoff_tier(provider) }),
           context_window: Lain::ContextWindow.new(windows: { "qwen3" => 8192 })

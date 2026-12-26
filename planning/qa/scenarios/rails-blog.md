@@ -387,7 +387,7 @@ tool turn, and a cut reply with no calls is the old text plus the notice. A scri
 `cache_read_input_tokens` from ollama's `prompt_eval_cached_count`, with `input_tokens` the rest: a frame of `prompt_eval_count 7353`
 and `prompt_eval_cached_count 6998` gives `input_tokens 355` and `cache_read_input_tokens 6998`, `total_input_tokens` 7353. Read the
 `turn_usage` and `request_sent` records of turn 2. An old server with no cached count reads 0 cached and the whole count as input.
-**No `cache_cold_confirmed` follows a turn that reported cached tokens**, so an idle chat on a warm prefix is not prepared as cold
+**A `compaction_prepared` after a turn that reported cached tokens reads `cache_state: presumed_cold`, never `cold`**, so an idle chat on a warm prefix is not prepared as cold
 (`session-and-window.md` §6's idle tick). And the HUD's cache countdown: ollama's profile has no time-to-live, so a warm turn
 publishes **no** cache deadline (no `cache` countdown in the HUD or status feed, and no deadline already in the past).
 

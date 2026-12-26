@@ -2598,7 +2598,7 @@ and is the one a grep for `include` misses). That is 53 classes, each with a dis
 `Epic::Gate::Adjudicator::GateEvidence`, `Epic::IssueTransition`, `Epic::StageTransition`,
 `Compaction::Source::CompactionDecision`, `Compaction::Source::CompactionPrepared`,
 `Compaction::Source::CompactionApplied`, `Compaction::Source::DerivationRefused`,
-`Compaction::Cold::CacheColdConfirmed`, `Supervisor::DrainTimedOut`, `Supervisor::Restart::Restarted`,
+`Supervisor::DrainTimedOut`, `Supervisor::Restart::Restarted`,
 `Supervisor::Restart::WorkspaceBlob`, `Middleware::RefuseUnpermitted::Refused`,
 `Tools::Subagent::Stagger::{Dispatched,Released}`, `Arm::DualLedger::LedgerTransition`,
 `CLI::FleetWindows::WindowsCapped`, `Improvement`, and the 2

@@ -3265,14 +3265,13 @@ RSpec.describe Lain::CLI::Wiring do
       cold = source_of(agent).instance_variable_get(:@cold)
       expect(cold).not_to be_cold
 
-      Sync { agent.ask("read it") }
+      converse(agent)
 
       expect(cold).to be_cold
-      # Provider::Mock carries NO_CACHING, so there is no TTL for an idle mark
-      # to compare against and each zero cache-read confirms on its own -- one
-      # per model round trip, and a tool-use turn makes two.
-      confirmations = journal.events.grep(Lain::Compaction::Cold::CacheColdConfirmed)
-      expect(confirmations.map(&:reason).uniq).to eq([:signal_only])
+      expect(decisions.last.cold).to be(true)
+      types = journal.events.grep(Lain::Telemetry::Journalable).map { |event| event.to_journal["type"] }
+      expect(types).to include("compaction_decision")
+      expect(types.grep(/\Acache_/)).to be_empty
     end
 
     # The live chat Context is deliberately NOT Ractor-shareable -- /model's

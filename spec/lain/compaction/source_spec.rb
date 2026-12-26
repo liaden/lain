@@ -323,7 +323,7 @@ RSpec.describe Lain::Compaction::Source do
 
   def context_naming(model) = Lain::Context.new(model:, max_tokens: 1024, system: "a system prompt")
 
-  def build_cold(ttl: 300) = Lain::Compaction::Cold.new(cache_profile: { ttl: }, journal:)
+  def build_cold(ttl: 300) = Lain::Compaction::Cold.new(cache_profile: { ttl: })
 
   def source(need: build_need, cold: build_cold, hard_cap: 1_000_000, **overrides)
     described_class.new(need:, cold:, hard_cap:, keep_last:, eager:, journal:, clock:, **overrides)

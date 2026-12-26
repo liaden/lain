@@ -259,7 +259,7 @@ RSpec.describe "a handoff when no cut can make room", :seam do
   def source(fallback:, keep_last: 20)
     Lain::Compaction::Source.new(
       need: Lain::Compaction::Need.new(byte_threshold: 1_000_000),
-      cold: Lain::Compaction::Cold.new(cache_profile: Lain::CacheProfile::NO_CACHING, journal:),
+      cold: Lain::Compaction::Cold.new(cache_profile: Lain::CacheProfile::NO_CACHING),
       hard_cap: 1_000_000, keep_last:, journal:, fallback:,
       context_window: Lain::ContextWindow.new(windows: { "qwen3" => 8192 })
     )
@@ -434,7 +434,7 @@ RSpec.describe "a handoff when no cut can make room", :seam do
       live = Lain::CLI::Backend.new(flags.merge(compact_strategy: arm), root: @root)
       built = Lain::Compaction::Source.new(
         need: Lain::Compaction::Need.new(byte_threshold: 1_000_000),
-        cold: Lain::Compaction::Cold.new(cache_profile: Lain::CacheProfile::NO_CACHING, journal:),
+        cold: Lain::Compaction::Cold.new(cache_profile: Lain::CacheProfile::NO_CACHING),
         hard_cap: 1_000_000, keep_last: 20, journal:,
         fallback: Lain::Compaction::Source::Fallback.new(tier: method(:handoff_tier)),
         strategy: Lain::CLI::Backend::SpanSummarizer.resolve(backend: live, options: { compact_strategy: arm }),
@@ -487,7 +487,7 @@ RSpec.describe "a handoff when no cut can make room", :seam do
       strategy = Lain::CLI::CompactionStrategy.resolve("elide-tools+summarize-conversation", tier: span_tier, journal:)
       Lain::Compaction::Source.new(
         need: Lain::Compaction::Need.new(byte_threshold: 1),
-        cold: Lain::Compaction::Cold.new(cache_profile: Lain::CacheProfile::NO_CACHING, journal:),
+        cold: Lain::Compaction::Cold.new(cache_profile: Lain::CacheProfile::NO_CACHING),
         hard_cap: 1, keep_last: 2, journal:, strategy:,
         fallback: Lain::Compaction::Source::Fallback.new(tier: method(:handoff_tier)),
         context_window: Lain::ContextWindow.new(windows: { "qwen3" => 8192 })
@@ -542,7 +542,7 @@ RSpec.describe "a handoff when no cut can make room", :seam do
       strategy = Lain::CLI::CompactionStrategy.resolve("elide-tools+summarize-conversation", tier: span_tier, journal:)
       Lain::Compaction::Source.new(
         need: Lain::Compaction::Need.new(byte_threshold: 1),
-        cold: Lain::Compaction::Cold.new(cache_profile: Lain::CacheProfile::NO_CACHING, journal:),
+        cold: Lain::Compaction::Cold.new(cache_profile: Lain::CacheProfile::NO_CACHING),
         hard_cap: 1, keep_last: 2, journal:, strategy:,
         fallback: Lain::Compaction::Source::Fallback.new(tier: method(:handoff_tier)),
         context_window: Lain::ContextWindow.new(windows: { "qwen3" => 8192 })

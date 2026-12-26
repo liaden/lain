@@ -44,7 +44,7 @@ RSpec.describe Lain::CLI::Repl::IdleCompaction, :seam do
   let(:source) do
     Lain::Compaction::Source.new(
       need: Lain::Compaction::Need.new(byte_threshold: 1_000_000, approaching_ratio: 0.9),
-      cold: Lain::Compaction::Cold.new(cache_profile: { ttl: nil }, journal:),
+      cold: Lain::Compaction::Cold.new(cache_profile: { ttl: nil }),
       hard_cap: 1_000_000, keep_last: 2, eager: Lain::Compaction::Source::NoSummaries, journal:, clock:,
       context_window: window, strategy: Lain::Compaction::Strategy::Summarizing.new(oracle: summarizer)
     )

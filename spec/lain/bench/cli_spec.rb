@@ -1129,7 +1129,7 @@ RSpec.describe Lain::Bench::CLI do
       lambda do |journal:, recorder:, worker_env:|
         source = Lain::Compaction::Source.new(
           need: Lain::Compaction::Need.new(byte_threshold: 1),
-          cold: Lain::Compaction::Cold.new(cache_profile: { ttl: 300 }, journal:),
+          cold: Lain::Compaction::Cold.new(cache_profile: { ttl: 300 }),
           hard_cap: 1_048_576, keep_last: 20, journal:
         )
         Lain::Bench::Harness::INSTRUMENTATION.call(journal:, recorder:, worker_env:)

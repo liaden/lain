@@ -379,8 +379,8 @@ exchange the ask would keep, is the finding: compare `compaction_prepared`'s kep
 
 1. Leave the chat at `you>` for 2 minutes. Type nothing.
 2. Read the journal. `compaction_prepared` appears with the cut it committed:
-   `jq -c 'select(.type=="compaction_prepared")' "$JOURNAL"`. Its `cache_state` is `cold` after a turn
-   journaled `cache_cold_confirmed`, and `presumed_cold` only when none did. `idle_seconds` is at least 120. `cut_digest` is the cut's content address (the `parent` a later cut names), not the `compaction_cut` record's `digest` field, which is the source turn. The 120 holds only for a provider with no cache TTL, as ollama is; with a TTL it is just past that TTL. Exactly **1** per head: a second tick over the same head makes no
+   `jq -c 'select(.type=="compaction_prepared")' "$JOURNAL"`. Its `cache_state` is `cold` when the last
+   `turn_usage` before it reads 0 cache-read (this provider has no TTL, so that 1 reading decides), and `presumed_cold` when it reads cached tokens. The prepare's own `compaction_decision` carries `cold: true` either way, so don't read it for this. `idle_seconds` is at least 120. `cut_digest` is the cut's content address (the `parent` a later cut names), not the `compaction_cut` record's `digest` field, which is the source turn. The 120 holds only for a provider with no cache TTL, as ollama is; with a TTL it is just past that TTL. Exactly **1** per head: a second tick over the same head makes no
    second record and no second summarizer call.
 3. Type a line. The reply starts with no summarizer wait, and `compaction_applied` follows with the
    same `cut_digest`. `compaction_prepared` then `compaction_applied` is the whole story; a prepared

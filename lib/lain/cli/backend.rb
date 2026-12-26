@@ -605,8 +605,7 @@ module Lain
       # @param cache_profile [Lain::CacheProfile] the CHAT provider's own, so
       #   {Compaction::Cold} compares idle time against a TTL that exists (a
       #   TTL-less provider confirms cold off the zero cache-read alone)
-      # @param journal [#<<] where the per-turn decision and the cold
-      #   confirmation land
+      # @param journal [#<<] where the per-turn decision lands
       # @param sink [Lain::Sink] where compaction reports what an operator has
       #   no other way to see: a `--compact-strategy` policy whose tier is
       #   DOWN, and a warranted compaction with nothing left to drop. It is
@@ -958,7 +957,7 @@ module Lain
       def compaction_source(cache_profile:, journal:, sink:)
         Compaction::Source.new(
           need: @compaction.need(DEFAULT_BYTE_THRESHOLD, book: context_window, model:),
-          cold: Compaction::Cold.new(cache_profile:, journal:),
+          cold: Compaction::Cold.new(cache_profile:),
           hard_cap: @compaction.cap || DEFAULT_HARD_CAP, keep_last: @compaction.keep || DEFAULT_KEEP_LAST,
           eager:, journal:, model:, price_book: COMPACTION_PRICES, context_window:, sink:, fallback:,
           strategy: SpanSummarizer.resolve(backend: self, options: @compaction.to_options, sink:)

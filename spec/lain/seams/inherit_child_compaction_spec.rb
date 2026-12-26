@@ -164,7 +164,7 @@ module InheritChildCompactionSeam
     def handing_off(journal, threshold: 1_000_000, keep_last: 20)
       Lain::Compaction::Source.new(
         need: Lain::Compaction::Need.new(byte_threshold: threshold),
-        cold: Lain::Compaction::Cold.new(cache_profile: Lain::CacheProfile::NO_CACHING, journal:),
+        cold: Lain::Compaction::Cold.new(cache_profile: Lain::CacheProfile::NO_CACHING),
         hard_cap: threshold, keep_last:, journal:, context_window: @window, strategy: collapse(journal),
         fallback: Lain::Compaction::Source::Fallback.new(tier: -> { handoff_tier })
       )

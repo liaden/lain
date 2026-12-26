@@ -22,30 +22,10 @@ module Lain
     # semantics for a provider that has none would mean this detector simply
     # never fires for that arm.
     class Cold
-      # Which path confirmed the cache cold: `:idle_confirmed` for
-      # idle-past-TTL corroborated by a zero cache-read, `:signal_only` for a
-      # TTL-less provider's zero cache-read confirming on its own.
-      REASONS = %i[idle_confirmed signal_only].freeze
-
-      CacheColdConfirmed = Data.define(:reason) do
-        include Telemetry::Journalable
-
-        def initialize(reason:)
-          unless REASONS.include?(reason)
-            raise ArgumentError, "reason must be one of #{REASONS.inspect}, got #{reason.inspect}"
-          end
-
-          super
-        end
-      end
-
       # @param cache_profile [Hash] a provider's `#cache_profile`;
       #   only `:ttl` is read here.
-      # @param journal [#<<] where the cold confirmation lands; the Null
-      #   channel by default, so no caller guards `if journal`.
-      def initialize(cache_profile:, journal: Channel::Null.instance)
+      def initialize(cache_profile:)
         @ttl = cache_profile[:ttl]
-        @journal = journal
         @pending = false
         @cold = false
       end
@@ -87,7 +67,7 @@ module Lain
       def observe(turn_usage)
         return cancel! if cache_read_input_tokens(turn_usage).positive?
 
-        confirm!(ttl? ? :idle_confirmed : :signal_only) if @pending || !ttl?
+        confirm! if @pending || !ttl?
       end
 
       private
@@ -99,10 +79,9 @@ module Lain
 
       def ttl? = !@ttl.nil? && !@ttl.zero?
 
-      def confirm!(reason)
+      def confirm!
         @pending = false
         @cold = true
-        @journal << CacheColdConfirmed.new(reason:)
       end
 
       def cancel!
