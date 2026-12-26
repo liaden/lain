@@ -1,6 +1,7 @@
 # Small fixes from the state-machine research
 
-status: draft
+status: in-progress
+base: 16ba7ddf60a265a3ec19fd6ebb36aa027ea84467
 commit-mode: orchestrator-commits
 language: ruby
 panel: Linus Torvalds, Jeremy Evans, Sandi Metz, Richard Schneeman, Aaron Patterson (the Ruby roster in
@@ -455,3 +456,13 @@ it.
 - Manual: the 2 QA scenarios edited in T4, at the next `/manual-qa` round.
 
 ## Execution log
+
+- Run started 2026-12-26. Base main at 16ba7ddf60a265a3ec19fd6ebb36aa027ea84467. No `lib/` file the cards touch changed since the Grounding SHA; 15 of the cards' spec files moved by a few lines in the spec clean-up, and the cited lines were re-checked (`issue_actor_spec.rb:2038`, `:1903`, `progress_spec.rb:26`, `agent_states_spec.rb:125` still hold).
+- Start state: nothing staged; the user's 13 modified tracked files and the untracked planning paths left alone; worktree nyotes/implement-readiness at ~/w/ir left alone. Snapshots in the session scratchpad, smf/start-*.txt.
+- Hook, agent checks, ratchet list, build outputs, locks and the wait-quiet pattern are unchanged from the sandbox-first run's log (planning/specs/sandbox-first-boundary.md, Execution log). Ruby 4.1.0.
+- Landings hold `~/.local/state/lain/locks/suite.lock`, then `tmp/gate.lock` and `tmp/suite.lock`, with `LAIN_SUITE_LOCK_HELD=1` only for the landing's own hook.
+- Worktree prefix: tmp/worktrees/smf-T<id>, branch card/smf-T<id>, TMPDIR=$HOME/tmp/lain/smf-T<id>.
+- Memory 15 GB, 13 available, load 0.4 on 16 cores: at most 6 agents at once, landing counted as 1.
+- No path needs user approval.
+
+### Events
