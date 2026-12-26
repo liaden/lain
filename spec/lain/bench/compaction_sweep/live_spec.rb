@@ -340,9 +340,10 @@ RSpec.describe Lain::Bench::CompactionSweep::Live do
     let(:count_url) { "https://api.anthropic.com/v1/messages/count_tokens" }
     let(:messages_url) { "https://api.anthropic.com/v1/messages" }
     let(:counter) { Lain::Provider::HTTP::PriceTierGuard::LateCounter.new }
+    let(:crossings) { [] }
     let(:provider) do
       guard = [Lain::Provider::HTTP::PriceTierGuard,
-               { prices: book, counter:, hold:, journal: Lain::Channel::Null.instance, mode: :ask }]
+               { prices: book, counter:, hold:, journal: crossings, mode: :ask }]
       counter.bind(Lain::Provider::Anthropic.new(api_key: "test", http_middleware: [guard]))
     end
 
@@ -384,6 +385,23 @@ RSpec.describe Lain::Bench::CompactionSweep::Live do
 
       expect(sent).to have_been_requested.times(4)
       expect(report).not_to include("stopped")
+    end
+
+    describe "over the same session at 2 journal paths" do
+      let(:copy) { File.join(tmp, "copy.ndjson").tap { FileUtils.cp(session, _1) } }
+      let(:sweep) do
+        Lain::Bench::CompactionSweep.new(journals: [session, copy], arms:, price_as: model, budget: 100_000_000)
+      end
+
+      it "asks each lane's backstop about the crossing body an earlier lane already sent" do
+        counts([])
+        replies
+
+        report = Sync { live(provider:, hold:).run }
+
+        expect(crossings.map(&:decision)).to eq(%i[approve approve])
+        expect(report).not_to include("stopped")
+      end
     end
 
     describe "over a session whose fourth and fifth requests cross" do

@@ -270,6 +270,40 @@ RSpec.describe Lain::Provider::HTTP::PriceTierGuard do
     end
   end
 
+  describe "a hold rebound between requests" do
+    let(:approving_queue) do
+      Struct.new(:asked) { def ask_decision(decision) = (asked << decision) && true }
+    end
+
+    def lane = approving_queue.new([])
+
+    it "asks the later lane about a body an earlier lane already sent, and journals it for that lane" do
+      stub_messages
+      first = lane
+      second = lane
+      unscripted = described_class::Hold.new.tap { _1.bind(first, carry: false) }
+      connection = build_connection(counter: counter(104_000), hold: unscripted)
+
+      connection.post("/v1/messages", near_tier)
+      unscripted.bind(second, carry: false)
+      connection.post("/v1/messages", near_tier)
+
+      expect([first.asked.size, second.asked.size]).to eq([1, 1])
+      expect(journal.map(&:decision)).to eq(%i[approve approve])
+    end
+
+    it "answers a Faraday retry of the same body under one binding once, journaling it once" do
+      stub_messages({ status: 529, body: "{}", headers: { "Content-Type" => "application/json" } }, ok)
+      only = lane
+      unscripted = described_class::Hold.new.tap { _1.bind(only, carry: false) }
+
+      build_connection(counter: counter(104_000), hold: unscripted, max_retries: 1).post("/v1/messages", near_tier)
+
+      expect(only.asked.size).to eq(1)
+      expect(journal.size).to eq(1)
+    end
+  end
+
   it "lets a defect in counting propagate rather than reading it as an uncountable prompt" do
     stub_messages
     broken = ->(_body) { raise NoMethodError, "undefined method 'fetch' for nil" }

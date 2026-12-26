@@ -34,10 +34,14 @@ module Lain
         # approval queue and the chat's channel exist. Bound to no queue, as a
         # headless run is, it refuses.
         class Hold
+          # @return [Integer] bumped by each {#bind}, so a guard's remembered answers stay with their binding
+          attr_reader :generation
+
           def initialize
             @approved = Set.new
             @notices = Channel::Null.instance
             @carry = true
+            @generation = 0
           end
 
           # @param queue [#ask_decision, nil] nil when no human is attached
@@ -50,6 +54,7 @@ module Lain
             @queue = queue
             @notices = notices
             @carry = carry
+            @generation += 1
           end
 
           # @param model [String]
@@ -193,15 +198,17 @@ module Lain
           return if dumped.bytesize / BYTES_PER_TOKEN < price.tiers.first.above_prompt_tokens * NEAR
 
           digest = Canonical.digest_bytes(dumped)
-          verdict = @verdicts.fetch(digest) { remember(digest, judged(body, price, digest)) }
+          key = [@hold.generation, digest]
+          verdict = @verdicts.fetch(key) { remember(key, judged(body, price, digest)) }
           raise Refused, verdict.refusal unless verdict.sends?
         end
 
-        # A body that sends is kept, so a retry is neither asked about nor
-        # shown again; a refused one is judged afresh. A human's approval
-        # stands for its model across the whole chat, through the {Hold}.
-        def remember(digest, verdict)
-          @verdicts[digest] = verdict if verdict.sends?
+        # A body that sends is kept for its binding, so a retry is neither
+        # asked about nor shown again, while a later binding's queue is still
+        # asked; a refused one is judged afresh. A human's approval stands
+        # for its model across the whole chat, through the {Hold}.
+        def remember(key, verdict)
+          @verdicts[key] = verdict if verdict.sends?
           @hold.approve(verdict.model) if verdict.approved?
           verdict
         end
