@@ -381,10 +381,25 @@ Added 2026-11-25, from the phase 6 fixes run's landing hooks. Each was red in a 
 - `exe/lain-pane exits with the status the spawner relays, under a pty, from a real spawner` (spec/lain/lain_pane_spec.rb; 2026-11-25, got `[0, "fallback 3"]` because the real spawner did not answer in time; green alone in the card's tree and 3 of 3 alone on the base)
 - `StreamingUpstream a stream that stops emitting without closing leaves the client waiting after the chunks it did send` (spec/lain/seams/streaming_upstream_spec.rb; 2026-11-25, `Net::ReadTimeout` expected; green alone and 3 of 3 on the base)
 
+Added 2026-12-25, from the spec clean-up run's closing suite at 12 workers. Each was red there, green alone, and 3 of 3 green
+by file on the same tree, which no card of that run touched:
+
+- `exe/lain-pane execs the fallback with SIGHUP no longer ignored` (spec/lain/lain_pane_spec.rb)
+- `bin/lain-vm passes group 1 of 6 of its host test against real git with fake limactl and ssh` and `... group 3 of 6 ...`
+  (spec/lain/lain_vm_spec.rb, 1 worker)
+
 ### Retired flakes, with the fix that ended each
 
 Keep a retired name here so a later red under it reads as a regression, not as a known flake.
 
+- 2026-12-25, fixed by 170a0dcf9, each listed only in that run's plan log until then:
+  `Lain::Sandbox::Proxy::Server ... leaves no descriptor and no thread of a call that spent its socket where a shutdown is refused`
+  (a bystander that ended mid-wait read as a leak; the check now compares descriptors by number and target);
+  `... attached to a live editor sends what was queued before a stop, never ending the stream under it, and reports no death`
+  (a late render asked nvim for buffer -1);
+  `... starts a tmux server that holds no descriptor of the file its caller was handed` (an fd closed between the listing and
+  the readlink); and `Lain::Daemon::Spawner::PaneListener a pane request starts no program for a client that hangs up before
+  it acknowledges the pid` (ESRCH reading the stat of a reaped pid).
 - 2026-12-25: `the deletion map booting without a capability still loads with disclosure_sweep and everything it forces removed` (a STARVED sighting). The row went with the tool-disclosure arms, so the name cannot red again.
 - 2026-12-25: `Lain::Bench::CLI#arms_report under --confine reader with --confine workspace hands every arm's tools a sandbox with the workspace switch on, and says so in the report` (listed 2026-10-28). The example went with the `--confine reader` arm, so the name cannot red again.
 - 2026-12-25: `Lain::CLI::FleetWindows against a real tmux server reports the window whose command a real tmux pane could not run` (listed 2026-11-24), fixed by bc676b7a3. A red under this name again is a regression.
