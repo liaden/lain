@@ -3018,6 +3018,19 @@ RSpec.describe Lain::Tools::Subagent do
         expect(records.last.turns).to be > 2
       end
 
+      it "starts the count over when the child is asked to shorten its answer" do
+        path = write("notes.txt", "hello")
+        oversized = "narration " * ((Lain::Tools::Subagent::ANSWER_BOUND.limit / 10) + 1)
+        usage = Lain::Usage.new(input_tokens: 500, output_tokens: 20)
+        provider = mock(tool_response(["r1", "read_file", { "path" => path }], usage:),
+                        text_response(oversized, usage:), text_response("short", usage:))
+
+        build_subagent(provider:, telemetry:).call({ "prompt" => "read it" }, invocation)
+
+        records = telemetry.drain.grep(Lain::Telemetry::ChildProgress).select(&:occupancy)
+        expect(records.map(&:iterations)).to eq([1, 2, 1])
+      end
+
       it "publishes a fill that is current from the first assistant turn on" do
         records = accounted(first: 500, second: 800)
 

@@ -43,8 +43,8 @@ module Lain
     # child costs one task line rather than fifteen. A reader folds them onto
     # one row by `spawn`, which is what makes the omissions safe.
     #
-    # `iterations` is how many model calls the child has paid for, `occupancy` how full its own
-    # window was at the last of them, and `ceiling` the iterations it may take. `turns` counts
+    # `iterations` is the child's own count for its current ask, `occupancy` how full its own
+    # window was at its last payment, and `ceiling` the iterations it may take. `turns` counts
     # promoted turns, prompt and tool results included, so it cannot be set against a ceiling.
     # They ride a record of their own because a child's payments go to the session file, never
     # to the tee a status line reads.

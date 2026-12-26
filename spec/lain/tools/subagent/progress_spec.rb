@@ -8,7 +8,7 @@ RSpec.describe Lain::Tools::Subagent::Progress do
                                    usage: { "input_tokens" => 5 })
   end
 
-  def child(occupancy:) = instance_double(Lain::Agent, occupancy:)
+  def child(occupancy:, iterations: 1) = instance_double(Lain::Agent, occupancy:, iterations:)
 
   describe "#accounted_by" do
     it "passes every record to the journal, and tells the live views only of a payment" do
@@ -23,16 +23,20 @@ RSpec.describe Lain::Tools::Subagent::Progress do
       expect(tee.map { [_1.iterations, _1.occupancy, _1.ceiling] }).to eq([[1, 0.25, 9]])
     end
 
-    it "counts one iteration per payment" do
-      progress = described_class.new(spawn: "blake3:spawn", tee:, ceiling: 9).measuring { child(occupancy: 0.1) }
+    it "carries the child's own count, so a 2nd ask of the same child starts over" do
+      agent = child(occupancy: 0.1)
+      progress = described_class.new(spawn: "blake3:spawn", tee:, ceiling: 9).measuring { agent }
 
-      3.times { progress.accounted_by(journal) << payment }
+      [4, 2].each do |count|
+        allow(agent).to receive(:iterations).and_return(count)
+        progress.accounted_by(journal) << payment
+      end
 
-      expect(tee.map(&:iterations)).to eq([1, 2, 3])
+      expect(tee.map(&:iterations)).to eq([4, 2])
     end
 
     it "publishes a record with no occupancy where the window book cannot size the model" do
-      agent = instance_double(Lain::Agent)
+      agent = instance_double(Lain::Agent, iterations: 1)
       allow(agent).to receive(:occupancy).and_raise(Lain::ContextWindow::UnknownModel, "no such model")
       progress = described_class.new(spawn: "blake3:spawn", tee:, ceiling: 9).measuring { agent }
 
@@ -42,7 +46,7 @@ RSpec.describe Lain::Tools::Subagent::Progress do
     end
 
     it "publishes a record with no occupancy where the book answers a non-positive window" do
-      agent = instance_double(Lain::Agent)
+      agent = instance_double(Lain::Agent, iterations: 1)
       allow(agent).to receive(:occupancy).and_raise(ArgumentError, "window must be positive")
       progress = described_class.new(spawn: "blake3:spawn", tee:, ceiling: 9).measuring { agent }
 
