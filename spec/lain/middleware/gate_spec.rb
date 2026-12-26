@@ -146,7 +146,7 @@ RSpec.describe Lain::Middleware::Gate do
     end
 
     it "passes an effect that names no tool" do
-      effect = Lain::Effect::ModelCall.new(request: nil)
+      effect = BareEffect.new
 
       _, reached = through(described_class.new(denied_tools: Set["safe"]), effect, tool: nil)
 

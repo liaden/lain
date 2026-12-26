@@ -191,8 +191,8 @@ RSpec.describe Lain::Middleware::Sensitivity do
       end
     end
 
-    it "passes a ModelCall, which names no path at all" do
-      effect = Lain::Effect::ModelCall.new(request: nil)
+    it "passes an effect that names no tool, and so no path" do
+      effect = BareEffect.new
 
       expect(through(layer, effect).last).to eq([effect])
     end

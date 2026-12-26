@@ -217,7 +217,7 @@ RSpec.describe Lain::Effect::Handler do
     end
 
     it "refuses loudly an effect that is not a tool call, rather than dropping it" do
-      declined = Lain::Effect::ModelCall.new(request: :req)
+      declined = BareEffect.new
       expect { handler.call(env_for(declined)) }.to raise_error(Lain::Effect::Handler::UnhandledEffect)
     end
   end

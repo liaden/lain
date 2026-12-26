@@ -599,8 +599,8 @@ never carries a cut's replacement text.
 
 ## Effects, handlers, Gate, and Middleware
 
-A tool call or model call is built as an `Effect`: frozen `Data` values in `lib/lain/effect.rb`
-(`Effect::ToolCall`, `Effect::ModelCall`, `Effect::Approval`). An `Effect::Handler`
+A tool call is built as an `Effect`: frozen `Data` values in `lib/lain/effect.rb`
+(`Effect::ToolCall`, `Effect::Approval`). An `Effect::Handler`
 (`lib/lain/effect/handler.rb`) interprets it.
 
 **There are 2 interpreters and they do not compose.** `Effect::Handler::Live`

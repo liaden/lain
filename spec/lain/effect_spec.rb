@@ -5,7 +5,7 @@ require "json"
 RSpec.describe Lain::Effect do
   let(:tool_call) { Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "echo", input: { text: "hi" }) }
   let(:approval) { Lain::Effect::Approval.new(effect: tool_call) }
-  let(:model_call) { Lain::Effect::ModelCall.new(request: :some_request) }
+  let(:bare) { BareEffect.new }
 
   describe "ToolCall#command" do
     def call(input) = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input:)
@@ -27,18 +27,13 @@ RSpec.describe Lain::Effect do
     it "answers tool_call? true only for a ToolCall" do
       expect(tool_call.tool_call?).to be(true)
       expect(approval.tool_call?).to be(false)
-      expect(model_call.tool_call?).to be(false)
+      expect(bare.tool_call?).to be(false)
     end
 
     it "answers approval? true only for an Approval" do
       expect(approval.approval?).to be(true)
       expect(tool_call.approval?).to be(false)
-      expect(model_call.approval?).to be(false)
-    end
-
-    it "a bare effect kind (ModelCall) answers both predicates false" do
-      expect(model_call.tool_call?).to be(false)
-      expect(model_call.approval?).to be(false)
+      expect(bare.approval?).to be(false)
     end
   end
 
@@ -46,7 +41,6 @@ RSpec.describe Lain::Effect do
     it "is a frozen Data value" do
       expect(tool_call).to be_frozen
       expect(approval).to be_frozen
-      expect(model_call).to be_frozen
     end
 
     it "interns tool_use_id and name as frozen Strings" do

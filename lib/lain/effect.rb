@@ -61,12 +61,6 @@ module Lain
       nil
     end
 
-    # Holds a provider-neutral {Lain::Request}, so the same effect replays
-    # against a different provider without the loop knowing which.
-    ModelCall = Data.define(:request) do
-      include Kind
-    end
-
     # The SECOND route into {Lain::Middleware::Gate}. Most gating is
     # tier-based and needs no wrapper -- a tool answers
     # {Lain::Tool#requires_approval?} for itself. This marks ONE call for

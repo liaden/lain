@@ -237,7 +237,7 @@ RSpec.describe Lain::Sensitivity::Policy do
       wrapped = Lain::Effect::Approval.new(effect: call("read_file", { "path" => ".env" }))
 
       expect(policy.gates?(wrapped, cwd:)).to be(false)
-      expect(policy.gates?(Lain::Effect::ModelCall.new(request: nil), cwd:)).to be(false)
+      expect(policy.gates?(BareEffect.new, cwd:)).to be(false)
     end
   end
 
@@ -431,7 +431,7 @@ RSpec.describe Lain::Sensitivity::Policy do
     # on the dispatch path invites a `rescue` answering "not denied", which is
     # this boundary failing OPEN.
     it "answers nil rather than raising for an effect that names no tool" do
-      expect(policy.denial(Lain::Effect::ModelCall.new(request: nil), cwd:)).to be_nil
+      expect(policy.denial(BareEffect.new, cwd:)).to be_nil
     end
 
     describe "an Approval wrapper" do

@@ -77,7 +77,7 @@ RSpec.describe Lain::Middleware::ValidInput do
   end
 
   it "passes an effect that is not a tool call" do
-    effect = Lain::Effect::ModelCall.new(request: nil)
+    effect = BareEffect.new
 
     expect(through(effect).last).to eq([effect])
   end

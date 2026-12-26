@@ -843,8 +843,8 @@ module Lain
       def denial(effect, cwd:, named: nil)
         _ = named
         call = self.class.unwrapped(effect)
-        # {.path_in} reads `effect.name`, which a {Effect::ModelCall} has not
-        # got. Without this guard the boundary raises NoMethodError on the
+        # {.path_in} reads `effect.name`, which an effect kind that names no tool
+        # has not got. Without this guard the boundary raises NoMethodError on the
         # synchronous dispatch path, and the repair a crash there invites is a
         # `rescue` answering "not denied" -- this class failing OPEN to quiet an
         # exception, which is the worst shape a security control can take.
