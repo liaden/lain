@@ -136,6 +136,15 @@ RSpec.describe Lain::Chores::Queue, :seam do
     expect(File.readlines(file, chomp: true)[1].scan("-->").size).to eq(1)
   end
 
+  it "refuses to finish with a state that is not an end, naming the item and the state" do
+    claimed = queue.claim(queue.open.first)
+    before = File.binread(file)
+
+    expect { queue.finish(claimed, outcome: :claimed, note: "n") }
+      .to raise_error(Lain::Chores::Queue::NotAnEnd, /fix the thing.*:claimed/)
+    expect(File.binread(file)).to eq(before)
+  end
+
   it "keeps the file mode through a rewrite" do
     File.chmod(0o640, file)
     queue.claim(queue.open.first)

@@ -15,6 +15,16 @@ module Lain
         def initialize(item) = super("the chore #{item.text.inspect} is taken, or its line is gone")
       end
 
+      # A finish is the last write an item gets, so only an end state may be written by it.
+      class NotAnEnd < Error
+        def initialize(item, state)
+          super("the chore #{item.text.inspect} cannot finish as #{state.inspect}, which is not an end state")
+        end
+      end
+
+      ENDS = %i[done failed].freeze
+      private_constant :ENDS
+
       # The file holds bytes that are not text.
       class Unreadable < Error
         def initialize(path) = super("#{path} is not valid UTF-8, so its chores cannot be read")
@@ -68,7 +78,10 @@ module Lain
       # @param outcome [Symbol] :done or :failed
       # @param note [String] the session path, landed sha or failure, kept in the line's comment
       # @raise [Taken] when the item is no longer claimed in the file
+      # @raise [NotAnEnd] when the outcome is neither :done nor :failed
       def finish(item, outcome:, note:)
+        raise NotAnEnd.new(item, outcome) unless ENDS.include?(outcome)
+
         rewrite(item, method(:live?)) do |found|
           finished = found.with(state: outcome, claim: nil)
           [finished, finished.line(note: comment_safe(note))]
