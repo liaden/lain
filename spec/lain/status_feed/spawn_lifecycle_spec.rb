@@ -253,6 +253,14 @@ RSpec.describe Lain::StatusFeed::SpawnLifecycle do
     end
   end
 
+  describe ".from_body" do
+    it "reads a raw body Hash" do
+      lifecycle = described_class.from_body({ "lifecycle" => "failed" })
+
+      expect([lifecycle.terminal?, lifecycle.failed?]).to eq([true, true])
+    end
+  end
+
   describe "shareability" do
     it "is Ractor.shareable?" do
       lifecycle = described_class.new(record({ "text" => "actor stopped", "lifecycle" => "stopped" }))

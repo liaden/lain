@@ -1692,6 +1692,72 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
       git(repo, "update-ref", "refs/lain/owned/heads/lain/issue/demo/a", git(repo, "rev-parse", "main"))
     end
 
+    def noted(spawn, head, lifecycle, said)
+      Lain::Telemetry::Message.new(digest: digest("#{spawn.digest}-#{lifecycle}"), kind: :message, from: nil,
+                                   to: nil, payload: { "lifecycle" => lifecycle, "text" => said },
+                                   causal_parents: [spawn.digest, digest(head)].sort, correlation: nil)
+    end
+
+    def tasked(task)
+      spawned(described_class::ROLE).then do |spawn|
+        spawn.with(payload: spawn.payload.merge("task" => Lain::Canonical.digest(task)))
+      end
+    end
+
+    def settled_after_its_task(spawn, task)
+      [turn("r", nil, "user", [text(task)]),
+       turn("a1", "r", "assistant", [called("t1", "todo_write", { "todos" => todos }),
+                                     called("q1", "ask_human", { "question" => "which total?" })]),
+       turn("u1", "a1", "user", [answered("q1", "the net one")]),
+       turn("a2", "u1", "assistant", [text(last_text)]),
+       noted(spawn, "a2", "settled", "the answer")]
+    end
+
+    it "briefs a paused actor as waiting out a usage limit, not as ended" do
+      spawn = spawned(described_class::ROLE)
+      journaled(spawn, turn("o1", nil, "assistant", [text(last_text)]),
+                noted(spawn, "o1", "paused", "paused"),
+                Lain::Telemetry::RunInterrupted.new(head: digest("o1"), reason: :quota, paused: true,
+                                                    spawn: spawn.digest))
+
+      section = attempt_section(brief_of(relaunched))
+      expect(section).to include("run stopped (quota), waiting out a usage limit")
+      expect(section).not_to include("run ended (paused)")
+    end
+
+    it "briefs a settled actor that was never stopped as having no recorded stop" do
+      task = "orchestrate the issue"
+      spawn = tasked(task)
+      journaled(spawn, *settled_after_its_task(spawn, task),
+                turn("a3", "a2", "assistant", [text("A newer turn under the task.")]))
+
+      section = attempt_section(brief_of(relaunched))
+      expect(section).to include(described_class::EarlierAttempts::NO_STOP, "> A newer turn under the task.")
+      expect(section).not_to include("run ended (settled)")
+    end
+
+    it "briefs from the settled note's head when its task root was recorded before its spawn" do
+      task = "orchestrate the issue"
+      spawn = tasked(task)
+      root, *after = settled_after_its_task(spawn, task)
+      journaled(root, spawn, *after)
+
+      attempt = attempts.call(["issue.demo.a.1"]).of(described_class::ROLE)
+      expect([attempt.stop, attempt.last_text]).to eq([described_class::EarlierAttempts::NO_STOP, last_text])
+      expect(attempt.todos.map(&:content)).to eq(["wire the refund", "total the lines"])
+      expect(attempt.answered.map { [_1.question, _1.answer] }).to eq([["which total?", "the net one"]])
+    end
+
+    where(:mark, :role) { [%w[stopped issue_orchestrator], %w[failed test_engineer]] }
+    with_them do
+      it "still ends an attempt on its terminal mark, and names it" do
+        spawn = spawned(role)
+        journaled(spawn, turn("o1", nil, "assistant", [text(last_text)]), noted(spawn, "o1", mark, "over"))
+
+        expect(attempts.call(["issue.demo.a.1"]).of(role).stop).to eq("run ended (#{mark}): over")
+      end
+    end
+
     # git prints a subject as raw bytes, and a dash a model writes is not ASCII.
     it "lists a kept commit whose subject is not ASCII" do
       kept_branch(%w[one], subject: ->(_) { "total the café lines — properly" })
@@ -2150,6 +2216,26 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor::EarlierAttempts do
                        ended(spawn, "u2", lifecycle: "stopped", text: "actor stopped"))
 
       expect(read(records).of(role).answered.map(&:question)).to eq(%w[first? second?])
+    end
+
+    it "takes a settled note after a pause as the run having come back" do
+      spawn = spawned("s")
+      records = parsed(spawn, turn("a1", nil, "assistant", [text("before")]), interrupted(spawn, "a1", paused: true),
+                       turn("a2", "a1", "assistant", [text("after")]),
+                       ended(spawn, "a2", lifecycle: "settled", text: "the answer"))
+
+      attempt = read(records).of(role)
+      expect([attempt.stop, attempt.last_text]).to eq([described_class::NO_STOP, "after"])
+    end
+
+    it "takes a pause after a settled note as the stop, walked from the pause head" do
+      spawn = spawned("s")
+      records = parsed(spawn, turn("a1", nil, "assistant", [text("before")]),
+                       ended(spawn, "a1", lifecycle: "settled", text: "the answer"),
+                       turn("a2", "a1", "assistant", [text("after")]), interrupted(spawn, "a2", paused: true))
+
+      attempt = read(records).of(role)
+      expect([attempt.stop, attempt.last_text]).to eq(["run stopped (quota), waiting out a usage limit", "after"])
     end
 
     it "walks past a pause the run resumed from, and names no stop when nothing ended it" do

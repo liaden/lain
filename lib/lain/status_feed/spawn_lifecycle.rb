@@ -40,6 +40,15 @@ module Lain
       # yet" apart from "something happened that this object does not know".
       MARKS = [LAUNCHED, SETTLED, PAUSED, STOPPED, FAILED].freeze
 
+      Body = Data.define(:body)
+      private_constant :Body
+
+      # For a reader holding a record's body as a Hash and no record.
+      #
+      # @param body [Hash]
+      # @return [SpawnLifecycle]
+      def self.from_body(body) = new(Body.new(body))
+
       # @return [String, Symbol, nil] the `"lifecycle"` value the record's body
       #   carried, when that value falls outside {MARKS}; {UNMARKED} for a
       #   completion with a `"result"` and no mark. nil when the body carried a

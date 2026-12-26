@@ -334,9 +334,6 @@ module Lain
       # instead of Channel events. Plain text on purpose: the sink may be a
       # terminal or a buffer, and neither wants ANSI invented here.
       class View
-        Body = Data.define(:body)
-        private_constant :Body
-
         REASON_WIDTH = 120
 
         # @param record [Telemetry::Message] one admitted message record
@@ -390,7 +387,7 @@ module Lain
         # does; only the answer tells them apart.
         def lifecycle_of(payload)
           mark = payload["lifecycle"]
-          answered = StatusFeed::SpawnLifecycle.new(Body.new(payload)).finished?
+          answered = StatusFeed::SpawnLifecycle.from_body(payload).finished?
           answered && mark == StatusFeed::SpawnLifecycle::STOPPED ? "done" : mark
         end
 

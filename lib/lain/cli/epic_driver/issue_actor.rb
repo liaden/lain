@@ -399,7 +399,7 @@ module Lain
         end
 
         # Each role's newest spawn in an issue's lanes, read from the chat's session records: the `message`
-        # spawn that names the lane, the `run_interrupted` or lifecycle `message` that ended it, and the
+        # spawn that names the lane, the `run_interrupted` or terminal-mark `message` that ended it, and the
         # `child_turn` records its chain is walked through from the head that ending names. A spawn nothing
         # ended, as a killed process leaves it, is walked from the root turn its `task` digest names to the
         # newest turn below it. The child's words stay in its own `child_turn` records; they are read here,
@@ -449,18 +449,20 @@ module Lain
                                answered: answered(chain.reverse)))
           end
 
-          # A pause is not an ending: the run resumes after it. It is the stop only when the newest turn the
-          # attempt recorded is not after it, so the run never came back.
+          # Neither a pause nor a settled turn is an ending. A pause is the stop only while nothing shows the run
+          # came back: no later settled note, and no newer turn. A settled note's head stands in for the walk
+          # when a relaunch on an identical task left the task root recorded before this spawn.
           def where_it_stopped(spawn, later)
             digest = spawn["digest"]
             ending = later.select { ended?(_1, digest) }.last
             return [ending, head(ending, digest)] unless ending.nil?
 
             walked = newest_below_task(spawn, later)
-            pause = later.select { paused?(_1, digest) }.last
-            return [nil, walked] if pause.nil? || after?(walked, pause, later)
+            last_interim = later.reverse_each.find { paused?(_1, digest) || settled?(_1, digest) }
+            return [nil, walked || head(last_interim, digest)] unless last_interim && paused?(last_interim, digest)
+            return [nil, walked] if after?(walked, last_interim, later)
 
-            [pause, walked || pause["head"]]
+            [last_interim, walked || last_interim["head"]]
           end
 
           def after?(turn, record, later)
@@ -472,8 +474,15 @@ module Lain
           def ended?(record, digest)
             return record["spawn"] == digest && !record["paused"] if record["type"] == INTERRUPTED
 
-            record["type"] == MESSAGE && record["kind"] == "message" && body(record).key?("lifecycle") &&
-              parents(record).include?(digest)
+            note?(record, digest) && Lain::StatusFeed::SpawnLifecycle.from_body(body(record)).terminal?
+          end
+
+          def settled?(record, digest)
+            note?(record, digest) && body(record)["lifecycle"] == Lain::StatusFeed::SpawnLifecycle::SETTLED
+          end
+
+          def note?(record, digest)
+            record["type"] == MESSAGE && record["kind"] == "message" && parents(record).include?(digest)
           end
 
           def parents(record) = record["causal_parents"].is_a?(Array) ? record["causal_parents"] : []
