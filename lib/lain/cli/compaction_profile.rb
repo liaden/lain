@@ -15,9 +15,7 @@ module Lain
     class CompactionProfile
       include Declarative
 
-      FLAGS = { compact: :compact, strategy: :compact_strategy, keep: :compact_keep, bytes: :compact_bytes,
-                cap: :compact_cap, fallback: :compact_fallback, schedule: :compact_schedule,
-                provenance: :compact_provenance, trigger: :compact_trigger }.freeze
+      FLAGS = SessionRecord::Sections::COMPACTION_FLAGS.transform_values(&:to_sym).freeze
       SCHEDULES = %w[idle turn].freeze
       DEFAULT_SCHEDULE = "idle"
       TRIGGERS = %w[head request].freeze

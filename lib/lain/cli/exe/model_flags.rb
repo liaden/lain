@@ -147,7 +147,7 @@ module Lain
         # It takes no `recorded`: it is the one profile flag a resumed or forked
         # chat does NOT inherit, because a pin is server state that outlives the
         # process and re-pinning with no flag typed is not a default anyone chose.
-        # {Lain::CLI::RunProfile::HEADER_FIELDS} excludes it for that reason, and
+        # {Lain::SessionRecord::Sections::RUN_HEADER_FIELDS} excludes it for that reason, and
         # `cli_spec` fails if this help line claims otherwise.
         def self.residency(thor)
           thor.method_option :keep_alive, type: :string,

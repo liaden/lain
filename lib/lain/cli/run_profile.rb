@@ -26,22 +26,14 @@ module Lain
       # What a run with no `--provider` and no LAIN_PROVIDER talks to.
       DEFAULT_PROVIDER = "anthropic"
 
-      # The header already carries the model as the context's own field, so the
-      # profile adds the others beside it rather than a second copy. `effort`
-      # is the same case: the Context's field is what the header records, and
-      # {.from_header} reads it from there.
-      #
-      # `keep_alive` is the second exclusion, for a different reason: it is the
-      # only profile field whose cost OUTLIVES the process, a pin being server
-      # state that holds VRAM after lain exits. A profile field is what a
-      # `--resume` RESOLVES from, so recording it would re-pin with no flag
-      # typed -- and replaying it buys nothing, since a request carrying none
-      # leaves an existing pin alone (docs/users/providers/ollama.md).
-      #
-      # The header's transport `extra` does still carry the value, being a
-      # verbatim copy of what was sent. That is a record, not a resolution:
-      # both readers of it replay dry and neither reaches a wire.
-      HEADER_FIELDS = (FIELDS - %i[model keep_alive effort]).freeze
+      # Why each is left out is said at {SessionRecord::Sections::RUN_HEADER_FIELDS}.
+      UNRECORDED = %i[model keep_alive effort].freeze
+
+      accounted = SessionRecord::Sections::RUN_HEADER_FIELDS | UNRECORDED
+      stray = (FIELDS - accounted) | (accounted - FIELDS)
+      if stray.any?
+        raise Lain::Error, "#{stray.inspect} must be a profile field, and either recorded in the header or UNRECORDED"
+      end
 
       class << self
         # The fields an options hash carries a value for, each counted as typed.
@@ -122,7 +114,9 @@ module Lain
 
       # @return [Hash{String=>Object}] the header's profile fields, with no key
       #   for an unset one
-      def to_header = HEADER_FIELDS.to_h { |field| [field.to_s, public_send(field)] }.compact
+      def to_header
+        SessionRecord::Sections::RUN_HEADER_FIELDS.to_h { |field| [field.to_s, public_send(field)] }.compact
+      end
 
       def untyped = FIELDS - typed
 

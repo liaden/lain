@@ -85,6 +85,27 @@ RSpec.describe Lain::SessionRecord::Sections do
     end
   end
 
+  describe "a launch's profiles, written and read back" do
+    let(:launched_run) do
+      Lain::CLI::RunProfile.from_options({ provider: "ollama", model: "qwen3:4b", api_base: "http://127.0.0.1:11500",
+                                           num_ctx: 8192, num_batch: 512 })
+    end
+    let(:launched_compaction) do
+      Lain::CLI::CompactionProfile.typed({ compact_strategy: "eager", compact_keep: 4, compact_bytes: 4096,
+                                           compact_cap: 8192, compact_fallback: "handoff", compact_schedule: "turn",
+                                           compact_provenance: "on", compact_trigger: "request" })
+    end
+    let(:written) do
+      sections = SessionSections.complete(profile: launched_run.to_header, compaction: launched_compaction.to_header)
+      JSON.parse(JSON.generate(sections.to_header.merge("model" => launched_run.model)))
+    end
+
+    it "equals the profiles the run was launched with" do
+      expect(Lain::CLI::RunProfile.from_header(written).to_options).to eq(launched_run.to_options)
+      expect(Lain::CLI::CompactionProfile.from_header(written)).to eq(launched_compaction)
+    end
+  end
+
   describe ".from_header" do
     let(:header) { JSON.parse(JSON.generate(SessionSections.complete.to_header)) }
 

@@ -1706,14 +1706,14 @@ residency and price-tier flags beside them, on every command that calls a model:
 backend halves of `RECORD_FLAGS` and `ARMS_FLAGS`, and `JournalPassFlags` now composes it rather
 than carrying a provider default of its own.
 
-A chat writes its resolved profile into the session header (`#to_header`, over `HEADER_FIELDS`:
-every field but `model`, which the header already carries, `keep_alive` and `effort`). `#over` then lays a recorded profile under a typed
-one, so resolution is typed → recorded → environment → built-in: `--resume`, `--fork`, `/fork`
-and `/btw` default to the backend the header records, which is why a fork's pane command carries
-no backend flags and therefore no secret. A flag the human types wins loudly:
-`CLI::Resume::MismatchNotices` prints one line per disagreeing field; *"recorded with `<label>`
-`<recorded>`; continuing with `<current>` (the current flags win)"* and never switches
-backends in silence.
+A chat writes its resolved profile into the session header (`#to_header`, over
+`SessionRecord::Sections::RUN_HEADER_FIELDS`: every field but `model`, which the header already
+carries, `keep_alive` and `effort`). `#over` then lays a recorded profile under a typed one, so
+resolution is typed → recorded → environment → built-in: `--resume`, `--fork`, `/fork` and `/btw`
+default to the backend the header records, which is why a fork's pane command carries no backend
+flags and therefore no secret. A flag the human types wins loudly: `CLI::Resume::MismatchNotices`
+prints one line per disagreeing field; *"recorded with `<label>` `<recorded>`; continuing with
+`<current>` (the current flags win)"* and never switches backends in silence.
 
 ## Channel, JournalTee, and StatusFeed fan-out
 

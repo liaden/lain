@@ -14,8 +14,29 @@ module Lain
       EMPTY = {}.freeze
       private_constant :EMPTY
 
-      COMPACTION_KEYS = CLI::CompactionProfile::FLAGS.values.map(&:to_s).freeze
-      private_constant :COMPACTION_KEYS
+      # Each compaction field's header key, which is also its Thor option name.
+      COMPACTION_FLAGS = { compact: "compact", strategy: "compact_strategy", keep: "compact_keep",
+                           bytes: "compact_bytes", cap: "compact_cap", fallback: "compact_fallback",
+                           schedule: "compact_schedule", provenance: "compact_provenance",
+                           trigger: "compact_trigger" }.freeze
+
+      # The run profile's fields the profile section records. The header already
+      # carries the model as the context's own field, so the profile adds the
+      # others beside it rather than a second copy. `effort` is the same case:
+      # the Context's field is what the header records, and
+      # {CLI::RunProfile.from_header} reads it from there.
+      #
+      # `keep_alive` is left out for a different reason: it is the only profile
+      # field whose cost OUTLIVES the process, a pin being server state that
+      # holds VRAM after lain exits. A profile field is what a `--resume`
+      # RESOLVES from, so recording it would re-pin with no flag typed -- and
+      # replaying it buys nothing, since a request carrying none leaves an
+      # existing pin alone (docs/users/providers/ollama.md).
+      #
+      # The header's transport `extra` does still carry the value, being a
+      # verbatim copy of what was sent. That is a record, not a resolution:
+      # both readers of it replay dry and neither reaches a wire.
+      RUN_HEADER_FIELDS = %i[provider api_base num_ctx num_batch].freeze
 
       # A compaction section is not asked for a header because
       # `CLI::Backend#compaction_header` resolves one from the backend already.
@@ -40,7 +61,7 @@ module Lain
       # @raise [Bench::Session::Corrupt] when the header carries no provider or no provenance
       def self.from_header(header)
         Bench::Session::RequiredKeys.read(header, "provenance") { "the session header" }
-        new(profile: profile_of(header), compaction: header.slice(*COMPACTION_KEYS),
+        new(profile: profile_of(header), compaction: header.slice(*COMPACTION_FLAGS.values),
             arms: header.fetch("arms", EMPTY), middleware: header.fetch("middleware", EMPTY),
             provenance: header.slice("provenance"), summarizer: header.fetch("summarizer", EMPTY))
       end
@@ -50,7 +71,7 @@ module Lain
       # @raise [Bench::Session::Corrupt] when the header carries no provider
       def self.profile_of(header)
         Bench::Session::RequiredKeys.read(header, "provider") { "the session header" }
-        header.slice(*CLI::RunProfile::HEADER_FIELDS.map(&:to_s)).compact
+        header.slice(*RUN_HEADER_FIELDS.map(&:to_s)).compact
       end
 
       # @param profile [Hash{String=>Object}] the run profile's header fields, never empty

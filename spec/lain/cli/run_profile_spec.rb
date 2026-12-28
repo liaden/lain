@@ -20,6 +20,40 @@ RSpec.describe Lain::CLI::RunProfile do
     end
   end
 
+  describe "loading with fields the header does not account for", :seam do
+    def load_copy(from, to)
+      lib = File.expand_path("../../../lib", __dir__)
+      source = File.read(File.join(lib, "lain/cli/run_profile.rb"))
+      expect(source).to include(from)
+      Dir.mktmpdir do |dir|
+        copy = File.join(dir, "run_profile.rb")
+        File.write(copy, source.sub(from, to))
+        script = 'require "lain"; Lain::CLI.send(:remove_const, :RunProfile); load ARGV[0]'
+        Open3.capture2e(RbConfig.ruby, "-I", lib, "-e", script, copy)
+      end
+    end
+
+    it "loads as written" do
+      output, status = load_copy(":effort, :typed)", ":effort, :typed)")
+
+      expect(status).to be_success, output
+    end
+
+    it "refuses a new field that is neither recorded nor named as unrecorded" do
+      output, status = load_copy(":effort, :typed)", ":effort, :stray, :typed)")
+
+      expect(status).not_to be_success
+      expect(output).to include("[:stray]", "Lain::Error")
+    end
+
+    it "refuses a recorded field that no profile field answers" do
+      output, status = load_copy(":num_ctx, :num_batch,", ":num_ctx,")
+
+      expect(status).not_to be_success
+      expect(output).to include("[:num_batch]", "Lain::Error")
+    end
+  end
+
   describe ".from_options" do
     it "counts as typed exactly the fields the options carry a value for" do
       profile = typed(provider: "ollama", model: nil, num_batch: 2048, temperature: 0.2)

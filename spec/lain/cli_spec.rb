@@ -185,12 +185,12 @@ RSpec.describe LainCLI do
 
     # Every RECORDED profile flag follows the same rule, so each help line says
     # it: a forked or resumed chat takes what its header recorded for a flag
-    # nobody typed. Derived from {RunProfile::HEADER_FIELDS} rather than listed,
+    # nobody typed. Derived from {SessionRecord::Sections::RUN_HEADER_FIELDS},
     # plus `model`, which the header carries as the context's own field.
     it "says on every recorded run-profile flag that a resumed or forked chat defaults to its recorded value" do
       options = described_class.commands.fetch("chat").options
 
-      (Lain::CLI::RunProfile::HEADER_FIELDS + %i[model]).each do |field|
+      (Lain::SessionRecord::Sections::RUN_HEADER_FIELDS + %i[model]).each do |field|
         expect(options.fetch(field).description).to include("resumed or forked chat defaults to")
       end
     end
@@ -204,7 +204,7 @@ RSpec.describe LainCLI do
       description = described_class.commands.fetch("chat").options.fetch(:keep_alive).description
 
       expect(Lain::CLI::RunProfile::FIELDS).to include(:keep_alive)
-      expect(Lain::CLI::RunProfile::HEADER_FIELDS).not_to include(:keep_alive)
+      expect(Lain::SessionRecord::Sections::RUN_HEADER_FIELDS).not_to include(:keep_alive)
       expect(description).not_to include("resumed or forked chat defaults to")
     end
 
