@@ -122,11 +122,19 @@ RSpec.describe Lain::Journal::Projection::AgentStates do
       .to eq(:done)
   end
 
-  it "makes a child done on a completion with a result and no lifecycle, as older sessions wrote it" do
+  it "makes a child done on a completion with a result and a terminal mark" do
+    answered = telemetry::Message.new(digest: digest.call("8"), kind: :message, from: "reviewer", to: "main",
+                                      payload: { "result" => "ok", "lifecycle" => "stopped" },
+                                      causal_parents: [child], correlation: nil)
+
+    expect(states.call(spawn_of.call(child), answered)[child]).to eq(:done)
+  end
+
+  it "does not end a child on a completion with a result and no lifecycle mark" do
     bare = telemetry::Message.new(digest: digest.call("8"), kind: :message, from: "reviewer", to: "main",
                                   payload: { "result" => "ok" }, causal_parents: [child], correlation: nil)
 
-    expect(states.call(spawn_of.call(child), bare)[child]).to eq(:done)
+    expect(states.call(spawn_of.call(child), bare)[child]).to eq(:working)
   end
 
   it "makes main done when the ask ended on a reply or provider failure, so the human away is told" do

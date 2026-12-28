@@ -14,15 +14,14 @@ module Lain
     # completion speaks `"stopped"` like any other transition when its child
     # answered or was stopped, and `"failed"` when its child raised; only the
     # one that answered carries a `"result"`. The mark is the only terminal
-    # signal: a completion with a result and no mark is not terminal, and is
-    # named on {#unrecognized}.
+    # signal: a completion with a result and no mark is not terminal.
     #
     # Written to the shape of {Compaction::Boundary}: read once at
     # construction, frozen, and never raising -- both readers of this object
     # are per-turn status sinks riding `CLI::JournalTee`, which turns a raised
     # sink into a lost turn. A record this object cannot make sense of reads
     # as an ordinary, non-terminal one rather than blowing up the turn that
-    # carried it; `#unrecognized` is where that refusal is reported instead.
+    # carried it.
     class SpawnLifecycle
       LAUNCHED = "launched"
       SETTLED = "settled"
@@ -30,14 +29,8 @@ module Lain
       STOPPED = "stopped"
       FAILED = "failed"
 
-      # What {#unrecognized} names for a completion that carries a `"result"`
-      # and no `"lifecycle"` mark at all.
-      UNMARKED = :unmarked
-
       # The closed set a `"lifecycle"` mark is checked against. A value
-      # outside it is never trusted as terminal OR as safely non-terminal --
-      # it is named on {#unrecognized} so a caller can tell "nothing happened
-      # yet" apart from "something happened that this object does not know".
+      # outside it is never trusted as terminal.
       MARKS = [LAUNCHED, SETTLED, PAUSED, STOPPED, FAILED].freeze
 
       Body = Data.define(:body)
@@ -48,12 +41,6 @@ module Lain
       # @param body [Hash]
       # @return [SpawnLifecycle]
       def self.from_body(body) = new(Body.new(body))
-
-      # @return [String, Symbol, nil] the `"lifecycle"` value the record's body
-      #   carried, when that value falls outside {MARKS}; {UNMARKED} for a
-      #   completion with a `"result"` and no mark. nil when the body carried a
-      #   recognized mark, or nothing a completion would.
-      attr_reader :unrecognized
 
       # @param record [#body, #payload] a {Telemetry::Message} or a raw
       #   {Ext::Event} -- the two shapes this reads a body out of differently, on
@@ -79,8 +66,6 @@ module Lain
         mark = body["lifecycle"]
         mark = -mark if mark.is_a?(String)
         @mark = MARKS.include?(mark) ? mark : nil
-        @unrecognized = mark if !mark.nil? && @mark.nil?
-        @unrecognized = UNMARKED if @mark.nil? && mark.nil? && body.key?("result")
         @result = body.key?("result")
         freeze
       end
@@ -101,11 +86,17 @@ module Lain
       # @return [Boolean]
       def failed? = @mark == FAILED
 
+      # Only that the body carries an answer. A reader of finished work also
+      # asks {#terminal?}, which {#answered?} does.
+      #
+      # @return [Boolean]
+      def finished? = @result
+
       # A one-shot that answered, the only completion a reader of finished
       # work -- consolidation, improvement, friction -- has anything to read in.
       #
       # @return [Boolean]
-      def finished? = @result
+      def answered? = terminal? && finished?
 
       private
 

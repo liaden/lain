@@ -206,7 +206,7 @@ module Lain
 
         def finished?(record)
           lifecycle = StatusFeed::SpawnLifecycle.new(record)
-          record.kind == :message && (lifecycle.terminal? || lifecycle.finished?)
+          record.kind == :message && lifecycle.terminal?
         end
 
         def progressed(spawn)

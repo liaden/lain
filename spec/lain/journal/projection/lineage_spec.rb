@@ -56,6 +56,13 @@ RSpec.describe Lain::Journal::Projection::Lineage do
       expect(lineages.completing(completion.digest) { nil }).to eq(spawn_s)
     end
 
+    it "does not end a spawn on a completion with a result and no lifecycle mark" do
+      bare = completion.with(payload: { "result" => "3 papers ✓", "final" => final_s })
+      fold = described_class.over([spawn.call(spawn_s), bare])
+
+      expect([fold[spawn_s].records.last, fold[spawn_s].complete?]).to eq([bare, false])
+    end
+
     it "reads a tell citing the spawn as no completion" do
       expect(lineages.completing(tell.digest) { :none }).to eq(:none)
     end

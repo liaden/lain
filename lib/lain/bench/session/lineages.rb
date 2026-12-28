@@ -63,7 +63,7 @@ module Lain
         # resume chain from the files beside it -- `resumed_from` names a
         # basename, and a chain is written into one directory.
         #
-        # A file recording no finished completion has no lineage to read, so
+        # A file recording no answered completion has no lineage to read, so
         # nothing is rebuilt to say so. One that does is rebuilt through
         # {Loader} and read whole, so damage refuses -- in an open file as in a
         # closed one, since a live writer puts every turn into the file before
@@ -124,7 +124,7 @@ module Lain
         private_class_method :refuse_torn
 
         def self.completion_record?(record)
-          record["type"] == "message" && record["payload"].is_a?(Hash) && record["payload"].key?("result")
+          record["type"] == "message" && StatusFeed::SpawnLifecycle.from_body(record["payload"]).answered?
         end
         private_class_method :completion_record?
 
@@ -191,7 +191,7 @@ module Lain
         # lineages are not read here yet.
         def completions
           @messages.select do |event|
-            event.kind == :message && StatusFeed::SpawnLifecycle.new(event).finished? && event.body.key?("final")
+            event.kind == :message && StatusFeed::SpawnLifecycle.new(event).answered? && event.body.key?("final")
           end
         end
 

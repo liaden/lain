@@ -43,12 +43,11 @@ RSpec.describe Lain::StatusFeed::SpawnLifecycle do
   describe "a one-shot completion carrying only a result has no mark to be terminal by" do
     let(:lifecycle) { described_class.new(record({ "result" => "found 3 papers", "final" => "blake3:f1na" })) }
 
-    it "is not terminal, and reports the missing mark instead of raising" do
+    it "is not terminal" do
       expect(lifecycle.terminal?).to be(false)
-      expect(lifecycle.unrecognized).to eq(:unmarked)
     end
 
-    it "still finished, which is what readers of finished work ask" do
+    it "still carries a result" do
       expect(lifecycle.finished?).to be(true)
     end
   end
@@ -67,8 +66,7 @@ RSpec.describe Lain::StatusFeed::SpawnLifecycle do
       expect(lifecycle.failed?).to be(true)
     end
 
-    it "is a recognized mark, and did not finish" do
-      expect(lifecycle.unrecognized).to be_nil
+    it "did not finish" do
       expect(lifecycle.finished?).to be(false)
     end
   end
@@ -95,12 +93,19 @@ RSpec.describe Lain::StatusFeed::SpawnLifecycle do
     end
   end
 
+  describe "#answered?" do
+    it "asks for both the answer and the terminal mark" do
+      bodies = [{ "result" => "ok", "lifecycle" => "stopped" }, { "result" => "ok" }, { "lifecycle" => "stopped" }]
+
+      expect(bodies.map { |body| described_class.from_body(body).answered? }).to eq([true, false, false])
+    end
+  end
+
   describe "an actor pausing at a usage limit is not terminal" do
-    it "is a recognized mark that neither ended, failed nor finished" do
+    it "neither ended, failed nor finished" do
       lifecycle = described_class.new(record({ "text" => "paused", "lifecycle" => "paused" }))
 
-      expect([lifecycle.terminal?, lifecycle.failed?, lifecycle.finished?, lifecycle.unrecognized])
-        .to eq([false, false, false, nil])
+      expect([lifecycle.terminal?, lifecycle.failed?, lifecycle.finished?]).to eq([false, false, false])
     end
   end
 
@@ -112,20 +117,11 @@ RSpec.describe Lain::StatusFeed::SpawnLifecycle do
     end
   end
 
-  describe "an unknown mark is not terminal, and says it was not understood" do
-    it "is not terminal, and reports the mark it did not recognise" do
+  describe "an unknown mark is not terminal" do
+    it "is not terminal" do
       lifecycle = described_class.new(record({ "text" => "actor wandered off", "lifecycle" => "meandering" }))
 
       expect(lifecycle.terminal?).to be(false)
-      expect(lifecycle.unrecognized).to eq("meandering")
-    end
-  end
-
-  describe "a recognized mark reports nothing unrecognized" do
-    it "leaves #unrecognized nil" do
-      lifecycle = described_class.new(record({ "text" => "actor stopped", "lifecycle" => "stopped" }))
-
-      expect(lifecycle.unrecognized).to be_nil
     end
   end
 
@@ -136,11 +132,10 @@ RSpec.describe Lain::StatusFeed::SpawnLifecycle do
       expect(lifecycle.terminal?).to be(false)
     end
 
-    it "is not terminal when paired with an unrecognized mark, and still reports it" do
+    it "is not terminal when paired with an unrecognized mark" do
       lifecycle = described_class.new(record({ "result" => "found 3 papers", "lifecycle" => "meandering" }))
 
       expect(lifecycle.terminal?).to be(false)
-      expect(lifecycle.unrecognized).to eq("meandering")
     end
   end
 
@@ -194,11 +189,10 @@ RSpec.describe Lain::StatusFeed::SpawnLifecycle do
       expect(lifecycle.terminal?).to be(false)
     end
 
-    it "reads an unrecognized mark as not terminal, and reports it" do
+    it "reads an unrecognized mark as not terminal" do
       lifecycle = described_class.new(event({ "text" => "actor wandered off", "lifecycle" => "meandering" }))
 
       expect(lifecycle.terminal?).to be(false)
-      expect(lifecycle.unrecognized).to eq("meandering")
     end
 
     it "reads a result paired with a recognized non-stopped mark as not terminal" do
@@ -207,11 +201,10 @@ RSpec.describe Lain::StatusFeed::SpawnLifecycle do
       expect(lifecycle.terminal?).to be(false)
     end
 
-    it "reads a result paired with an unrecognized mark as not terminal, and still reports the mark" do
+    it "reads a result paired with an unrecognized mark as not terminal" do
       lifecycle = described_class.new(event({ "result" => "found 3 papers", "lifecycle" => "meandering" }))
 
       expect(lifecycle.terminal?).to be(false)
-      expect(lifecycle.unrecognized).to eq("meandering")
     end
   end
 
@@ -277,19 +270,10 @@ RSpec.describe Lain::StatusFeed::SpawnLifecycle do
     # before this object ever sees it -- so a plain `#payload`-answering
     # double, fed a `JSON.parse` Hash (ordinary mutable Strings, unlike every
     # frozen literal used elsewhere in this file), is what actually drives an
-    # unfrozen mark in. The unrecognized-mark branch is the one that stores a
-    # String this object did not choose the literal for.
+    # unfrozen mark in.
     def unnormalized(payload) = Struct.new(:payload).new(payload)
 
-    it "is Ractor.shareable? even when the mark came from an unfrozen source, on the unrecognized branch" do
-      unfrozen = JSON.parse('{"text": "actor wandered off", "lifecycle": "meandering"}')
-      lifecycle = described_class.new(unnormalized(unfrozen))
-
-      expect(lifecycle).to be_deeply_frozen
-      expect(lifecycle.unrecognized).to eq("meandering")
-    end
-
-    it "is Ractor.shareable? even when the mark came from an unfrozen source, on a recognized mark" do
+    it "is Ractor.shareable? even when the mark came from an unfrozen source" do
       unfrozen = JSON.parse('{"text": "actor stopped", "lifecycle": "stopped"}')
       lifecycle = described_class.new(unnormalized(unfrozen))
 

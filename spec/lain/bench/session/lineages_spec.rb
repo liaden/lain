@@ -109,6 +109,41 @@ RSpec.describe Lain::Bench::Session::Lineages do
     end
   end
 
+  describe "a completion with a result and no lifecycle mark" do
+    def unmarked(event)
+      return event unless event.body.key?("result")
+
+      Lain::Ext::Event.new(kind: event.kind, body: event.body.except("lifecycle"), from: event.from, to: event.to,
+                           causal_parents: event.causal_parents, correlation: event.correlation)
+    end
+
+    it "yields no lineage and raises nothing" do
+      recording = Lain::Bench::Session.load(two_spawns.lines)
+      lineages = described_class.new(messages: recording.messages.map { |event| unmarked(event) },
+                                     store: recording.timeline.store)
+
+      expect(lineages.to_a).to eq([])
+    end
+
+    def unmarked_line(line)
+      record = JSON.parse(line)
+      record["payload"].delete("lifecycle") if record["type"] == "message" && record["payload"].key?("result")
+      "#{JSON.generate(record)}\n"
+    end
+
+    it "rebuilds nothing from a file whose completions are all unmarked" do
+      lines = two_spawns.lines.map { |line| unmarked_line(line) }
+      expect(Lain::Bench::Session::Loader).not_to receive(:new)
+
+      in_tmpdir do |dir|
+        path = File.join(dir, "s.ndjson")
+        File.write(path, lines.join)
+
+        expect(described_class.read(path).to_a).to eq([])
+      end
+    end
+  end
+
   # The messages are folded into lineages, so a completion's spawn is one of them and never a Store guess.
   describe "a completion whose spawn is not among the messages" do
     it "refuses it by name" do

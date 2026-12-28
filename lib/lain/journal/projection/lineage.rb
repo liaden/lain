@@ -36,10 +36,7 @@ module Lain
 
           private
 
-          def ends?(record)
-            lifecycle = StatusFeed::SpawnLifecycle.new(record)
-            lifecycle.terminal? || lifecycle.finished?
-          end
+          def ends?(record) = StatusFeed::SpawnLifecycle.new(record).terminal?
         end
 
         NOT_FOLLOWED = Followed.new(records: [], completions: [])
