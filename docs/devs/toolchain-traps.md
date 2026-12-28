@@ -388,6 +388,13 @@ by file on the same tree, which no card of that run touched:
 - `bin/lain-vm passes group 1 of 6 of its host test against real git with fake limactl and ssh` and `... group 3 of 6 ...`
   (spec/lain/lain_vm_spec.rb, 1 worker)
 
+Added 2026-12-28, from a landing hook in the state-machine small fixes run, at a load of about 14. It was red there
+("pane thread outlived its example"), green alone, and 3 of 3 green at its worker's seed on the base and on the card,
+which did not touch it:
+
+- `Lain::Frontend::InputPane when the chat says nothing is published takes nothing back when nothing was ever drawn`
+  (spec/lain/frontend/input_pane_spec.rb)
+
 ### Retired flakes, with the fix that ended each
 
 Keep a retired name here so a later red under it reads as a regression, not as a known flake.

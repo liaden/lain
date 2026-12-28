@@ -1,6 +1,7 @@
 # Small fixes from the state-machine research
 
-status: in-progress
+status: done
+head: c12be3b3d1fc11dda5c8c49718bff4fbe2edb6da
 base: 16ba7ddf60a265a3ec19fd6ebb36aa027ea84467
 commit-mode: orchestrator-commits
 language: ruby
@@ -466,3 +467,78 @@ it.
 - No path needs user approval.
 
 ### Events
+- 03:31 | T1 | started | cut at ffa97f985
+- 03:31 | T2 | started | cut at ffa97f985
+- 03:31 | T3 | started | cut at ffa97f985
+- 03:31 | T4 | started | cut at ffa97f985
+- 03:31 | T5 | started | cut at ffa97f985
+- 03:31 | T8 | started | cut at ffa97f985
+- 03:33 | T8 | handback | no wiring; review spawned (sonnet, low)
+- 03:36 | T2 | handback | no wiring; review spawned (opus, high)
+- 03:36 | T8 | review APPROVE (low; mutants all red) | landing
+- 03:36 | T3 T4 | handback | wiring applied (T3: child_progress.rb comment scope add; T4: 3 doc lines); reviews spawned (sonnet, low)
+03:44 | T8 | landed | a82872ec6
+- 03:44 | T8 | landed a82872ec6 (suite green, runtime log 1588 files at 03:44)
+- 03:44 | T5 | handback | wiring applied (architecture.md 2 lines); review spawned (sonnet, medium)
+- 03:45 | T1 | handback | no wiring; review spawned (sonnet, medium), asked to rule on the unpinned settled-vs-pause order
+- 03:48 | T5 | review APPROVE-WITH-FIXES (2 mechanical NITs: weak frozen assert + dup example, WHAT comment); sent to implementer, main verifies. 1 surviving mutant (Sensitivity#mark_run_later tool_call? guard) predates the card
+- 03:49 | T5 | fixes verified by main (13-line spec/comment diff) | landing
+- 03:49 | T4 | review APPROVE-WITH-FIXES: both QA wiring lines (plan-prescribed) were false: the idle prepare's own compaction_decision always carries cold: true, and only the last turn_usage decides. Main rewrote both from the reviewer's probe. NIT on wiring_spec cache_ grep skipped (pins the plan's no-extra-record clause)
+- 03:49 | T3 | review APPROVE, 2 NITs (WHAT comment, structure-pinning stub); sent to implementer, main verifies
+- 03:49 | T2 | review APPROVE-WITH-FIXES (opus high; 4 mutants killed; real qa-lain sweep probe confirms the defect at HEAD and the fix): seam example re-shaped to 2 lanes in 1 sweep (red shown), 3 spec/comment NITs. Ruling: generation key stays uniform over all verdicts (1 extra count per lane accepted). Sent to implementer, main verifies
+03:52 | T5 | landed | 22fdc2f77
+- 03:52 | T5 | landed 22fdc2f77 (suite green, runtime log 03:52)
+- 03:52 | T4 | landing
+- 03:53 | T3 | NITs verified by main | queued to land after T4
+03:56 | T4 | landed | dfd6989f3
+- 03:57 | T4 | landed dfd6989f3 (suite green)
+- 03:58 | T2 | fixes verified by main (red shown with HEAD's guard) | queued
+04:01 | T3 | landed | aab59946d
+- 04:01 | T3 | landed aab59946d (suite green)
+04:05 | T2 | landed | 575e853a8
+- 04:05 | T2 | landed 575e853a8 (suite green)
+- 04:05 | T6 | started | cut at 575e853a8
+- 04:08 | T1 | review APPROVE-WITH-FIXES: settled-vs-pause order right but unpinned (order mutant green); 2 order examples + pause-head example, rename heard -> last_interim; sent to implementer with mutant reds, main verifies
+- 04:08 | T6 | stopped: Wiring ClassLength 317/313 after the guard + extraction; by-path run refused by a zsh parse check. Ruled: error class to its own file, then try dropping the extraction if AbcSize clears; no limit raise without report. Re-send the run as a plain bash script
+- 04:12 | T6 | (a) own-file error class 317, (b) no extraction 314 + AbcSize 23.28/22. Ruled: keep extraction, pay 4 lines by turning 2+ existing 1-body-line private methods in wiring.rb into endless defs; by-path run 11169 examples, 1 failure FleetWindows real-tmux 'reports the death even when the check runs right behind the open', green alone 76/0 (watch at landing)
+- 04:12 | T1 | fixes verified by main (order examples red under each mutant) | landing
+04:15 | T1 | landed | e7118efb5
+- 04:15 | T1 | landed e7118efb5 (suite green)
+- 04:15 | T9 | started | cut at e7118efb5
+- 04:16 | T6 | endless defs don't fit 120 cols / Style/EndlessMethod refuses 2-line form; still 317/313. Asking the user: raise Max vs extract a collaborator from Wiring
+- 10:45 | ruling | user: raise ClassLength to 317 for T6, own commit (rv) | landing rv
+- 10:45 | T9 | handback; ruled scope add: lineages.rb completions skip mark-less (terminal? && finished?), red spec first
+10:45 | rv | landed | d61ea7bf2
+- 10:45 | rv | landed d61ea7bf2 | T6 worktree ff'd to it; T6 review spawned (sonnet, medium)
+- 10:46 | T9 | scope add done (red Corrupt shown); review spawned (sonnet, low)
+- 10:54 | T6 | review APPROVE-WITH-FIXES: order switchboard-before-header unpinned (swap mutant green; gap predates card), stale #wire_agent names in #switchboard comment; sent, main verifies. FleetWindows failure judged unrelated; watch at landing
+- 10:56 | T6 | fixes verified by main (order spec red on the swap) | landing
+- 11:01 | T6 | landed d61ea7bf2 (suite green, FleetWindows did not recur)
+- 11:01 | T6 | hook red: 47342 examples, 1 failure: frontend/input_pane_spec 'takes nothing back when nothing was ever drawn' (pane thread outlived its example); worktree re-cut from patch-T6.diff after main removed it too early
+- 11:03 | T9 | review APPROVE-WITH-FIXES: finished? doc invites result-only reading back, answered? predicate, completion_record? gate still result-only (small substantive); sent with reds, narrow re-check by same reviewer after
+- 11:03 | T6 flake | alone green 105/0; base 3 of 3 green at worker seed 53710; running 3 in the card's tree
+- 11:04 | T6 flake | card tree 3 of 3 green at seed 53710: neither reproduces. Recorded by name at close-out (toolchain-traps known flakes): 'Lain::Frontend::InputPane when the chat says nothing is published takes nothing back when nothing was ever drawn' (pane thread outlived its example, load ~14 at the time). Relanding T6
+11:08 | T6 | landed | 50c418726
+- 11:08 | T6 | landed 50c418726 (suite green)
+- 11:08 | T7 | started | cut at 50c418726
+- 11:09 | T9 | re-check APPROVE (answered?=finished? mutant 3 red) | landing
+11:12 | T9 | landed | a27d7a505
+- 11:12 | T9 | landed a27d7a505 (suite green)
+- 11:23 | T7 | handback | no wiring; review spawned (sonnet, medium)
+- 11:29 | T7 | review APPROVE-WITH-FIXES (14 mutants red; real exe/lain chat probes: no .wal without a frame): delete the --no-journal example (Chronicle::Null never reaches the spool), 2 doc fixes, Null#relocate deleted as unreachable; sent, main verifies
+- 11:29 | T7 | reviewer's real-chat probe ignored ANTHROPIC_BASE_URL and sent 2 requests with a fake key to api.anthropic.com (refused, invalid x-api-key); told to the user
+- Deferred (outside this plan): exe/lain chat with no LANG crashes at lib/lain/skill/catalog.rb:96, invalid byte sequence in US-ASCII (found by the T7 reviewer)
+- 11:29 | T7 | fixes verified by main | landing
+11:33 | T7 | landed | c12be3b3d
+- 11:33 | T7 | landed c12be3b3d (suite green)
+
+### Close-out
+
+- All 9 cards landed, plus 1 config commit by the user's ruling: T8 a82872ec6, T5 22fdc2f77, T4 dfd6989f3, T3 aab59946d, T2 575e853a8, T1 e7118efb5, ClassLength 317 d61ea7bf2, T6 50c418726, T9 a27d7a505, T7 c12be3b3d. Every landing ran the full suite in its hook, green.
+- Integration checks on c12be3b3d: the absence grep finds nothing; `bundle exec rubocop` clean over 3327 files; `bin/zeitwerk-census` and `bin/comment-census --check-tickets` report 0. Example count (`LAIN_SLOW=1 rspec --dry-run`): 47348 on HEAD against 47328 on base, +20 net from the cards' new examples less the 3 they deleted.
+- Scope adds, each ruled in the main session: T3 rewords the `child_progress.rb` comment; T9 skips a mark-less completion in `bench/session/lineages.rb` too, through `SpawnLifecycle#answered?`; T7 deletes `Spool::Null#relocate`, which nothing could reach.
+- Plan gaps: both QA lines T4 prescribed were false (the idle prepare writes its own `cold: true`), rewritten from the reviewer's probe; T6 assumed the extraction paid for the guard, but `Wiring` sat at the limit, so `Metrics/ClassLength` went to 317 in its own commit.
+- 1 flake, recorded by name in `docs/devs/toolchain-traps.md`: `Lain::Frontend::InputPane when the chat says nothing is published takes nothing back when nothing was ever drawn`.
+- Deferred, outside this plan: `exe/lain chat` with no `LANG` set crashes at `lib/lain/skill/catalog.rb:96` (invalid byte sequence in US-ASCII).
+- Manual pass owed: the 2 QA scenarios T4 edited, at the next `/manual-qa` round.
+- Left behind and stopped: 5 `lain-daemon` processes from the T7 reviewer's real-chat probe. Worktrees and branches match the start of the run.

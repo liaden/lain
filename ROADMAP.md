@@ -198,7 +198,7 @@ was worth removing.
   shrink `spec/` after the sandbox-first run: leftovers and dead code deleted, tiers from 9 to 6, shared
   helpers and `rspec-parameterized` tables over old and new specs, redundant rows removed, and `Agent` taking
   its collaborators directly. Done when the integration checks pass with the example count accounted for.
-- **State-machine small fixes (2026-12-25).** `[planned]` `planning/specs/state-machine-small-fixes.md`, 9 cards from
+- **State-machine small fixes (2026-12-25).** `[done]` `planning/specs/state-machine-small-fixes.md`, 9 cards from
   `planning/state-machines-research-2026-12.md`: 3 defects (a paused actor briefed as ended, a price-tier verdict
   shared across bench lanes, the iteration count kept twice), 2 deletions (`cache_cold_confirmed`, `Effect::ModelCall`)
   and 4 guards and clean-ups. Runs after the spec suite clean-up. Done when the integration checks pass.
