@@ -107,7 +107,7 @@ RSpec.describe Lain::Isolation::VerifyCheckout, :seam do
       }
       built.call(Lain::Isolation::LeaseLock::ProcessTable.new(pid: dead)).at(sha)
       built.call(Lain::Isolation::LeaseLock::ProcessTable.new).at(sha)
-      root = Lain::CLI::IsolationBackend.worktree_root(@repo, paths:)
+      root = Lain::Isolation::Backend.worktree_root(@repo, paths:)
       Lain::Isolation::Gc.new(repo_root: @repo, root:, retain_days: 7).call
 
       expect(Dir.exist?(checkout.path)).to be(true)
@@ -218,7 +218,7 @@ RSpec.describe Lain::Isolation::VerifyCheckout, :seam do
     # Where this process keeps its lease container, the one tree whose records lain trusts.
     let(:paths) { Lain::Paths.new }
 
-    after { FileUtils.rm_rf(Lain::CLI::IsolationBackend.worktree_root(@repo, paths:)) }
+    after { FileUtils.rm_rf(Lain::Isolation::Backend.worktree_root(@repo, paths:)) }
 
     it "is refused by the object that cut it, before its lock is claimed, and runs nothing" do
       marker = File.join(@state, "marker")

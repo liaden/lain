@@ -887,7 +887,7 @@ module Lain
           repo = Lain::Project::Repository.nearest(@root, paths: @paths, home: @paths.home_or_nil)
           raise Unchecked, "#{@root} is not in a git repository" unless repo.found?
 
-          leases = Lain::CLI::IsolationBackend.worktree_root(repo.path, paths: @paths)
+          leases = Lain::Isolation::Backend.worktree_root(repo.path, paths: @paths)
           Lain::Isolation::Clone::Registry.new(repo_root: repo.path, root: leases, paths: @paths,
                                                shell_out_factory: @shell_out_factory)
         end

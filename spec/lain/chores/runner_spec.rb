@@ -754,7 +754,7 @@ RSpec.describe Lain::Chores::Runner, :seam do
   end
 
   describe "with the real worktree backend" do
-    let(:real_backend) { Lain::CLI::IsolationBackend.resolve("worktree", root: @main, paths:) }
+    let(:real_backend) { Lain::Isolation::Backend.resolve("worktree", root: @main, paths:) }
 
     before do
       seed_git(@main, "branch", "-M", "main")
@@ -776,7 +776,7 @@ RSpec.describe Lain::Chores::Runner, :seam do
     # The plant names a real git dir, a copy of the clone's own, so git outside the guard still reads a HEAD
     # through it: only reading HEAD through the guard fails the item.
     it "fails a clone whose git dir the chat planted a name in, with no enqueue" do
-      clone_backend = Lain::CLI::IsolationBackend.resolve("worktree", root: @main)
+      clone_backend = Lain::Isolation::Backend.resolve("worktree", root: @main)
       planting = lambda do |*argv, **options|
         chat(commit: true).call(*argv, **options).tap do
           clone = options.fetch(:chdir)
@@ -794,7 +794,7 @@ RSpec.describe Lain::Chores::Runner, :seam do
 
     # The chat is rooted where the runner hands it, so the rule chain a real chat would build is built there.
     it "hands the chat a root its commit rule recognises as the lease, so the chore's commit is approved by rule" do
-      clone_backend = Lain::CLI::IsolationBackend.resolve("worktree", root: @main)
+      clone_backend = Lain::Isolation::Backend.resolve("worktree", root: @main)
       decisions = []
       asking = lambda do |*argv, **options|
         root = argv[argv.index("--root") + 1]
@@ -822,7 +822,7 @@ RSpec.describe Lain::Chores::Runner, :seam do
     # The drainer runs in this process when the landing asks for one, so the merge onto main is the real one.
     # A clone is recognised only under the process's own state home, so the lease and the landing both use it.
     it "lands a research chat's committed report on main through the real landing" do
-      clone_backend = Lain::CLI::IsolationBackend.resolve("worktree", root: @main)
+      clone_backend = Lain::Isolation::Backend.resolve("worktree", root: @main)
       chores("- [ ] [research] compare x and y")
       File.write(File.join(@main, ".git", "info", "exclude"), ".lain/\n", mode: "a")
       write_config(@main, "isolation verify: #{%w[sh -c true].inspect}\n")

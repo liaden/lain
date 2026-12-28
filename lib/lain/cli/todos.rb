@@ -18,7 +18,7 @@ module Lain
       def self.runner(project:, paths:, lain:, max_cost:, sink:)
         ::Lain::Chores::Runner.new(
           queue: queue_for(project, paths),
-          backend: IsolationBackend.resolve("worktree", root: project.root, paths:), lain:, max_cost:, paths:,
+          backend: Isolation::Backend.resolve("worktree", root: project.root, paths:), lain:, max_cost:, paths:,
           logs: logs_for(project, paths),
           land: ->(lease) { Land.new(cwd: lease, paths:) }, notices: ::Lain::Notices.for(env: ENV, notes: sink)
         )

@@ -3,7 +3,7 @@
 module Lain
   module CLI
     # Turns `--exec <name>` into the {Lain::Exec} backend a run's commands
-    # become processes through -- the seam {IsolationBackend} is for
+    # become processes through -- the seam {Isolation::Backend} is for
     # `--isolation` and `Backend` for `--provider`. {BACKENDS} is the single
     # authority both the resolution and the flag's help text read, so the two
     # cannot drift.

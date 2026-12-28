@@ -1959,8 +1959,8 @@ safety-critical:
   (sent-not-stored, exactly like `Workspace`) and never reach a turn's content or a digest. A
   provisioned service's journalable identity is its name plus the worker key, never its URL.
 
-**Wiring status.** `--isolation` has a door at both entry points. `CLI::IsolationBackend`
-(`lib/lain/cli/isolation_backend.rb`) is the one resolver: it turns a flag name into a concrete
+**Wiring status.** `--isolation` has a door at both entry points. `Isolation::Backend`
+(`lib/lain/isolation/backend.rb`) is the one resolver: it turns a flag name into a concrete
 backend and constructs `Worktree` (`:126`), `DbIndex` (`:164`), and `Compose` (`:173`),
 decorating by need. `lain chat` declares the flag at `exe/lain:378` and `CLI::Wiring`
 (`cli/wiring.rb:150`) hands the resolved backend to the `Supervisor` it builds at `:122`;

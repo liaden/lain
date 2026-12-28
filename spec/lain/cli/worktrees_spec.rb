@@ -157,7 +157,7 @@ RSpec.describe Lain::CLI::Worktrees do
     Dir.mktmpdir("lain-worktrees-seam") do |dir|
       repo = File.realpath(dir)
       FileUtils.cp_r("#{SeedRepo.at("README" => "seed\n")}/.", repo)
-      lease = Lain::CLI::IsolationBackend.resolve("worktree", root: repo, paths:, home: Dir.home).acquire("worker-1")
+      lease = Lain::Isolation::Backend.resolve("worktree", root: repo, paths:, home: Dir.home).acquire("worker-1")
 
       report = described_class.new(root: repo, paths:, home: Dir.home).gc
 

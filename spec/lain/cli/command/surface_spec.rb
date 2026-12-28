@@ -590,7 +590,7 @@ RSpec.describe Lain::CLI::Command::Surface do
 
       expect(checkouts.instance_variable_get(:@repo_root)).to eq(root)
       expect(checkouts.instance_variable_get(:@root))
-        .to eq(Lain::CLI::IsolationBackend.worktree_root(root, paths: Lain::Paths.new))
+        .to eq(Lain::Isolation::Backend.worktree_root(root, paths: Lain::Paths.new))
     end
   end
 end

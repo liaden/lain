@@ -8,7 +8,7 @@ require "tmpdir"
 # command, so a declared Postgres service provisions deterministically with no
 # live server and no docker daemon. Every argv is recorded, which is how a spec
 # proves that NO createdb ran at all.
-class IsolationBackendShells
+class IsolationShells
   Fake = Struct.new(:argv, :exitstatus, :stderr, :stdout) do
     def run_command = self
   end
@@ -38,7 +38,7 @@ end
 # concrete backend, which decorators over it, and where a worktree's checkouts
 # live. Operates on a THROWAWAY repo and a throwaway XDG_RUNTIME_DIR it creates
 # itself, never the lain repo it runs in.
-RSpec.describe Lain::CLI::IsolationBackend, :seam do
+RSpec.describe Lain::Isolation::Backend, :seam do
   around do |example|
     Dir.mktmpdir("lain-isolation-project") do |project|
       Dir.mktmpdir("lain-isolation-runtime") do |runtime|
@@ -52,7 +52,7 @@ RSpec.describe Lain::CLI::IsolationBackend, :seam do
     end
   end
 
-  let(:shells) { IsolationBackendShells.new }
+  let(:shells) { IsolationShells.new }
 
   # Both XDG bases point at throwaway dirs, so a leased worktree lands under a
   # tmpdir instead of the machine's real state dir, and the runtime dir can be

@@ -101,7 +101,7 @@ RSpec.describe Lain::Isolation::WalkedCheckout, :seam do
     it "is the clone's own checkout, which pins its own repository" do
       main = File.join(@base, "main").tap { FileUtils.mkdir_p(_1) }
       SeedRepo.into(main, {})
-      lease = Lain::CLI::IsolationBackend.resolve("worktree", root: main).acquire("lease")
+      lease = Lain::Isolation::Backend.resolve("worktree", root: main).acquire("lease")
       @leases = [lease]
 
       expect(described_class.of(lease.origin.path)).to be_a(Lain::Isolation::Clone::Guarded)
@@ -114,7 +114,7 @@ RSpec.describe Lain::Isolation::WalkedCheckout, :seam do
       File.chmod(0o755, program)
       main = File.join(@base, "main").tap { FileUtils.mkdir_p(_1) }
       SeedRepo.into(main, {})
-      @leases = [Lain::CLI::IsolationBackend.resolve("worktree", root: main).acquire("lease")]
+      @leases = [Lain::Isolation::Backend.resolve("worktree", root: main).acquire("lease")]
       clone = @leases.first.origin.path
       sub = File.join(clone, "sub").tap { FileUtils.mkdir_p(_1) }
       SeedRepo.git(sub, "init", "-q")
@@ -150,7 +150,7 @@ RSpec.describe Lain::Isolation::WalkedCheckout, :seam do
       main = File.join(@base, "main").tap { FileUtils.mkdir_p(_1) }
       SeedRepo.into(main, {})
       base = Lain::Isolation::WorkingBranch.checked_out(repo_root: main)
-      leases = Lain::CLI::IsolationBackend.worktree_root(main, paths: Lain::Paths.new)
+      leases = Lain::Isolation::Backend.worktree_root(main, paths: Lain::Paths.new)
       @leases = [backend_class.new(repo_root: main, root: leases, base:).acquire("lease")]
       [main, @leases.first.origin.path]
     end
@@ -314,7 +314,7 @@ RSpec.describe Lain::Isolation::WalkedCheckout, :seam do
     let(:clone) do
       main = File.join(@base, "main").tap { FileUtils.mkdir_p(_1) }
       SeedRepo.into(main, {})
-      lease = Lain::CLI::IsolationBackend.resolve("worktree", root: main).acquire("lease")
+      lease = Lain::Isolation::Backend.resolve("worktree", root: main).acquire("lease")
       @leases = [lease]
       lease.origin.path
     end

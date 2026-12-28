@@ -786,8 +786,8 @@ RSpec.describe Lain::Isolation::Leases do
     let(:repo) { File.join(leases_root, "proj") }
 
     def resolved
-      Lain::CLI::IsolationBackend.resolve("worktree", root: repo, journal: Lain::Channel::Null.instance,
-                                                      cwd: repo)
+      Lain::Isolation::Backend.resolve("worktree", root: repo, journal: Lain::Channel::Null.instance,
+                                                   cwd: repo)
     end
 
     before do

@@ -204,7 +204,7 @@ The one blocker in current code: `Client.start(paths:, binary:, ...)` constructs
 Extracting a transport duck (`#start -> socket`, `#stop`, `#socket_path`) with `Child` as the
 default implementation is the enabling refactor, and it is the same injection idiom
 `shell_out_factory` already uses in `Isolation::Worktree`, `Tools::Bash`, and
-`CLI::IsolationBackend`.
+`Isolation::Backend`.
 
 That refactor is worth doing **even if the microVM work never happens** — it is the seam that
 makes the transport testable without a real daemon.

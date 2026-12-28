@@ -51,7 +51,7 @@ module Lain
 
       # `.git` is a DIRECTORY in a primary checkout and a one-line `gitdir:`
       # pointer FILE in a linked worktree, so this is only ever tested with
-      # `exist?`. {CLI::IsolationBackend#repo_root} reads THIS constant rather
+      # `exist?`. {Isolation::Backend#repo_root} reads THIS constant rather
       # than spelling `".git"` again, so the two walks cannot disagree about what
       # a repository looks like; they share the ceiling too, that walk building a
       # {Refusals} and a {Walk} of its own from the same inputs.
@@ -232,7 +232,7 @@ module Lain
         def initialize(cwd:, refusals:)
           # `Pathname#ascend` is lexical, so what is handed in decides the
           # ancestry, and this class is always given a `realpath`.
-          # {CLI::IsolationBackend#repo_root} expanded lexically until it was
+          # {Isolation::Backend#repo_root} expanded lexically until it was
           # reconciled to the same rule: a symlink whose LEXICAL parent held a
           # `.git` its real parent does not made that walk find a repository this
           # one cannot see.

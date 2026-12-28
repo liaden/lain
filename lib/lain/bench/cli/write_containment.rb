@@ -56,14 +56,14 @@ module Lain
 
         # Unset, or an ADVERTISED backend that contains nothing. A name outside
         # the advertised set is deliberately NOT this guard's business:
-        # {Lain::CLI::IsolationBackend::Unknown} names the whole set and is the
+        # {Lain::Isolation::Backend::Unknown} names the whole set and is the
         # diagnosis a typo needs, so it has to speak first -- a safety refusal
         # quoting `--isolation nope does not isolate` would answer a question
         # nobody asked and hide the one they did.
         def uncontained?(isolation)
           return true if isolation.nil?
 
-          Lain::CLI::IsolationBackend::BACKENDS.include?(isolation) && !CONTAINING_BACKENDS.include?(isolation)
+          Lain::Isolation::Backend::BACKENDS.include?(isolation) && !CONTAINING_BACKENDS.include?(isolation)
         end
 
         # Says which of the two ways the run is uncontained, because "no

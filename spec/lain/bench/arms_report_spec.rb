@@ -230,7 +230,7 @@ RSpec.describe Lain::Bench::CLI do
     end
 
     # A resolved backend with no journal emits no Telemetry::IsolationLease at
-    # all (IsolationBackend decorates BY NEED), which is an isolated bench run
+    # all (Isolation::Backend decorates BY NEED), which is an isolated bench run
     # nothing can observe -- and on the bench the record IS the deliverable.
     it "journals the lease lifecycle of a resolved backend" do
       journal = Lain::Channel.new
@@ -267,11 +267,11 @@ RSpec.describe Lain::Bench::CLI do
     # Scenario: an unknown isolation name is refused before any arm runs.
     it "raises the one named error, naming the advertised set, on an unknown isolation name" do
       expect { arms_report(isolation: "wortkree", journal: Lain::Channel.new) }
-        .to raise_error(Lain::CLI::IsolationBackend::Unknown, /wortkree.*none.*worktree/m)
+        .to raise_error(Lain::Isolation::Backend::Unknown, /wortkree.*none.*worktree/m)
     end
 
     it "runs no arm when the isolation name is unknown" do
-      expect { arms_report(isolation: "wortkree", journal: Lain::Channel.new) }.to raise_error(Lain::CLI::IsolationBackend::Unknown)
+      expect { arms_report(isolation: "wortkree", journal: Lain::Channel.new) }.to raise_error(Lain::Isolation::Backend::Unknown)
 
       expect(provider.call_count).to eq(0)
       expect(driver_kwargs).to be_empty

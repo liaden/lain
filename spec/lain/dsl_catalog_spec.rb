@@ -284,7 +284,7 @@ RSpec.describe Lain::DslCatalog do
   end
 
   # The point of the base: the two real loaders are thin, and their public
-  # `.lain/` names are unchanged (CLI::IsolationBackend prints one of them).
+  # `.lain/` names are unchanged (Isolation::Backend prints one of them).
   describe "the two project loaders" do
     it "sits under Summarizer::Catalog, whose DSL path is unchanged" do
       expect(Lain::Summarizer::Catalog.ancestors).to include(described_class)

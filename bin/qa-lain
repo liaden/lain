@@ -281,7 +281,7 @@ class QALain < Thor
                                       "for any --provider but Anthropic's, whose own claude-haiku-4-5 " \
                                       "default answers when this is unset; refused when equal to --model"
     # NO Thor `default:`, deliberately, and NOT chat's declaration copied over
-    # (which sets `default: IsolationBackend::DEFAULT`). A default materializes
+    # (which sets `default: Isolation::Backend::DEFAULT`). A default materializes
     # the key, so `options[:isolation]` would never be nil -- and unset is not
     # `none`: unset leaves Arm::Driver's own Arm::NoIsolation, which leases
     # nothing at all, while `none` resolves a real backend over the shared
@@ -290,7 +290,7 @@ class QALain < Thor
     # only, so the flag's advertised set and the resolver cannot disagree.
     method_option :isolation, type: :string,
                               desc: "Isolation backend every arm leases its workers from " \
-                                    "(#{Lain::CLI::IsolationBackend::BACKENDS.join(", ")}); only " \
+                                    "(#{Lain::Isolation::Backend::BACKENDS.join(", ")}); only " \
                                     "#{Lain::Bench::CLI::CONTAINING_BACKENDS.join("|")} contains where the tools " \
                                     "write, so a run with the tool floor requires one. Unset leases nothing -- " \
                                     "not the same as none, and toolless runs only"
@@ -377,7 +377,7 @@ class QALain < Thor
       end
 
       # A SET --isolation REQUIRES a journal, and Bench::CLI is what refuses the
-      # pair: IsolationBackend decorates BY NEED, so an unjournalled resolve hands
+      # pair: Isolation::Backend decorates BY NEED, so an unjournalled resolve hands
       # back a bare backend emitting no Telemetry::IsolationLease at all -- an
       # isolated, paid run nothing can observe. That refusal names the missing
       # journal, and the flag it asks for is right here in the same help output.

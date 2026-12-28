@@ -116,7 +116,6 @@ module RootDefaultDiscipline
     # project; the defaults are so that a spec constructing one by hand need not
     # restate either.
     "lain/cli/command/surface.rb" => %w[initialize:cwd initialize:root],
-    "lain/cli/isolation_backend.rb" => %w[initialize:root],
     "lain/cli/review.rb" => %w[initialize:repo_root],
     "lain/cli/review_seams.rb" => %w[for:root],
     # `/survey` in a chat, and `cwd:` is NOT a root: it is where this chat is
@@ -141,6 +140,7 @@ module RootDefaultDiscipline
     "lain/forge/promotion.rb" => %w[initialize:repo_root],
     "lain/frontend/completion/sources.rb" => %w[initialize:root],
     "lain/frontend/prompt_composer.rb" => %w[self.config_path:project],
+    "lain/isolation/backend.rb" => %w[initialize:root],
     "lain/isolation/compose.rb" => %w[initialize:project_root],
     "lain/isolation/worktree.rb" => %w[initialize:repo_root],
     "lain/isolation/worktree/handback.rb" => %w[initialize:repo_root],

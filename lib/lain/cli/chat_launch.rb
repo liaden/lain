@@ -447,7 +447,7 @@ module Lain
       # Before a resume salvages and before the record opens: salvage appends to
       # the old file and opening makes the session directory, and a refused flag
       # must leave nothing behind.
-      def refuse_isolation! = IsolationBackend.check!(@options[:isolation], root: project.root)
+      def refuse_isolation! = Isolation::Backend.check!(@options[:isolation], root: project.root)
 
       def release_fleet
         fleet = @live_views&.fleet

@@ -612,7 +612,7 @@ RSpec.describe Lain::ProjectDir do
     end
 
     def cut
-      lease = Lain::CLI::IsolationBackend.resolve("worktree", root: @main).acquire("lease")
+      lease = Lain::Isolation::Backend.resolve("worktree", root: @main).acquire("lease")
       @leases = [*@leases, lease]
       lease.origin.path
     end

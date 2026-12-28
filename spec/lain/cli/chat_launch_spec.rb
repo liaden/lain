@@ -2232,13 +2232,13 @@ RSpec.describe Lain::CLI::ChatLaunch, "a refused --isolation" do
   def state_entries = Dir.glob(File.join(@dir, "state", "**", "*"))
 
   it "refuses outside a repository and leaves no session directory and no session file" do
-    expect { launch.call { |_notice| nil } }.to raise_error(Lain::CLI::IsolationBackend::NotARepository)
+    expect { launch.call { |_notice| nil } }.to raise_error(Lain::Isolation::Backend::NotARepository)
     expect(state_entries.grep(/sessions/)).to be_empty
   end
 
   it "refuses an unknown backend name before the record opens" do
     expect { launch(isolation: "docker").call { |_notice| nil } }
-      .to raise_error(Lain::CLI::IsolationBackend::Unknown)
+      .to raise_error(Lain::Isolation::Backend::Unknown)
     expect(state_entries.grep(/sessions/)).to be_empty
   end
 
@@ -2276,14 +2276,14 @@ RSpec.describe Lain::CLI::ChatLaunch, "a refused --isolation" do
     before = File.binread(old)
 
     expect { launch(resume: "", journal: false).call { |_notice| nil } }
-      .to raise_error(Lain::CLI::IsolationBackend::NotARepository)
+      .to raise_error(Lain::Isolation::Backend::NotARepository)
     expect(File.binread(old)).to eq(before)
   end
 
   # `lain up` learns of a refusal only from its pre-flight, or from a dead pane.
   it "refuses a pre-flight outside a repository" do
     expect { launch(journal: false).preflight { |_notice| nil } }
-      .to raise_error(Lain::CLI::IsolationBackend::NotARepository, /--isolation worktree/)
+      .to raise_error(Lain::Isolation::Backend::NotARepository, /--isolation worktree/)
   end
 end
 

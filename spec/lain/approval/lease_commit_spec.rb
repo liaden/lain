@@ -22,7 +22,7 @@ RSpec.describe Lain::Approval::LeaseCommit, :seam do
   end
 
   def cut(main)
-    lease = Lain::CLI::IsolationBackend.resolve("worktree", root: main).acquire("lease#{Array(@leases).size}")
+    lease = Lain::Isolation::Backend.resolve("worktree", root: main).acquire("lease#{Array(@leases).size}")
     @leases = [*@leases, lease]
     lease.origin.path
   end

@@ -2,7 +2,7 @@
 
 # The one repository search three layers ask: the chat's worktree backend,
 # `lain worktrees gc`, and `--isolation none` answering for a handback. It used
-# to be published from {Lain::CLI::IsolationBackend}, which put the isolation
+# to be published from {Lain::Isolation::Backend}, which put the isolation
 # layer's dependency on the CLI layer above it; these examples moved here with
 # it rather than being rewritten, so the stop rule stays covered where it lives.
 RSpec.describe Lain::Project::Repository do

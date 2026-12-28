@@ -394,7 +394,7 @@ RSpec.describe Lain::CLI::EpicLand, :seam do
   # The parent checkout stands on main, as a human's chat usually does, and
   # lain's own checkout of epic/demo is where the landing merges.
   describe "landing with the parent checkout on another branch" do
-    def landings_path = File.join(Lain::CLI::IsolationBackend.worktree_root(root, paths:), "landings", "demo")
+    def landings_path = File.join(Lain::Isolation::Backend.worktree_root(root, paths:), "landings", "demo")
 
     def landing_branch = Lain::Isolation::WorkingBranch.epic("demo", repo_root: root)
 

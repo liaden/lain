@@ -12,7 +12,7 @@ module Lain
     include Enumerable
 
     # Read off the subclass's own `DSL_PATH`, which has to be a public constant
-    # anyway -- {CLI::IsolationBackend}s missing-compose-file refusal prints one -- so
+    # anyway -- {Isolation::Backend}s missing-compose-file refusal prints one -- so
     # a per-subclass forwarding method would be indirection and nothing else.
     def self.dsl_path
       raise NotImplementedError, "#{name} must name its DSL file in a DSL_PATH constant" \
@@ -23,7 +23,7 @@ module Lain
 
     # A METHOD where {.dsl_path} above demands a CONSTANT, and the asymmetry is
     # the two readers: `DSL_PATH` is public surface a refusal prints
-    # ({CLI::IsolationBackend}'s missing-compose-file sentence), so it has to be
+    # ({Isolation::Backend}'s missing-compose-file sentence), so it has to be
     # a constant anyway and a forwarding method would be indirection. A builder
     # has no reader outside {.load}, so the subclass declares it by OVERRIDING,
     # which is also what makes the un-overridden case a named NotImplementedError

@@ -9,7 +9,7 @@ RSpec.describe Lain::Isolation::Worktree::Registration, :seam do
       @base = File.realpath(dir)
       @repo = File.join(@base, "repo").tap { FileUtils.mkdir_p(_1) }
       SeedRepo.into(@repo, {})
-      @root = Lain::CLI::IsolationBackend.worktree_root(@repo, paths: Lain::Paths.new)
+      @root = Lain::Isolation::Backend.worktree_root(@repo, paths: Lain::Paths.new)
       example.run
     ensure
       FileUtils.rm_rf(@root) if @root
@@ -94,7 +94,7 @@ RSpec.describe Lain::Isolation::Worktree::Registration, :seam do
       real = File.join(@base, "state").tap { FileUtils.mkdir_p(_1) }
       File.symlink(real, File.join(@base, "linked-state"))
       with_env("XDG_STATE_HOME" => File.join(@base, "linked-state")) do
-        @linked = Lain::CLI::IsolationBackend.worktree_root(@repo, paths: Lain::Paths.new)
+        @linked = Lain::Isolation::Backend.worktree_root(@repo, paths: Lain::Paths.new)
         made = File.join(@linked, "w")
         FileUtils.mkdir_p(@linked)
         registry.add(made, "HEAD", reason: "r")

@@ -33,7 +33,7 @@ module Lain
       # cut a checkout of their own, so a `write_file` inside a lease lands
       # there and not in the tree the command was started from.
       #
-      # ENUMERATED, not `IsolationBackend::BACKENDS - [DEFAULT]`. Subtraction is
+      # ENUMERATED, not `Isolation::Backend::BACKENDS - [DEFAULT]`. Subtraction is
       # derived fail-OPEN: a backend added upstream would be classified as
       # containing by nobody's decision, on the one axis where being wrong ships
       # a flag that looks like isolation and is not. So an unadvertised name
@@ -283,7 +283,7 @@ module Lain
       # whichever each happened to construct.
       #
       # `isolation` is the `--isolation` FLAG, not a backend object. It resolves
-      # through the ONE {Lain::CLI::IsolationBackend} chat resolves through, so
+      # through the ONE {Lain::Isolation::Backend} chat resolves through, so
       # a name means the same thing from either command.
       #
       # AN UNSET FLAG IS NOT `--isolation none`. Unset leaves {Arm::Driver}'s
@@ -313,7 +313,7 @@ module Lain
       # @param model [String, nil] what the arms were configured to ask, for the
       #   same header; {SpawnSeam#model} answers it on the assembled path
       # @param backend_options [Hash] forwarded verbatim to
-      #   {Lain::CLI::IsolationBackend.resolve}; ITS signature owns those
+      #   {Lain::Isolation::Backend.resolve}; ITS signature owns those
       #   defaults, so restating them here would be a second authority
       # @param journal [#<<, nil] READ TWICE, by two different consumers of one
       #   record: the resolver decorates the backend with it so lease telemetry
@@ -327,7 +327,7 @@ module Lain
       # @param subset_of [String, nil] the larger suite the tasks are a cut of; the report says its gap was not measured
       # @param labels [String, nil] path of a {Labels} sidecar saying why failed tasks failed
       # @return [String] never printed here
-      # @raise [Lain::CLI::IsolationBackend::Unknown] on a name outside the
+      # @raise [Lain::Isolation::Backend::Unknown] on a name outside the
       #   resolver's advertised set
       # @raise [ArgumentError] on backend options with no name to resolve
       def arm_report(arms, tasks:, spawn_seam:, grader:, isolation: nil, journal: nil, fixture: nil, model: nil,
@@ -425,7 +425,7 @@ module Lain
       #   named, and no `router` was given
       # @raise [Fixture::Missing] when the suite path is not there
       # @raise [Lain::CLI::UnknownProvider] on a provider name outside the set
-      # @raise [Lain::CLI::IsolationBackend::Unknown] on an isolation name outside it
+      # @raise [Lain::Isolation::Backend::Unknown] on an isolation name outside it
       def arms_report(fixture_path:, backend:, isolation: nil, journal: nil,
                       decompose: LiveArms::DEFAULT_DECOMPOSE, router: nil, cheap_model: nil,
                       price_book: PriceBook.default, memory: nil, arms: Lain::CLI::Arms::OFF,
@@ -625,7 +625,7 @@ module Lain
       # unset name stays unset: nil with nothing to journal passes NO keyword at
       # all, so {Arm::Driver}'s own default stands.
       #
-      # A SET name REQUIRES a journal. {Lain::CLI::IsolationBackend} decorates
+      # A SET name REQUIRES a journal. {Lain::Isolation::Backend} decorates
       # BY NEED, so resolving with none hands back a bare backend emitting no
       # {Telemetry::IsolationLease} at all -- and manufacturing a Channel here
       # instead would emit the records into a sink nobody drains, the same
@@ -647,7 +647,7 @@ module Lain
       # is touched; the journal check stays ahead of the name check.
       def preflighted_suite(fixture_path, isolation:, journal:)
         lease_options(isolation:, journal:)
-        Lain::CLI::IsolationBackend.known!(isolation) unless isolation.nil?
+        Lain::Isolation::Backend.known!(isolation) unless isolation.nil?
         at_least_two!(ArmTasks.new(fixture_path:).load!)
       end
 
@@ -690,7 +690,7 @@ module Lain
       # unrelated argument, and a `journal:` the run will never use is a report
       # missing the lease telemetry its caller asked for, with nothing said.
       def arm_isolation(name, **backend_options)
-        return { isolation: Lain::CLI::IsolationBackend.resolve(name, **backend_options) } unless name.nil?
+        return { isolation: Lain::Isolation::Backend.resolve(name, **backend_options) } unless name.nil?
         return {} if backend_options.empty?
 
         raise ArgumentError, "isolation options #{backend_options.keys.inspect} were given with no isolation " \

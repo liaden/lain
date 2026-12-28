@@ -1450,7 +1450,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
       in_tree do |root, home|
         FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", root)
         SeedRepo.git(root, "branch", "-M", "main")
-        lease = Lain::CLI::IsolationBackend.resolve("worktree", root:).acquire("board")
+        lease = Lain::Isolation::Backend.resolve("worktree", root:).acquire("board")
         path = lease.origin.path
         lent = { "PATH" => "/usr/bin", "HOME" => home.tap { FileUtils.mkdir_p(_1) },
                  "GIT_DIR" => File.join(root, ".git") }
@@ -1480,7 +1480,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
       in_tree do |root, home|
         FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", root)
         SeedRepo.git(root, "branch", "-M", "main")
-        lease = Lain::CLI::IsolationBackend.resolve("worktree", root:).acquire("board")
+        lease = Lain::Isolation::Backend.resolve("worktree", root:).acquire("board")
         path = lease.origin.path
         File.write(File.join(path, "Gemfile.lock"), "GEM\n")
         lent = { "PATH" => "/usr/bin", "HOME" => home.tap { FileUtils.mkdir_p(_1) } }

@@ -160,7 +160,7 @@ RSpec.describe Lain::CLI::Land, :seam do
     end
 
     describe "from a clone lease" do
-      let(:lease) { Lain::CLI::IsolationBackend.resolve("worktree", root: @repo).acquire("chore-3") }
+      let(:lease) { Lain::Isolation::Backend.resolve("worktree", root: @repo).acquire("chore-3") }
       let(:clone) { lease.origin.path }
 
       before do

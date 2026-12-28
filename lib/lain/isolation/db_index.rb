@@ -19,7 +19,7 @@ module Lain
     #
     # SO DOES THE PLURAL. {Services::Postgres} is currently the ONLY class
     # answering `#provision` -- {Services::Compose} answers `#discover`, and
-    # {CLI::IsolationBackend#with_databases} selects on `respond_to?(:provision)`
+    # {Isolation::Backend#with_databases} selects on `respond_to?(:provision)`
     # -- and {Builder#refuse_duplicate_name} refuses a second postgres, whose
     # `#name` is the constant `:postgres` whatever its prefix. So every
     # reachable configuration hands this zero or one service, and neither

@@ -46,7 +46,7 @@ module Lain
       GRANTS_NAMED = 5
 
       # @param queue [Queue] the chore file
-      # @param backend [#acquire] cuts a lease per item, as {CLI::IsolationBackend.resolve} answers
+      # @param backend [#acquire] cuts a lease per item, as {Isolation::Backend.resolve} answers
       # @param lain [String] the `exe/lain` the chat runs from
       # @param land [#call] a lease path to the {CLI::Land} that lands from it
       # @param notices [#call] the feed, {Notices::Feed} or {Notices::Null}

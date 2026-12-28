@@ -135,7 +135,7 @@ module Lain
         # gc` reaps one a killed process left behind.
         def critique_checkouts
           Lain::Review::Critique::Checkouts.new(repo_root: @root,
-                                                root: IsolationBackend.worktree_root(@root, paths: @paths))
+                                                root: Isolation::Backend.worktree_root(@root, paths: @paths))
         end
 
         # What `/implement-epic` drives, resolved HERE rather than in {Wiring}

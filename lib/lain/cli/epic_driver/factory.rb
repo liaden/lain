@@ -717,7 +717,7 @@ module Lain
 
         def parent = @parent ||= Lain::Isolation::WalkedCheckout.of(@root)
 
-        def worktree_root = IsolationBackend.worktree_root(@root, paths: @paths)
+        def worktree_root = Isolation::Backend.worktree_root(@root, paths: @paths)
 
         def strategy = Lain::Isolation::MergeStrategy.from(settings)
 

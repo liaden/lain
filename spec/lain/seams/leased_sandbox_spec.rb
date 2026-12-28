@@ -79,7 +79,7 @@ RSpec.describe "A leased child's bash runs in a sandbox unit of its own", :seam 
   it "gives lain's own rebase of a lease no hook or filter driver that a call tried to name" do
     ran = File.join(@home, "ran")
     base = Lain::Isolation::WorkingBranch.checked_out(repo_root: @repo)
-    cloned = Lain::Isolation::Leases.new(backend: Lain::CLI::IsolationBackend.resolve("worktree", root: @repo), units:)
+    cloned = Lain::Isolation::Leases.new(backend: Lain::Isolation::Backend.resolve("worktree", root: @repo), units:)
     chat.start
     config = cloned.hold("dev", journal:) do |worker_env, *|
       run_bash(worker_env, planting(ran))
@@ -105,7 +105,7 @@ RSpec.describe "A leased child's bash runs in a sandbox unit of its own", :seam 
 
     it "refuses a link out of the lease planted under .git, which the overlay's own check no longer sees" do
       secret = File.join(File.dirname(@home), "outside-secret").tap { File.write(_1, "TOPSECRET-line\n") }
-      cloned = Lain::Isolation::Leases.new(backend: Lain::CLI::IsolationBackend.resolve("worktree", root: @repo),
+      cloned = Lain::Isolation::Leases.new(backend: Lain::Isolation::Backend.resolve("worktree", root: @repo),
                                            units:)
       chat.start
       seen = cloned.hold("dev", journal:) do |worker_env, *|
@@ -128,7 +128,7 @@ RSpec.describe "A leased child's bash runs in a sandbox unit of its own", :seam 
     end
 
     def held_edited(edits = { ".env.local" => "old env\n", "keys/server.pem" => "old pem\n" })
-      cloned = Lain::Isolation::Leases.new(backend: Lain::CLI::IsolationBackend.resolve("worktree", root: @repo),
+      cloned = Lain::Isolation::Leases.new(backend: Lain::Isolation::Backend.resolve("worktree", root: @repo),
                                            units:)
       chat.start
       cloned.hold("dev", journal:) do |worker_env, *|

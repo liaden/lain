@@ -18,7 +18,7 @@ module Lain
       def self.for(repo_root:, branch:, paths:, keep:, shell_out_factory: Shell::Out.public_method(:new))
         # The ref's last segment is fingerprinted, so path-safe and injective; Naming#key is neither.
         key = File.basename(Worktree::Handback::Naming.new(branch).ref)
-        path = File.join(CLI::IsolationBackend.worktree_root(repo_root, paths:), "verify", key)
+        path = File.join(Isolation::Backend.worktree_root(repo_root, paths:), "verify", key)
         new(repo_root:, path:, keep:, shell_out_factory:)
       end
 

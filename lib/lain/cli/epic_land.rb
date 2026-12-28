@@ -139,7 +139,7 @@ module Lain
         return Factory::LandingCheckout::InPlace.new(root: @root) if base.current_in?(checkout)
 
         Factory::LandingCheckout.new(
-          repo_root: @root, path: File.join(IsolationBackend.worktree_root(@root, paths: @paths),
+          repo_root: @root, path: File.join(Isolation::Backend.worktree_root(@root, paths: @paths),
                                             Factory::LANDING, epic_slug),
           branch: base, shell_out_factory: @shell_out_factory
         ).cut

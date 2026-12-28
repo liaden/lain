@@ -44,7 +44,7 @@ RSpec.describe Lain::Isolation::Null do
   end
 
   # No checkout is cut FROM anywhere, so a handback built over `--isolation
-  # none` needs the same repository {CLI::IsolationBackend} itself would find
+  # none` needs the same repository {Isolation::Backend} itself would find
   # -- the one search, never a second walk that could answer a different
   # directory.
   describe "#repo_root" do

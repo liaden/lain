@@ -125,7 +125,7 @@ RSpec.describe Lain::CLI::Epic do
     context "with real clone leases", :seam do
       def git(dir, *) = SeedRepo.git(dir, *)
 
-      def lease_root = Lain::CLI::IsolationBackend.worktree_root(root, paths:)
+      def lease_root = Lain::Isolation::Backend.worktree_root(root, paths:)
 
       def registry
         Lain::Isolation::Clone::Registry.new(repo_root: root, root: lease_root,

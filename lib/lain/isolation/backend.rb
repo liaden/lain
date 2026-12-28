@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
 module Lain
-  module CLI
+  module Isolation
     # Turns `--isolation <name>` into the {Isolation} backend a run leases
-    # workers from. The same seam {Backend} is for `--provider` -- a validated
+    # workers from. The same seam {CLI::Backend} is for `--provider` -- a validated
     # name resolved in ONE place -- so every caller that grows an `--isolation`
     # flag agrees on what a backend name means, and {BACKENDS} is the single
     # authority both the resolution and the help text read.
@@ -36,7 +36,7 @@ module Lain
     # than touching it ({Isolation::Worktree::Leftover}). The repo-keyed root
     # is what lets a later run clear a CRASHED run's leftovers -- moved aside,
     # never destroyed -- which a per-run root would leak forever.
-    class IsolationBackend
+    class Backend
       # An unrecognized `--isolation` name. Subclasses {Lain::Error} next to
       # the object that raises it, so the exe layer maps it to a clean
       # Thor::Error.

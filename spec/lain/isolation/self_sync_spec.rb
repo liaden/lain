@@ -185,7 +185,7 @@ RSpec.describe Lain::Isolation::SelfSync, :seam do
 
   describe "a worker in a clone lain cut" do
     let(:global_marker) { File.join(@root, "global-hook-ran") }
-    let(:clone_backend) { Lain::CLI::IsolationBackend.resolve("worktree", root: @repo) }
+    let(:clone_backend) { Lain::Isolation::Backend.resolve("worktree", root: @repo) }
     let(:lease) { @lease = clone_backend.acquire("worker-1") }
     let(:base) { Lain::Isolation::WorkingBranch.checked_out(repo_root: @repo) }
 

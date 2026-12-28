@@ -271,12 +271,12 @@ RSpec.describe "lain chat's flag surface" do
 
   describe "--isolation" do
     it "defaults to the resolver's own DEFAULT rather than a second copy of it" do
-      expect(parse[:isolation]).to eq(Lain::CLI::IsolationBackend::DEFAULT)
+      expect(parse[:isolation]).to eq(Lain::Isolation::Backend::DEFAULT)
     end
 
     it "names every backend the resolver accepts in its help text" do
       help = LainCLI.commands.fetch("chat").options.fetch(:isolation).description
-      expect(help).to include(*Lain::CLI::IsolationBackend::BACKENDS)
+      expect(help).to include(*Lain::Isolation::Backend::BACKENDS)
     end
 
     # The claim this replaces was false: wiring.rb resolves the flag on every
@@ -305,7 +305,7 @@ RSpec.describe "lain chat's flag surface" do
 
     it "reaches the resolver as a backend selection" do
       in_tmpdir do |root|
-        expect(Lain::CLI::IsolationBackend.resolve(parse[:isolation], root:)).to be_a(Lain::Isolation::Null)
+        expect(Lain::Isolation::Backend.resolve(parse[:isolation], root:)).to be_a(Lain::Isolation::Null)
       end
     end
 
@@ -315,8 +315,8 @@ RSpec.describe "lain chat's flag surface" do
 
     it "is refused by name when the operator misspells it" do
       in_tmpdir do |root|
-        expect { Lain::CLI::IsolationBackend.resolve(parse("--isolation", "nope")[:isolation], root:) }
-          .to raise_error(Lain::CLI::IsolationBackend::Unknown, /"nope".*none.*worktree/m)
+        expect { Lain::Isolation::Backend.resolve(parse("--isolation", "nope")[:isolation], root:) }
+          .to raise_error(Lain::Isolation::Backend::Unknown, /"nope".*none.*worktree/m)
       end
     end
   end

@@ -494,7 +494,7 @@ RSpec.describe Lain::Confine::MaskList, :seam do
         main = File.join(@base, "main").tap { FileUtils.mkdir_p(_1) }
         FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", main)
         SeedRepo.git(main, "branch", "-M", "main")
-        lease = Lain::CLI::IsolationBackend.resolve("worktree", root: main).acquire("lease")
+        lease = Lain::Isolation::Backend.resolve("worktree", root: main).acquire("lease")
         @leases = [lease]
         lease.origin.path
       end

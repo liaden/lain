@@ -127,7 +127,7 @@ RSpec.describe Lain::CLI::ExecBackend do
       expect(resolve("docker", path: docker_on_path, root: @bin).project).to eq(@bin)
     end
 
-    # `realpath`, not `expand_path`, and {IsolationBackend} spells it the same
+    # `realpath`, not `expand_path`, and {Isolation::Backend} spells it the same
     # way for the same reason: a symlinked root would mount as
     # `<symlink>:<symlink>`, and everything inside the container that RESOLVES
     # (git, `__dir__`, a `..` that crosses the link) would then disagree with

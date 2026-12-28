@@ -11,7 +11,7 @@ RSpec.describe Lain::Isolation::Registered, :seam do
       @base = File.realpath(dir)
       @repo = File.join(@base, "repo").tap { FileUtils.mkdir_p(_1) }
       SeedRepo.into(@repo, {})
-      @root = Lain::CLI::IsolationBackend.worktree_root(@repo, paths: Lain::Paths.new)
+      @root = Lain::Isolation::Backend.worktree_root(@repo, paths: Lain::Paths.new)
       example.run
     ensure
       FileUtils.rm_rf(@root) if @root

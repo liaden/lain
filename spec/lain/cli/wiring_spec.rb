@@ -1084,7 +1084,7 @@ RSpec.describe Lain::CLI::Wiring do
           offering_every_layer
           upstream = File.join(File.dirname(@root), "upstream")
           SeedRepo.into(upstream, {})
-          lease = Lain::CLI::IsolationBackend.resolve("worktree", root: upstream).acquire("wired")
+          lease = Lain::Isolation::Backend.resolve("worktree", root: upstream).acquire("wired")
           @root = lease.origin.path
 
           board = with_env("HOME" => @home, "XDG_CONFIG_HOME" => nil) do
@@ -3448,14 +3448,14 @@ RSpec.describe Lain::CLI::Wiring do
     # one instance, so two backends cannot refuse each other's paths, and a
     # per-{Lain::Isolation::DbIndex} pool hands the same index out twice. The
     # declaration file is read once for the same reason
-    # {Lain::CLI::IsolationBackend}'s own `#services` gives.
+    # {Lain::Isolation::Backend}'s own `#services` gives.
     #
     # Resolution count is the whole assertion available without a reader: with
     # exactly one resolved, the example below (the supervisor leasing a real
     # Worktree) and the model-dispatch example (the child leasing a real
     # Worktree) cannot be naming two different objects.
     it "resolves ONE isolation backend for the whole run, not one per consumer" do
-      allow(Lain::CLI::IsolationBackend).to receive(:resolve).and_call_original
+      allow(Lain::Isolation::Backend).to receive(:resolve).and_call_original
 
       in_throwaway_chat_dir do
         wiring = wiring_with(nil)
@@ -3463,7 +3463,7 @@ RSpec.describe Lain::CLI::Wiring do
         wiring.wire_agent(channel:, recorder:, session:, backend:)
       end
 
-      expect(Lain::CLI::IsolationBackend).to have_received(:resolve).once
+      expect(Lain::Isolation::Backend).to have_received(:resolve).once
     end
 
     context "without an isolation option" do
@@ -5901,7 +5901,7 @@ RSpec.describe Lain::CLI::Wiring do
     # threading. The two that leave a readable trace get it asserted below as
     # well.
     it "hands the isolation and exec backends, epic mount, review seams and command surface the ROOT", :seam do
-      allow(Lain::CLI::IsolationBackend).to receive(:resolve).and_call_original
+      allow(Lain::Isolation::Backend).to receive(:resolve).and_call_original
       allow(Lain::CLI::ExecBackend).to receive(:new).and_call_original
       allow(Lain::CLI::EpicMount).to receive(:for).and_call_original
       allow(Lain::CLI::ReviewSeams).to receive(:for).and_call_original
@@ -5910,7 +5910,7 @@ RSpec.describe Lain::CLI::Wiring do
       in_project_tree do |root, cwd|
         run_project(project_at(root, cwd))
 
-        expect(Lain::CLI::IsolationBackend).to have_received(:resolve).with(anything, hash_including(root:))
+        expect(Lain::Isolation::Backend).to have_received(:resolve).with(anything, hash_including(root:))
         expect(Lain::CLI::ExecBackend).to have_received(:new).with(anything, hash_including(root:))
         expect(Lain::CLI::EpicMount).to have_received(:for).with(hash_including(root:))
         expect(Lain::CLI::ReviewSeams).to have_received(:for).with(anything, root:)

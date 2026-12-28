@@ -14,7 +14,7 @@ module Lain
     # its frozen declaration, so a provisioning or port-discovery hook can chain
     # off the returned service without reshaping the loader.
     class Services < DslCatalog
-      # Public because {CLI::IsolationBackend}'s missing-compose-file refusal
+      # Public because {Isolation::Backend}'s missing-compose-file refusal
       # names it back to the user.
       DSL_PATH = ProjectDir.services
 

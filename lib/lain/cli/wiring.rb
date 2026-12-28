@@ -473,7 +473,7 @@ module Lain
       # so two backends cannot refuse each other's checkout paths, and a
       # service pool that allocates without a worker key in it hands the same
       # slot out twice. `.lain/services.rb` is read once for the reason
-      # `IsolationBackend#services` gives about a file edited mid-resolution.
+      # `Isolation::Backend#services` gives about a file edited mid-resolution.
       #
       # It takes NO argument, and that is the memo's own honesty: a `journal:`
       # parameter would be honoured on the first call and silently discarded on
@@ -490,7 +490,7 @@ module Lain
       # (the judge, a role skill) runs where {#chat_env} runs the chat.
       def fleet_isolation
         @fleet_isolation ||=
-          IsolationBackend.resolve(options[:isolation], root:, journal: durable_journal, cwd: project.cwd)
+          Isolation::Backend.resolve(options[:isolation], root:, journal: durable_journal, cwd: project.cwd)
       end
 
       # The run's ONE display Channel, opened with the state the session is built over,

@@ -335,7 +335,7 @@ RSpec.describe Lain::CLI::EpicDriver::Factory, :seam do
                               interrupt:, journal:).run(width:)
   end
 
-  def worktree_root = Lain::CLI::IsolationBackend.worktree_root(repo, paths:)
+  def worktree_root = Lain::Isolation::Backend.worktree_root(repo, paths:)
 
   def landing_checkout(slug = "demo") = File.join(worktree_root, "landings", slug)
 

@@ -204,7 +204,7 @@ module Lain
 
     # {#home}'s tolerant twin, for the callers that already own a downstream
     # refusal of their own: {Isolation::Null}, {CLI::GcSchedule},
-    # {CLI::Worktrees} and {CLI::IsolationBackend} each hand a possibly-nil
+    # {CLI::Worktrees} and {Isolation::Backend} each hand a possibly-nil
     # home on to {Project::Resolver}, which names an unusable value by
     # itself -- raising here would only pre-empt a refusal that already has
     # a home to name. Both of {#home}'s arms stay: dropping the `Dir.home`

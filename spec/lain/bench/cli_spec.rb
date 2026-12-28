@@ -29,7 +29,7 @@ end
 
 # Answers every `git` the worktree backend shells out with success, recording
 # the argv. This spec's claim is WHICH backend reaches the arms, not what git
-# does with a checkout -- spec/lain/cli/isolation_backend_spec.rb runs the real
+# does with a checkout -- spec/lain/isolation/backend_spec.rb runs the real
 # thing -- so faking the subprocess keeps an arm run off the filesystem.
 class BenchArmShells
   Fake = Struct.new(:argv, :exitstatus, :stderr, :stdout) do
@@ -587,7 +587,7 @@ RSpec.describe Lain::Bench::CLI do
     # dispatched under a backend the operator did not ask for.
     it "raises the one named Lain error on an unknown isolation name" do
       expect { cli.arm_report(arms, tasks:, spawn_seam:, grader:, isolation: "docker") }
-        .to raise_error(Lain::CLI::IsolationBackend::Unknown, /docker/)
+        .to raise_error(Lain::Isolation::Backend::Unknown, /docker/)
     end
   end
 
@@ -730,7 +730,7 @@ RSpec.describe Lain::Bench::CLI do
       allow(copies).to receive(:acquire).and_wrap_original do |acquire, *args|
         acquire.call(*args).tap { |lease| trust_project(lease.worker_env.cwd) }
       end
-      allow(Lain::CLI::IsolationBackend).to receive(:resolve).and_return(copies)
+      allow(Lain::Isolation::Backend).to receive(:resolve).and_return(copies)
       allow(Lain::Bench::LiveArms).to receive(:altitude).and_return([AltitudeTamperingArm.new("cheat")])
 
       with_fixture { |path| altitude_report(path, isolation: "worktree", journal:) }
@@ -982,7 +982,7 @@ RSpec.describe Lain::Bench::CLI do
 
     it "for an unknown isolation name, without resolving any backend" do
       expect(refusal("tasks: []\n", isolation: "docker2"))
-        .to be_a(Lain::CLI::IsolationBackend::Unknown).and(have_attributes(message: /docker2/))
+        .to be_a(Lain::Isolation::Backend::Unknown).and(have_attributes(message: /docker2/))
       expect(untouched?).to be(true)
     end
   end
@@ -1080,15 +1080,15 @@ RSpec.describe Lain::Bench::CLI do
   # something reddens when the advertised set grows. This is that something.
   describe "which isolation backends contain a write" do
     it "names only backends the resolver actually advertises" do
-      expect(Lain::CLI::IsolationBackend::BACKENDS).to include(*described_class::CONTAINING_BACKENDS)
+      expect(Lain::Isolation::Backend::BACKENDS).to include(*described_class::CONTAINING_BACKENDS)
     end
 
     # THE FAIL-CLOSED HALF. A backend added upstream lands here as UNCONTAINED
     # until somebody rules on it, and this example is where they are told to.
     it "leaves every other advertised backend uncontained, so a new one must be ruled on" do
-      unruled = Lain::CLI::IsolationBackend::BACKENDS - described_class::CONTAINING_BACKENDS
+      unruled = Lain::Isolation::Backend::BACKENDS - described_class::CONTAINING_BACKENDS
 
-      expect(unruled).to eq([Lain::CLI::IsolationBackend::DEFAULT])
+      expect(unruled).to eq([Lain::Isolation::Backend::DEFAULT])
     end
   end
 

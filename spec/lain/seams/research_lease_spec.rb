@@ -206,7 +206,7 @@ RSpec.describe "A researcher spawn leases its own kept, confined directory", :se
       worktree = worktrees.first
 
       records = Lain::Isolation::Gc.new(repo_root: @other, retain_days: 0,
-                                        root: Lain::CLI::IsolationBackend.worktree_root(@other, paths:)).call
+                                        root: Lain::Isolation::Backend.worktree_root(@other, paths:)).call
 
       expect(records.map(&:name)).not_to include(worktree)
       expect([File.directory?(worktree), plan_branches.size]).to eq([true, 1])

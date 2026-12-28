@@ -216,7 +216,7 @@ module Lain
             return Lain::Isolation::Scratch.new unless nearest.found?
 
             Lain::Isolation::Spike.new(repo_root: nearest.path, cwd: @project.cwd,
-                                       root: IsolationBackend.worktree_root(nearest.path, paths: @paths))
+                                       root: Isolation::Backend.worktree_root(nearest.path, paths: @paths))
           end
         end
 

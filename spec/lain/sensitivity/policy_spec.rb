@@ -906,7 +906,7 @@ RSpec.describe Lain::Sensitivity::Policy do
       main = FileUtils.mkdir_p(File.join(@base, "main")).first
       FileUtils.cp_r("#{SeedRepo.at(SeedRepo::SEED)}/.", main)
       SeedRepo.git(main, "branch", "-M", "main")
-      cut = Lain::CLI::IsolationBackend.resolve("worktree", root: main).acquire("lease")
+      cut = Lain::Isolation::Backend.resolve("worktree", root: main).acquire("lease")
       clone = cut.origin.path
       judged = ["mise.toml", ".git/hooks/pre-commit", "lib/a.rb"].map do |name|
         reason(File.join(main, name), cwd: clone, within: clone)

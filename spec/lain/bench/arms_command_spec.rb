@@ -201,7 +201,7 @@ RSpec.describe "qa-lain bench arms" do
     it "names every backend the resolver accepts in the isolation flag's help" do
       expect(declared).to include(:isolation)
       expect(command.options.fetch(:isolation).description)
-        .to include(*Lain::CLI::IsolationBackend::BACKENDS)
+        .to include(*Lain::Isolation::Backend::BACKENDS)
     end
 
     # The same rule the isolation flag follows, and worth its own example: help
@@ -213,7 +213,7 @@ RSpec.describe "qa-lain bench arms" do
     end
 
     # THE TRAP THIS CARD IS WRITTEN AROUND. chat declares `--isolation` with
-    # `default: IsolationBackend::DEFAULT` (`chat` in exe/lain); the same line here
+    # `default: Isolation::Backend::DEFAULT` (`chat` in exe/lain); the same line here
     # would make options[:isolation] never nil, and the unset-vs-"none"
     # distinction Bench::CLI#arm_isolation preserves would be gone -- every run
     # leasing a real backend, the Driver's own no-lease default unreachable from
@@ -425,7 +425,7 @@ RSpec.describe "qa-lain bench arms" do
     end
   end
 
-  # The lease telemetry is the deliverable of an isolated run -- IsolationBackend
+  # The lease telemetry is the deliverable of an isolated run -- Isolation::Backend
   # decorates BY NEED, so an unjournalled resolve emits no Telemetry::IsolationLease
   # at all -- and the Journal's contract is that the record parses line by line.
   # That is why it gets its own FILE and never a shared stream: `render` maps a
@@ -442,7 +442,7 @@ RSpec.describe "qa-lain bench arms" do
 
     def kwargs = calls.last
 
-    # The entry point RECORDS, the way IsolationBackend's journal decorator does,
+    # The entry point RECORDS, the way Isolation::Backend's journal decorator does,
     # so what is under test is the whole wire: the flag, the file it opened, and
     # the bytes that reach it.
     def stub_entry(&recording)

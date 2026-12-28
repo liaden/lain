@@ -620,7 +620,7 @@ RSpec.describe Lain::Arm::Driver do
   describe "#report — the header attributes the run" do
     # Scenario: the report header names what produced it.
     # The shape a WIRED run actually holds. `Bench::CLI#lease_options` requires a
-    # journal whenever `--isolation` is set, so `IsolationBackend#journalled`
+    # journal whenever `--isolation` is set, so `Isolation::Backend#journalled`
     # always wraps the concrete backend -- an example built on a bare
     # `Isolation::Null` exercises a shape `.resolve` never returns, which is how
     # the misattribution below survived a first red-first cycle.
