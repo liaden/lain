@@ -118,26 +118,16 @@ module Lain
         def unloadable_reason(path)
           return EMPTY if Journal.empty?(path)
 
-          header_reason(first_header(path))
+          header_reason(SessionRecord.header_of(path))
         end
 
-        # Lazy, and it stops at the first line of a real session: the header is
-        # a session's FIRST record, so this is one line read per candidate, not
-        # a file.
-        #
         # "Has one" and not "has exactly one", deliberately, where
         # {Bench::Session::Loader#header} demands `sole`. The question here is
         # whether the file is a chat session AT ALL. A two-header file IS a
         # session, and a damaged one; hiding it from the pick would hide a
         # session the user wants to hear about, and the Loader already refuses
         # it by name. Skip what is not ours; let the Loader judge what is.
-        def headerless?(path) = first_header(path).nil?
-
-        def first_header(path)
-          Journal.records(File.foreach(path), type: SessionRecord::HEADER_TYPE).first
-        rescue SystemCallError
-          nil
-        end
+        def headerless?(path) = SessionRecord.header_of(path).nil?
 
         def chosen(selector)
           return newest if selector.empty?
@@ -152,7 +142,7 @@ module Lain
         end
 
         def stamped(name)
-          header = first_header(path_of(name))
+          header = SessionRecord.header_of(path_of(name))
           raise Refusal, "#{name} is #{OTHER_FORMAT}, so it cannot load" if header_reason(header) == OTHER_FORMAT
 
           name
@@ -178,7 +168,7 @@ module Lain
 
         # A file that vanished since it was listed has no header, and is not a candidate.
         def writer_dead?(path)
-          header = first_header(path)
+          header = SessionRecord.header_of(path)
           !header.nil? && Liveness::Writer.from_header(header).verdict(@probe) == :dead
         end
 

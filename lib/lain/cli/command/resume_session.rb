@@ -56,7 +56,8 @@ module Lain
 
         # A live writer would make the resumed chat a second writer of the same file.
         def refuse_live(path, session)
-          writer = Liveness::Writer.from_header(Resume.header(path))
+          header = SessionRecord.header_of(path) or raise Error, stays("#{session} has no readable session header")
+          writer = Liveness::Writer.from_header(header)
           return unless writer.verdict(@probe) == :live
 
           raise Error, stays("#{session} is still open in process #{writer.pid}")

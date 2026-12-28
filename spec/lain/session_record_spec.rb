@@ -1064,6 +1064,30 @@ RSpec.describe Lain::SessionRecord do
     end
   end
 
+  describe ".header_of" do
+    around do |example|
+      Dir.mktmpdir("lain-header-of") { |dir| @dir = dir and example.run }
+    end
+
+    def session_file(name, *records)
+      path = File.join(@dir, name)
+      File.write(path, records.map { |record| "#{JSON.generate(record)}\n" }.join)
+      path
+    end
+
+    it "answers the header of a session file whose first record is one" do
+      header = { "type" => "session", "model" => "m" }
+      path = session_file("s.ndjson", header, { "type" => "turn" })
+
+      expect(described_class.header_of(path)).to eq(header)
+    end
+
+    it "answers nil for an empty file and for a path that does not exist" do
+      expect([described_class.header_of(session_file("empty.ndjson")),
+              described_class.header_of(File.join(@dir, "none.ndjson"))]).to eq([nil, nil])
+    end
+  end
+
   # A turn with no causal parents is unchanged -- proven as BYTES, against
   # a COMMITTED fixture recorded before this field existed. Its first turn line
   # is re-committed from its own recorded content and re-journaled under its own

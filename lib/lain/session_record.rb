@@ -42,6 +42,16 @@ module Lain
 
     module_function
 
+    # Lazy, so a real session costs 1 line: the header is its first record.
+    #
+    # @param path [String]
+    # @return [Hash{String=>Object}, nil] the file's first header record, nil when it has none or cannot be read
+    def header_of(path)
+      Journal.records(File.foreach(path), type: HEADER_TYPE).first
+    rescue SystemCallError
+      nil
+    end
+
     # {Context}'s constructor inputs plus the tool schema and reminders. No
     # head: the scribe writes this before any turn commits and never rewrites
     # it, so the anchor is the closer's. `resumed_from:` merges in only when

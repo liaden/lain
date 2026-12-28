@@ -42,9 +42,7 @@ module Lain
         end
         private_class_method :remembered
 
-        def self.resumed_from(path)
-          Journal.records(File.foreach(path), type: SessionRecord::HEADER_TYPE).first&.fetch("resumed_from", nil) || {}
-        end
+        def self.resumed_from(path) = SessionRecord.header_of(path)&.fetch("resumed_from", nil) || {}
         private_class_method :resumed_from
       end
     end

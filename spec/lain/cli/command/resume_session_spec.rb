@@ -99,4 +99,27 @@ RSpec.describe Lain::CLI::Command::ResumeSession do
     expect { command.call("20260727T090000-111.ndjson", env) }
       .to raise_error(Lain::Error, /restart could not be set up.*boom/m)
   end
+
+  it "stays, saying so, when the picked file vanished before its header was read" do
+    path = open_session("20260727T090000-111.ndjson", writer: dead)
+    allow(Lain::CLI::Resume::Selector).to receive(:new).and_wrap_original do |build, **kwargs|
+      build.call(**kwargs).tap do |selector|
+        allow(selector).to receive(:call).and_wrap_original do |pick, name|
+          pick.call(name).tap { File.delete(path) }
+        end
+      end
+    end
+
+    expect { command.call("20260727T090000-111.ndjson", env) }
+      .to raise_error(Lain::Error, /20260727T090000-111.ndjson has no readable session header, so this chat stays/)
+    expect(asked).to be_empty
+  end
+
+  it "stays when the exactly named file has no session header" do
+    File.write(File.join(@dir, "20260727T090000-111.ndjson"), "#{JSON.generate("type" => "request_sent")}\n")
+
+    expect { command.call("20260727T090000-111.ndjson", env) }
+      .to raise_error(Lain::Error, /20260727T090000-111.ndjson has no readable session header, so this chat stays/)
+    expect(asked).to be_empty
+  end
 end

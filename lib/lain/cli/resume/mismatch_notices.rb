@@ -157,7 +157,7 @@ module Lain
         # {ChainWalk} already reads `resumed_from` through. It is also the
         # record a load rebuilds `context.model` from, so the model compared
         # here is the one a resumed recording carries.
-        def header = @header ||= Resume.header(@path)
+        def header = @header ||= SessionRecord.header_of(@path) || {}
       end
     end
   end

@@ -60,8 +60,7 @@ module Lain
         # opens its file chained to the one it resumed.
         def resumed?(path)
           Array(path).select { |file| File.file?(file) }.any? do |file|
-            Lain::Journal.records(File.foreach(file), type: Lain::SessionRecord::HEADER_TYPE).first.to_h
-                         .key?("resumed_from")
+            Lain::SessionRecord.header_of(file).to_h.key?("resumed_from")
           end
         end
 

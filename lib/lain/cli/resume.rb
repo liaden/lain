@@ -89,15 +89,6 @@ module Lain
         def repaired? = !recorded.equal?(timeline)
       end
 
-      # A session file's header record, or an empty Hash for a file with none
-      # (the Loader refuses that file by name once a door loads it).
-      #
-      # @param path [String]
-      # @return [Hash{String=>Object}]
-      def self.header(path)
-        Journal.records(File.foreach(path), type: SessionRecord::HEADER_TYPE).first || {}
-      end
-
       # @param paths [Paths] resolves this project's session directory
       # @param probe [Liveness::Probe] asks whether an open session's writer runs
       # @param project [Project] whose sessions are read
@@ -129,12 +120,8 @@ module Lain
       # else: no load, no salvage, no write.
       #
       # @param path [String] a path {#locate} or {#fork_point} selected
-      # @return [Hash{String=>Object}] empty when the file is gone
-      def recorded_header(path)
-        self.class.header(path)
-      rescue Errno::ENOENT
-        {}
-      end
+      # @return [Hash{String=>Object}] empty when the file is gone, cannot be read or has no header
+      def recorded_header(path) = SessionRecord.header_of(path) || {}
 
       # {#resume_at} over a fresh {#locate}.
       def call(profile:, selector: nil, model: nil, compaction: CompactionProfile::UNSET,
@@ -422,7 +409,7 @@ module Lain
         "parked: #{note}" unless note.empty?
       end
 
-      def writer(path) = Liveness::Writer.from_header(self.class.header(path))
+      def writer(path) = Liveness::Writer.from_header(SessionRecord.header_of(path) || {})
 
       def writer_live?(path) = writer(path).verdict(@probe) == :live
 

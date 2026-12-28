@@ -1861,7 +1861,7 @@ RSpec.describe Lain::CLI::ChatLaunch, "the session a door selects" do
   # The race: a newer session lands the moment the first header is read.
   def newer_session_after_the_header_read
     newer = true
-    allow(Lain::CLI::Resume).to receive(:header).and_wrap_original do |original, path|
+    allow(Lain::SessionRecord).to receive(:header_of).and_wrap_original do |original, path|
       original.call(path).tap do
         write_session("20260102T000000-1.ndjson", "http://10.0.0.7:11434") if newer
         newer = false
