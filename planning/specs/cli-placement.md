@@ -1,6 +1,7 @@
 # Move what other code depends on out of lib/lain/cli/
 
-status: draft
+status: in-progress
+base: 42450bbe01742b110ff7eed5f4f21e17d0e1b78f
 commit-mode: orchestrator-commits
 language: ruby
 panel: Linus Torvalds, Jeremy Evans, Sandi Metz, Richard Schneeman, Aaron Patterson (the Ruby roster in
@@ -756,3 +757,13 @@ The allowlist names exactly 5 wire values, each with its reason:
 - Manual: `lain up`, type a line in the input pane, press Ctrl-C, and run `lain epic queue` once.
 
 ## Execution log
+
+- Run started 2026-12-28. Base main at 42450bbe01742b110ff7eed5f4f21e17d0e1b78f, after the state-machine small fixes run. Since the Grounding SHA, 49 of the card-named files changed, almost all by the spec clean-up's line drift and the small fixes in `cli/wiring.rb`, `cli/watch.rb`, `cli/chronicle.rb`, `cli/epic_driver/issue_actor.rb` and `status_feed/spawn_lifecycle.rb`. Every card is a move found by name and re-grepped, so none breaks; cited line numbers are leads.
+- Start state: nothing staged; the user's 13 modified tracked files and untracked planning paths left alone; worktree nyotes/implement-readiness at ~/w/ir left alone. Snapshots in the session scratchpad, cpl/start-*.txt.
+- Hook, agent checks, ratchet list, build outputs, locks and the wait-quiet pattern are unchanged from the state-machine small fixes run's log (`planning/specs/state-machine-small-fixes.md`, Execution log). Ruby 4.1.0. Landings hold `~/.local/state/lain/locks/suite.lock`, then `tmp/gate.lock` and `tmp/suite.lock`.
+- Worktree prefix: tmp/worktrees/cpl-T<id>, branch card/cpl-T<id>, TMPDIR=$HOME/tmp/lain/cpl-T<id>.
+- The cards run in 1 chain. A card may start stacked on its parent once the parent is approved and waiting to land.
+- Memory 15 GB, 12 available, load 1.0 on 16 cores. No path needs user approval.
+- Integration also owes `bin/hot-path-bench --record` 3 times at a load under 2 after T10 and after T12, then `--check`.
+
+### Events
