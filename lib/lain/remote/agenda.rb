@@ -198,7 +198,7 @@ module Lain
             settle(row, verdict, surface, required: newest.include?(row))
           end
           true
-        rescue CLI::EpicQueue::UnknownDigest
+        rescue Epic::SignoffDesk::UnknownDigest
           false
         end
 
@@ -207,7 +207,7 @@ module Lain
           @gates.public_send(verdict.approved? ? :approve : :deny, row.digest, reason: verdict.note,
                                                                                answered_by: surface,
                                                                                surface: Agenda.family(surface))
-        rescue CLI::EpicQueue::UnknownDigest
+        rescue Epic::SignoffDesk::UnknownDigest
           raise if required
         end
 
@@ -274,12 +274,12 @@ module Lain
       end
 
       # The deferred gate rows `lain epic queue` lists, read from the same
-      # session journals, and answered through {CLI::EpicQueue} so a sign-off
+      # session journals, and answered through {Epic::SignoffDesk} so a sign-off
       # here journals what `lain epic approve|deny` journals.
       class Gates
         Row = Data.define(:digest, :epic, :stage, :issue, :question, :asked_at)
 
-        TYPES = [Epic::SignoffQueue::JOURNAL_TYPE, CLI::EpicQueue::PARKED_TYPE].freeze
+        TYPES = [Epic::SignoffQueue::JOURNAL_TYPE, Epic::SignoffDesk::PARKED_TYPE].freeze
 
         # @param paths [Paths]
         # @param root [String] the project root whose session journals hold the gates
@@ -297,18 +297,21 @@ module Lain
           @lock.synchronize { swept.map { row(_1) } }.each(&block)
         end
 
-        # A fresh {CLI::EpicQueue} per answer: it reads its fold once per instance.
-        def approve(digest, reason: nil, answered_by: CLI::EpicQueue::HUMAN, surface: nil)
-          epic_queue.approve(digest, reason:, answered_by:, surface:)
+        # A fresh {Epic::SignoffDesk} per answer: it reads its fold once per instance.
+        #
+        # @return [Epic::SignoffDesk::Drained]
+        def approve(digest, reason: nil, answered_by: Epic::SignoffDesk::HUMAN, surface: nil)
+          desk.approve(digest, reason:, answered_by:, surface:)
         end
 
-        def deny(digest, reason: nil, answered_by: CLI::EpicQueue::HUMAN, surface: nil)
-          epic_queue.deny(digest, reason:, answered_by:, surface:)
+        # @return [Epic::SignoffDesk::Drained]
+        def deny(digest, reason: nil, answered_by: Epic::SignoffDesk::HUMAN, surface: nil)
+          desk.deny(digest, reason:, answered_by:, surface:)
         end
 
         private
 
-        def epic_queue = CLI::EpicQueue.new(paths: @paths, root: @root)
+        def desk = Epic::SignoffDesk.new(paths: @paths, root: @root)
 
         # Steps the fold over what the journals gained since the last sweep, or refolds it when they did not
         # only grow.

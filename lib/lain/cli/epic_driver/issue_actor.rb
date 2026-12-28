@@ -344,7 +344,7 @@ module Lain
 
           private
 
-          def human?(decision) = Lain::CLI::EpicQueue.human?(decision.answered_by)
+          def human?(decision) = Lain::Epic::SignoffDesk.human?(decision.answered_by)
 
           def ruling(issue_id, decided, shas)
             sha = shas.find { |each| address(issue_id, each) == decided.digest }

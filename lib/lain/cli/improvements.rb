@@ -35,7 +35,7 @@ module Lain
       class UnusableProject < Error; end
 
       # A journaled record this report must read whole and cannot. Held apart
-      # from the two above the way {EpicQueue::UnreadableRecord} is held apart
+      # from the two above the way {Lain::Epic::SignoffDesk::UnreadableRecord} is held apart
       # from its sibling: those say "you named the wrong thing", this one says
       # "the file is damaged", and the remedies are nothing alike.
       class UnreadableRecord < Error; end

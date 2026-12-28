@@ -964,7 +964,7 @@ module Lain
       # collaborator are one object.
       def build_repl(tty:, agent:, backend:, input:)
         @replies = HumanReplies.new(tty:, conductor: @conductor, ask_human: directory, questions:, goal: goal_driver,
-                                    held_gates: EpicQueue.new(paths: @paths, root:).method(:held_gates))
+                                    held_gates: Lain::Epic::SignoffDesk.new(paths: @paths, root:).method(:held_gates))
         @command_surface = assemble_surface(agent:, library: backend.library, window: backend.context_window,
                                             endpoint: chat_endpoint(backend), middleware: backend.middleware,
                                             profile: backend.run_profile)

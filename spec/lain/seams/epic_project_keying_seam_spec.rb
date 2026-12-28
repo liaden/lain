@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fileutils"
+require "json"
 require "stringio"
 require "tmpdir"
 
@@ -69,8 +70,8 @@ RSpec.describe "the epic tier's project keying", :seam do
   # The directory each verb ACTUALLY folds, recorded off the real
   # {Lain::Journal::SessionJournals} construction rather than recomputed here -- a
   # spec that rebuilds the path proves only that it can do the same arithmetic
-  # twice. `records_for` is `status`'s own journal entry point; the other three
-  # each name theirs `journals`.
+  # twice. `records_for` is `status`'s own journal entry point, `queue` reads
+  # through its public listing, and the other two each name theirs `journals`.
   def journal_dirs
     dirs = {}
     allow(Lain::Journal::SessionJournals).to receive(:new).and_wrap_original do |original, **kwargs|
@@ -79,9 +80,16 @@ RSpec.describe "the epic tier's project keying", :seam do
     end
     verbs.each do |name, verb|
       @asking = name
-      name.end_with?("status") ? verb.send(:records_for, "alpha") : verb.send(:journals).to_a
+      read(name, verb)
     end
     dirs
+  end
+
+  def read(name, verb)
+    return verb.send(:records_for, "alpha") if name.end_with?("status")
+    return verb.listing if name.end_with?("queue")
+
+    verb.send(:journals).to_a
   end
 
   describe "the journal directories -- the same pair, whichever verb asks" do
@@ -105,10 +113,16 @@ RSpec.describe "the epic tier's project keying", :seam do
     it "files a journal an epic writer opens under the root's directory, from a subdirectory" do
       in_subdirectory_of_a_project do |root, sub|
         paths = Lain::Paths.new
-        advances = Class.new { def write(journal) = journal.record("type" => "gate_decision") }.new
-        Lain::CLI::EpicQueue.new.send(:append, [], advances)
+        digest = "blake3:#{"a" * 64}"
+        parked = Lain::Epic::GateDecision.new(artifact_digest: digest, epic_slug: "alpha", stage: "research",
+                                              verdict: Lain::Epic::GateDecision::Deferred.new,
+                                              answered_by: "deferred", policy: "deferred", latency: 0.0)
+        FileUtils.mkdir_p(paths.filing_dir(root:))
+        File.write(File.join(paths.filing_dir(root:), "20260101T000000-1.ndjson"),
+                   "#{JSON.generate(parked.to_journal.merge("ts" => "2026-01-01T00:00:00.000000Z"))}\n")
+        Lain::CLI::EpicQueue.new.approve(digest)
 
-        expect(Dir.children(paths.filing_dir(root:)).length).to eq(1)
+        expect(Dir.children(paths.filing_dir(root:)).length).to eq(2)
         expect(File.exist?(paths.container("sessions", key: paths.project_hash(sub)))).to be(false)
       end
     end

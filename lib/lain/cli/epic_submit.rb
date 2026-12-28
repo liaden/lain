@@ -57,9 +57,9 @@ module Lain
       # {Lain::Epic::GateReply::UNANSWERED}, because nobody typed the denial it
       # stands for.
       class Prompt
-        # Spelled the way {CLI::EpicQueue} already spells a human sign-off: one
+        # Spelled the way {Lain::Epic::SignoffDesk} already spells a human sign-off: one
         # string, no second constant to drift.
-        SURFACE = EpicQueue::HUMAN
+        SURFACE = Lain::Epic::SignoffDesk::HUMAN
 
         # Why a session on these streams has nobody to ask, in the words the
         # refusal of an interactive stage says it.
@@ -264,7 +264,7 @@ module Lain
         #   digest; an adjudicator's evidence note is judge-side text and is not shown
         def reason(digest)
           decision = latest(digest)
-          decision.reason if EpicQueue.human?(decision&.answered_by) || decision&.held?
+          decision.reason if Lain::Epic::SignoffDesk.human?(decision&.answered_by) || decision&.held?
         end
 
         # @param digest [String] the submitted artifact's address

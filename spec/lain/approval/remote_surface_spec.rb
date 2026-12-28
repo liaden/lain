@@ -29,7 +29,7 @@ module RemoteSurfaceSpecSupport
 
     def initialize(message = "no epic document for e") = @message = message
 
-    def approve(*, **) = raise(Lain::CLI::EpicQueue::MissingEpicDocument, @message)
+    def approve(*, **) = raise(Lain::Epic::SignoffDesk::MissingEpicDocument, @message)
   end
 
   # One open question, recording each answer with who gave it.

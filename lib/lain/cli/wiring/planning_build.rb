@@ -8,7 +8,7 @@ module Lain
       # reads them, because a gate answered in another terminal is written to a
       # session file this chat never sees.
       module PlanningBuild
-        TYPES = [Lain::Epic::SignoffQueue::JOURNAL_TYPE, CLI::EpicQueue::PARKED_TYPE].freeze
+        TYPES = [Lain::Epic::SignoffQueue::JOURNAL_TYPE, Lain::Epic::SignoffDesk::PARKED_TYPE].freeze
 
         module_function
 

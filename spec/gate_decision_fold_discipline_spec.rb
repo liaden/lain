@@ -69,7 +69,7 @@ module GateDecisionFoldDiscipline
     "lain/bench/epic_metrics.rb" => "counts decisions per partition",
     "lain/journal/projection/waits.rb" => "closes a waiting item on a decision event, live or read back",
     "lain/cli/epic_mount.rb" => "collects records for the review pack's count of rounds since a verdict",
-    "lain/cli/epic_queue.rb" => "reads a deferral as the evidence a parked item has a record behind it",
+    "lain/epic/signoff_desk.rb" => "reads a deferral as the evidence a parked item has a record behind it",
     "lain/journal/session_journals.rb" => "names gate_decision among the records a torn or misfiled line refuses"
   }.freeze
 
@@ -79,8 +79,8 @@ module GateDecisionFoldDiscipline
   # is folding a verdict outside Signoff.
   VERDICT_FIELDS = {
     "lain/epic/gate_decision.rb" => "verdict_in parses the journaled word: where a record becomes a verdict",
-    "lain/cli/epic_queue.rb" => "picks out a deferral by its word, as the evidence a parked item has a record " \
-                                "behind it; the parked state is the sign-off queue's",
+    "lain/epic/signoff_desk.rb" => "picks out a deferral by its word, as the evidence a parked item has a record " \
+                                   "behind it; the parked state is the sign-off queue's",
     "lain/journal/projection/waits.rb" => "a hold closes no wait",
     "lain/bench/tripwire_replay/call.rb" => "an approval_decision record's verdict",
     "lain/grader/rubric/scale.rb" => "a grader judge's verdict",

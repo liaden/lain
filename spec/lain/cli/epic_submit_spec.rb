@@ -506,8 +506,7 @@ RSpec.describe Lain::CLI::EpicSubmit do
     # here would.
     it "puts a in flight when a's parked plan is approved from the queue" do
       deferring.submit("issue_plan", issue: "a")
-      queue = Lain::CLI::EpicQueue.new(paths:, root:,
-                                       epics: Lain::CLI::Epic.new(root:, paths:, config: config(hands_off)))
+      queue = Lain::CLI::EpicQueue.new(paths:, root:, config: config(hands_off))
 
       said = queue.approve(parked_plans.first.artifact_digest)
 

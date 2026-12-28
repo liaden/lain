@@ -13,8 +13,8 @@ module HeldGateFoldDiscipline
 
   READERS = {
     "lain/epic/signoff.rb" => "defines held_items, the partition views' held digests",
-    "lain/cli/epic_queue.rb" => "the review's own rows carry the held item's evidence, its fold of the " \
-                                "whole journal, which HeldGates does not hold"
+    "lain/epic/signoff_desk.rb" => "the review's own rows carry the held item's evidence, its fold of the " \
+                                   "whole journal, which HeldGates does not hold"
   }.freeze
 
   module_function

@@ -1169,7 +1169,7 @@ proposal that places an issue its own preset does not cover, or `ready` with no 
 ## 15: Phase 6 changes: a stopped issue in status, a spike issue, briefs for a relaunch, held gates, and reviewer budgets *(2026-11-25; predictions, not yet driven)*
 
 **Status:** written from the code at HEAD (`epic/progress.rb`, `epic/spike_split.rb`, `epic/issue_view.rb`, `forge/local_landing.rb`,
-`cli/epic_submit.rb`, `cli/epic_queue.rb`, `config/roles.rb`). A two-issue epic as in §0, a local model, and `isolation worktree` for
+`cli/epic_submit.rb`, `cli/epic_queue.rb`, `epic/signoff_desk.rb`, `config/roles.rb`). A two-issue epic as in §0, a local model, and `isolation worktree` for
 15b to 15d.
 
 **15a: an in-flight issue with no live run reads as stopped.** Start `/implement-epic`, let an issue start, then `kill -9` the chat

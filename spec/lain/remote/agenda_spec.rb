@@ -256,6 +256,27 @@ RSpec.describe Lain::Remote::Agenda do
     end
   end
 
+  # Scenario: a phone approval signs off a parked gate without CLI
+  describe "a parked epic gate approved from the phone" do
+    before do
+      Lain::Journal.open(paths:, root:) do |journal|
+        journal.record(Lain::Epic::GateDecision.new(artifact_digest: digest_a, epic_slug: "alpha", stage: "research",
+                                                    verdict: Lain::Epic::GateDecision::Deferred.new,
+                                                    answered_by: "deferred", policy: "deferred", latency: 1.0))
+      end
+    end
+
+    it "is signed off by the sign-off desk, answered by the human, and its stage advances" do
+      drained = gates.approve(digest_a)
+
+      expect(drained).to be_a(Lain::Epic::SignoffDesk::Drained)
+      expect(drained.decisions.map(&:answered_by)).to eq(["human"])
+      expect(drained.advances).to eq(["research completed, epic_plan started"])
+      expect(Lain::Epic::Standing.new(paths:, root:, config: Lain::Config.load(root:, paths:)).stage("alpha").name)
+        .to eq("epic_plan")
+    end
+  end
+
   describe "the gates' fold across sweeps" do
     it "steps only the records a sweep has not seen, and refolds none when nothing is new" do
       defer_wave
@@ -456,7 +477,7 @@ RSpec.describe Lain::Remote::Agenda do
 
     it "answers false for a gate the desk answered first" do
       defer_wave
-      desk = Lain::CLI::EpicQueue.new(paths:, root:)
+      desk = Lain::Epic::SignoffDesk.new(paths:, root:)
       racing = AgendaSpecSupport::RacingGates.new(gates) { desk.deny(_1) }
       raced = described_class.new(queue:, gates: racing, replies:)
 

@@ -89,15 +89,13 @@ RSpec.describe Lain::CLI::EpicQueue do
 
   def refolded = Lain::Epic::SignoffQueue.from_journal(journal_records)
 
-  # Scenario: the overnight queue still finds parked gates
-  describe ".human?" do
-    it "counts the desk and the phone, with or without its device, and nothing that merely starts alike" do
-      surfaces = ["human", "remote", "remote:pixel", "remotely", "timeout", "unanswered", nil]
-
-      expect(surfaces.map { described_class.human?(_1) }).to eq([true, true, true, false, false, false, false])
-    end
+  # The listing this command renders once these records are journaled.
+  def rendered(records)
+    write_journal("20260728T062500-109.ndjson", records)
+    queue.listing
   end
 
+  # Scenario: the overnight queue still finds parked gates
   describe "a gate the deferred policy parked overnight" do
     subject(:queue) { described_class.new(paths:, clock: -> { Time.now.utc + 3600 }, root:) }
 
@@ -141,16 +139,14 @@ RSpec.describe Lain::CLI::EpicQueue do
     records = [decision(digest: digest_c, at: "2026-07-28T06:20:00.000000Z", policy: "deferred",
                         answered_by: "deferred"), open_wait.merge("ts" => "2026-07-28T06:20:00.000000Z")]
 
-    rows = described_class.const_get(:Review).new(records, now:).rows
-
-    expect(rows.join).not_to include("the live question")
+    expect(rendered(records)).not_to include("the live question")
   end
 
   # An approved issue plan puts its issue in flight whichever surface approved
   # it: the epic driver launches only issues in flight, so a plan signed off
   # here and left pending would never run.
   describe "approving a parked issue plan" do
-    subject(:queue) { described_class.new(paths:, clock:, epics:, root:) }
+    subject(:queue) { described_class.new(paths:, clock:, root:, config:) }
 
     def progress = Lain::Epic::Progress.fold(journal_records, graph: home.read_epic, epic_slug: "alpha")
 
@@ -176,20 +172,6 @@ RSpec.describe Lain::CLI::EpicQueue do
 
       expect(progress.status("a")).to eq("pending")
     end
-
-    # An issue's status is folded from the epic's own document, so a plan
-    # approved where that document is missing is refused before the sign-off
-    # lands, naming the document and where it was looked for -- the real cause,
-    # rather than advice to go and stand somewhere else.
-    it "refuses when the epic's document is missing, naming it and where it looked, journaling nothing" do
-      FileUtils.rm(home.epic.path)
-
-      expect { queue.approve(digest_a) }.to raise_error(described_class::MissingEpicDocument) { |error|
-        expect(error.message).to include('"alpha"', "issue_plan", 'issue "a"', home.epic.path)
-        expect(error.message).not_to include("inside the project")
-      }
-      expect(gate_decisions.count { |record| record["artifact_digest"] == digest_a }).to eq(1)
-    end
   end
 
   # Scenario: a queue approval of research advances the epic
@@ -197,7 +179,7 @@ RSpec.describe Lain::CLI::EpicQueue do
   # Research is approved before plan-epic writes epic.md, so these examples
   # hold research.md alone, as a real epic does at this gate.
   describe "approving a parked epic-wide stage" do
-    subject(:queue) { described_class.new(paths:, clock:, epics:, root:) }
+    subject(:queue) { described_class.new(paths:, clock:, root:, config:) }
 
     before do
       home.research.write("the research, such as it is\n")
@@ -237,7 +219,7 @@ RSpec.describe Lain::CLI::EpicQueue do
 
   # Scenario: a held gate is listed, and approving it drains it
   describe "a gate a human held" do
-    subject(:queue) { described_class.new(paths:, clock:, epics:, root:) }
+    subject(:queue) { described_class.new(paths:, clock:, root:, config:) }
 
     before do
       home.research.write("the research, such as it is\n")
@@ -250,12 +232,6 @@ RSpec.describe Lain::CLI::EpicQueue do
       row = queue.listing.split("\n\n").find { |block| block.include?(digest_a) }
 
       expect(row).to include("held", "after lunch", "lain epic approve #{digest_a}", "lain epic deny #{digest_a}")
-    end
-
-    it "names the same held digests the phone's agenda lists" do
-      agenda = Lain::Remote::Agenda::Gates.new(paths:, root:)
-
-      expect(queue.held_gates.map(&:artifact_digest)).to eq(agenda.each.map(&:digest))
     end
 
     it "counts it in the headline" do
@@ -320,10 +296,6 @@ RSpec.describe Lain::CLI::EpicQueue do
 
     it "names the issue in the sign-off it confirms" do
       expect(queue.approve(digest_a)).to include("alpha/implementation/greet")
-    end
-
-    it "names the issue beside each digest when the one typed is parked nowhere" do
-      expect { queue.approve(digest_c) }.to raise_error(described_class::UnknownDigest, %r{alpha/implementation/greet})
     end
   end
 
@@ -412,40 +384,6 @@ RSpec.describe Lain::CLI::EpicQueue do
     it "confirms that it signed the artifact off" do
       expect(queue.approve(digest_a)).to start_with("signed off #{digest_a}\n  alpha/research — approved by human")
     end
-
-    # Scenario: an unknown digest is loud and helpful
-    it "refuses an unknown digest, naming it and listing the parked ones" do
-      expect { queue.approve(digest_c) }
-        .to raise_error(described_class::UnknownDigest, /#{Regexp.escape(digest_c)}.*#{Regexp.escape(digest_a)}/m)
-    end
-
-    it "journals nothing at all when the digest is unknown" do
-      expect { queue.approve(digest_c) }.to raise_error(described_class::UnknownDigest)
-
-      expect(gate_decisions.map { |record| record["policy"] }).to eq(["deferred"])
-    end
-
-    # Scenario: a slug passed where a digest belongs says so
-    it "refuses a slug by saying approve wants a digest, not narrowing the listing" do
-      expect { queue.approve("alpha") }
-        .to raise_error(described_class::UnknownDigest, /approve names a parked artifact by digest.*"alpha"/m)
-    end
-
-    it "still lists what is parked when the argument does not look like a digest" do
-      expect { queue.approve("alpha") }.to raise_error(described_class::UnknownDigest, /#{Regexp.escape(digest_a)}/)
-    end
-
-    # Scenario: an unknown digest is unchanged
-    it "leaves the digest-shaped refusal wording as it was" do
-      message = begin
-        queue.approve(digest_c)
-      rescue described_class::UnknownDigest => e
-        e.message
-      end
-
-      expect(message).to start_with("no parked sign-off for #{digest_c.inspect}")
-      expect(message).not_to include("names a parked artifact by digest")
-    end
   end
 
   describe "#deny" do
@@ -489,12 +427,6 @@ RSpec.describe Lain::CLI::EpicQueue do
 
       terminal = gate_decisions.find { |record| record["policy"] == "signoff" }
       expect(terminal["reason"]).to eq("the backfill is unbounded")
-    end
-
-    # Same refusal, spelled with the verb actually typed.
-    it "refuses a slug by saying deny wants a digest" do
-      expect { queue.deny("alpha") }
-        .to raise_error(described_class::UnknownDigest, /deny names a parked artifact by digest.*"alpha"/m)
     end
   end
 
@@ -594,7 +526,7 @@ RSpec.describe Lain::CLI::EpicQueue do
                             answered_by: "deferred", stage: "implementation", issue_id: "a"),
                    deferred_wait(digest: digest_c, stage: "implementation", sha: "8b6b677", question: "q?"),
                    ran.merge("ts" => "2026-07-28T06:19:00.000000Z")]
-        described_class.const_get(:Review).new(records, now:).rows.join[/tests: .*/]
+        rendered(records)[/tests: .*/]
       end
 
       it "says each count with its word" do
@@ -604,50 +536,6 @@ RSpec.describe Lain::CLI::EpicQueue do
       it "pluralizes errors" do
         expect(tests_line(passed: [1], failed: [], errors: [5, 6])).to eq("tests:     1 passed, 2 errors")
       end
-    end
-
-    it "shows the later deferral's reason when an artifact was deferred twice" do
-      records = ["first try", second = "second try"].each_with_index.map do |reason, at|
-        decision(digest: digest_c, at: "2026-07-28T06:2#{at}:00.000000Z", policy: "deferred",
-                 answered_by: "deferred", reason:)
-      end
-
-      rows = described_class.const_get(:Review).new(records, now:).rows
-
-      expect(rows.map(&:reason)).to eq([second])
-    end
-
-    it "keeps the deferral's reason and park time when a human later holds the parked digest" do
-      records = [decision(digest: digest_c, at: "2026-07-28T06:20:00.000000Z", policy: "deferred",
-                          answered_by: "deferred", reason: "unsure at park"),
-                 decision(digest: digest_c, at: "2026-07-28T07:20:00.000000Z", policy: "signoff",
-                          verdict: Lain::Approval::Verdict::Hold.new, answered_by: "human", reason: "human hold note")]
-
-      rows = described_class.const_get(:Review).new(records, now:).rows
-
-      expect(rows.map { [_1.reason, _1.parked_at] })
-        .to eq([["unsure at park", Time.iso8601("2026-07-28T06:20:00Z")]])
-    end
-
-    it "walks the records once to build every row" do
-      commit = "8b6b677"
-      records = [*approvals("research", "epic_plan", "issue_plan"),
-                 decision(digest: digest_c, at: "2026-07-28T06:20:00.000000Z", policy: "deferred",
-                          answered_by: "deferred", stage: "implementation", issue_id: "a"),
-                 deferred_wait(digest: digest_c, stage: "implementation", sha: commit, question: "q?"),
-                 Lain::Telemetry::TestsRan.from(Struct.new(:passed, :failed, :errors).new([1], [], []),
-                                                issue_id: "a", sha: commit)
-                                          .to_journal.merge("ts" => "2026-07-28T06:19:00.000000Z")]
-      walks = 0
-      walked = Enumerator.new do |yielder|
-        walks += 1
-        records.each { |record| yielder << record }
-      end
-
-      rows = described_class.const_get(:Review).new(walked, now:).rows
-
-      expect(rows.join).to include("question:  q?", "tests:     1 passed")
-      expect(walks).to eq(1)
     end
 
     it "narrows to one epic when a slug is given" do
@@ -781,7 +669,7 @@ RSpec.describe Lain::CLI::EpicQueue do
   # A sign-off advances the epic exactly as a verdict does, so it meets the
   # boundary a verdict meets: a withdrawn research approval holds epic_plan.
   describe "approving a later stage over a denied earlier one" do
-    subject(:queue) { described_class.new(paths:, clock:, epics:, root:) }
+    subject(:queue) { described_class.new(paths:, clock:, root:, config:) }
 
     before do
       home.research.write("the research, such as it is\n")
@@ -810,7 +698,7 @@ RSpec.describe Lain::CLI::EpicQueue do
 
   # The same boundary a submit meets: research stands approved only at the bytes on disk now.
   describe "approving epic_plan over a research edited since its approval" do
-    subject(:queue) { described_class.new(paths:, clock:, epics:, root:) }
+    subject(:queue) { described_class.new(paths:, clock:, root:, config:) }
 
     before do
       home.research.write("v1\n")
@@ -862,7 +750,7 @@ RSpec.describe Lain::CLI::EpicQueue do
   # and the listing reach it first; the boundary still needs research signed
   # off before it.
   describe "a digest parked in two partitions, the later stage parked first" do
-    subject(:queue) { described_class.new(paths:, clock:, epics:, root:) }
+    subject(:queue) { described_class.new(paths:, clock:, root:, config:) }
 
     # The same bytes at both stages: the research as it stands, so the boundary reads its approval.
     let(:digest_a) { Lain::Epic::Submission.research(text: "the research, such as it is\n", slug: "alpha").digest }
@@ -890,82 +778,6 @@ RSpec.describe Lain::CLI::EpicQueue do
       expect(signoffs.map { |record| record["stage"] }).to eq(%w[research epic_plan])
       expect(stage_events).to eq([%w[research completed], %w[epic_plan started],
                                   %w[epic_plan completed], %w[issue_plan started]])
-    end
-  end
-
-  # A deferral stamped in the future made `approve` raise a bare
-  # ArgumentError from GateDecision's guard -- neither of this class's named
-  # errors, no remedy in the message -- and wedged the item until the wall clock
-  # caught up, while the listing rendered "waiting -3600s".
-  describe "a deferral stamped in the future" do
-    before do
-      write_journal("20260728T060000-100.ndjson",
-                    [decision(digest: digest_a, at: "2026-07-28T12:00:00.000000Z", policy: "deferred",
-                              answered_by: "deferred")])
-    end
-
-    it "refuses as a damaged record, naming the skew and what to check" do
-      expect { queue.approve(digest_a) }
-        .to raise_error(described_class::UnreadableRecord, /future.*clock/mi)
-    end
-
-    it "refuses the listing rather than rendering a negative wait" do
-      expect { queue.listing }.to raise_error(described_class::UnreadableRecord)
-    end
-
-    it "journals nothing" do
-      expect { queue.approve(digest_a) }.to raise_error(described_class::UnreadableRecord)
-
-      expect(gate_decisions.none? { |record| record["policy"] == "signoff" }).to be(true)
-    end
-  end
-
-  # THE RULE: a failed rebuild aborts. It never degrades to an empty queue. A drain
-  # surface that silently shows "nothing parked" because the fold blew up is the
-  # worst failure this chunk can ship.
-  describe "a malformed gate_decision record" do
-    before do
-      write_journal("20260728T060000-100.ndjson",
-                    [decision(digest: digest_a, at: "2026-07-28T06:00:00.000000Z", policy: "deferred",
-                              answered_by: "deferred"),
-                     # `policy` is the field the fold BRANCHES on -- missing, the
-                     # record cannot be read as parked or as terminal.
-                     decision(digest: digest_b, at: "2026-07-28T06:30:00.000000Z", policy: "deferred",
-                              answered_by: "deferred").tap { |record| record.delete("policy") }])
-    end
-
-    it "aborts the listing rather than rendering a shorter one" do
-      expect { queue.listing }.to raise_error(described_class::UnreadableRecord, /policy/)
-    end
-
-    it "aborts approve rather than reporting the digest unknown" do
-      expect { queue.approve(digest_a) }.to raise_error(described_class::UnreadableRecord, /policy/)
-    end
-
-    it "journals no decision when the rebuild aborted" do
-      expect { queue.approve(digest_a) }.to raise_error(described_class::UnreadableRecord)
-
-      expect(gate_decisions.none? { |record| record["policy"] == "signoff" }).to be(true)
-    end
-  end
-
-  # Scenario: a malformed but parseable gate_decision refuses by name
-  describe "a gate_decision whose verdict field is not a verdict word" do
-    before do
-      write_journal("20260728T060000-100.ndjson",
-                    [decision(digest: digest_a, at: "2026-07-28T06:00:00.000000Z", policy: "deferred",
-                              answered_by: "deferred"),
-                     decision(digest: digest_a, at: "2026-07-28T06:30:00.000000Z", policy: "signoff",
-                              answered_by: "human").merge("verdict" => "maybe")])
-    end
-
-    it "refuses the listing and the approval as a Lain::Error, in one line naming the record" do
-      [-> { queue.listing }, -> { queue.approve(digest_a) }].each do |command|
-        expect(&command).to raise_error(Lain::Error) { |error|
-          expect(error.message).to include("gate_decision", digest_a, "alpha/research", "verdict")
-          expect(error.message).not_to include("\n")
-        }
-      end
     end
   end
 
@@ -1040,32 +852,6 @@ RSpec.describe Lain::CLI::EpicQueue do
 
     it "refuses deny the same way" do
       expect { queue.deny(digest_a) }.to raise_error(Lain::Journal::SessionJournals::Unreadable, /"gate_decisoin"/)
-      expect(gate_decisions.none? { |record| record["policy"] == "signoff" }).to be(true)
-    end
-  end
-
-  # The evidence discriminator is a literal here because GateEvidence ships no
-  # constant for it. Pinned against a real record so the two cannot drift.
-  it "spells the evidence journal type the way the producing record does" do
-    record = Lain::Epic::Gate::Adjudicator::GateEvidence.missing(
-      "no findings", { artifact_digest: digest_a, epic_slug: "alpha", stage: "research", question: "q" }, latency: 1.0
-    )
-
-    expect(described_class::EVIDENCE_TYPE).to eq(record.journal_type)
-  end
-
-  describe "a deferral whose timestamp cannot be read" do
-    before do
-      write_journal("20260728T060000-100.ndjson",
-                    [decision(digest: digest_a, at: "not-a-timestamp", policy: "deferred",
-                              answered_by: "deferred")])
-    end
-
-    # A sign-off journals the wait as its latency, and `to_f` would write
-    # "answered instantly" -- a measurement nobody made -- into the record.
-    it "refuses rather than journaling a latency nobody measured" do
-      expect { queue.approve(digest_a) }
-        .to raise_error(described_class::UnreadableRecord, /no readable `ts`/)
       expect(gate_decisions.none? { |record| record["policy"] == "signoff" }).to be(true)
     end
   end
