@@ -573,7 +573,7 @@ RSpec.describe Lain::Sandbox::FirstContact do
 
   describe "a call of a role that runs unattended" do
     let(:policy_journal) { [] }
-    let(:human) { Lain::CLI::Human.new(kind: :terminal) }
+    let(:human) { Lain::Sandbox::Human.new(kind: :terminal) }
     let(:policy) { Lain::Sandbox::Policy.new(grants:, human:, journal: policy_journal) }
     let(:origin) do
       Lain::CallContext::Origin.child(requester: Lain::Requester.new(name: "evidence_researcher",
@@ -588,7 +588,7 @@ RSpec.describe Lain::Sandbox::FirstContact do
     end
 
     context "when the phone answers" do
-      let(:human) { Lain::CLI::Human.new(kind: :remote) }
+      let(:human) { Lain::Sandbox::Human.new(kind: :remote) }
 
       it "refuses it as well rather than parking it for the phone" do
         expect(reach("huggingface.co")).to have_attributes(parked: false)
@@ -613,7 +613,7 @@ RSpec.describe Lain::Sandbox::FirstContact do
     let(:policy_journal) { [] }
     let(:policy) do
       Lain::Sandbox::Policy.new(grants:, journal: policy_journal,
-                                human: Lain::CLI::Human.new(kind: :none))
+                                human: Lain::Sandbox::Human.new(kind: :none))
     end
 
     it "refuses the host and records the grant it needs" do

@@ -364,7 +364,7 @@ RSpec.describe "a critique of a held review", :seam do
     output = StringIO.new
     holds = []
     project = Lain::Project.new(root: @repo, cwd: @repo, kind: :project, detected_by: :flag)
-    @wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
+    @wiring = Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                                     options: { grace: }, chronicle: record || Lain::CLI::Chronicle::Null.new, project:,
                                     herdr: Lain::CLI::Wiring::HerdrBinding::Null.new(
                                       tty_factory: tty_factory(output, holds)

@@ -75,7 +75,7 @@ RSpec.describe "a human question raised while a skill spawn is dispatched", :sea
   # snapshot store, which lives there.
   def chat_wiring(tty_factory, dir, stdin, **options)
     project = FileUtils.mkdir_p(File.join(dir, "p")).first
-    Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
+    Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                           options: { grace: 5, **options }, chronicle: Lain::CLI::Chronicle::Null.new,
                           herdr: Lain::CLI::Wiring::HerdrBinding::Null.new(tty_factory:),
                           paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(dir, "s"),

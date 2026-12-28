@@ -64,7 +64,7 @@ RSpec.describe Lain::Sandbox::Grants::Subject do
     let(:paths) { Lain::Paths.new(env: { "HOME" => File.join(@base, "home") }) }
     let(:grants) { Lain::Sandbox::Grants.for(root:, paths:) }
     let(:journal) { [] }
-    let(:policy) { Lain::Sandbox::Policy.new(grants:, human: Lain::CLI::Human.new(kind: :none), journal:) }
+    let(:policy) { Lain::Sandbox::Policy.new(grants:, human: Lain::Sandbox::Human.new(kind: :none), journal:) }
     let(:call) { Lain::CallContext.new(call_id: "call-1", tool_use_id: "tu", root:) }
 
     it "puts the bytes a hand-made host subject put in the grants file" do

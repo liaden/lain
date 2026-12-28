@@ -45,7 +45,7 @@ RSpec.describe "a leave in a run nobody attends", :seam do
                            "XDG_RUNTIME_DIR" => File.join(@base, "run") })
   end
   let(:wiring) do
-    Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind:), options:, chronicle:, paths:,
+    Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind:), options:, chronicle:, paths:,
                           status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
                           project: Lain::Project.new(root: @root, cwd: @root, kind: :project, detected_by: :flag))
   end

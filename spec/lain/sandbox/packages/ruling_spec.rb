@@ -176,7 +176,7 @@ RSpec.describe Lain::Sandbox::Packages::Ruling do
     let(:journal) { [] }
     let(:policy) do
       Lain::Sandbox::Policy.new(grants: [], journal:,
-                                human: Lain::CLI::Human.new(kind: :none))
+                                human: Lain::Sandbox::Human.new(kind: :none))
     end
 
     it "refuses a well known package without a judge request, and records the grant it needs" do
@@ -202,7 +202,7 @@ RSpec.describe Lain::Sandbox::Packages::Ruling do
     let(:journal) { [] }
     let(:policy) do
       Lain::Sandbox::Policy.new(grants: [], journal:,
-                                human: Lain::CLI::Human.new(kind: :terminal))
+                                human: Lain::Sandbox::Human.new(kind: :terminal))
     end
 
     it "records nothing for a package the reviewer is doubtful of, since the person is asked" do

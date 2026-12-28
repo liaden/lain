@@ -138,7 +138,7 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
   let(:run_journal) { Lain::Channel::Null.instance }
   let(:build) do
     Lain::CLI::Wiring::ToolsetBuild.new(
-      human: Lain::CLI::Human.new(kind: :terminal),
+      human: Lain::Sandbox::Human.new(kind: :terminal),
       backend:, provider:, chronicle: Lain::CLI::Chronicle::Null.new, options: {}, supervisor: Lain::Supervisor.new,
       parent: -> { CoreGraph.timeline }, journal: run_journal,
       library: backend.library, epic: SpecNulls.unmounted_epic, root: repo,
@@ -490,7 +490,7 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
     def leased_stack(checkout)
       project = Lain::Project.new(root: repo, cwd: repo, kind: :project, detected_by: :flag)
       trust_project(repo, paths:)
-      board = Lain::CLI::Wiring::BoardBuild.for(human: Lain::CLI::Human.new(kind: :terminal),
+      board = Lain::CLI::Wiring::BoardBuild.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                                                 chronicle:, options: {}, judge: Lain::CLI::Switchboard::DEFERRING,
                                                 model: "m", toolset:, project:, paths:)
       Lain::CLI::ToolGuard.leased(chronicle, board.guard_inputs, Lain::WorkerEnv.new(cwd: checkout, env: {}, checkout:),
@@ -810,7 +810,7 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
     end
     let(:build) do
       Lain::CLI::Wiring::ToolsetBuild.new(
-        human: Lain::CLI::Human.new(kind: :terminal),
+        human: Lain::Sandbox::Human.new(kind: :terminal),
         backend:, provider:, chronicle: Lain::CLI::Chronicle::Null.new, options: {}, supervisor: Lain::Supervisor.new,
         parent: -> { CoreGraph.timeline }, journal: Lain::Channel::Null.instance,
         library: backend.library, epic: SpecNulls.unmounted_epic, root: repo,
@@ -1009,7 +1009,7 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
     let(:shared_parent) { Lain::Dag::Factory.timeline(store: Lain::Dag::Factory.store) }
     let(:build) do
       Lain::CLI::Wiring::ToolsetBuild.new(
-        human: Lain::CLI::Human.new(kind: :terminal),
+        human: Lain::Sandbox::Human.new(kind: :terminal),
         backend:, provider:, chronicle:, options: {}, supervisor: Lain::Supervisor.new,
         parent: -> { shared_parent }, journal: Lain::Channel::Null.instance,
         library: backend.library, epic: SpecNulls.unmounted_epic, root: repo,
@@ -1944,7 +1944,7 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
       let(:shared_parent) { Lain::Dag::Factory.timeline(store: Lain::Dag::Factory.store) }
       let(:build) do
         Lain::CLI::Wiring::ToolsetBuild.new(
-          human: Lain::CLI::Human.new(kind: :terminal),
+          human: Lain::Sandbox::Human.new(kind: :terminal),
           backend:, provider:, chronicle:, options: {}, supervisor: Lain::Supervisor.new,
           parent: -> { shared_parent }, journal: Lain::Channel::Null.instance,
           library: backend.library, epic: SpecNulls.unmounted_epic, root: repo,

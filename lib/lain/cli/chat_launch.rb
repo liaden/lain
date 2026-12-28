@@ -428,7 +428,7 @@ module Lain
       # ONE reading of `--non-interactive` and `--human`, handed to the wiring, so the record, the Repl, the
       # input, the askers, the board and the sandbox cannot come to disagree about whether a human is there --
       # the way `--yolo` once did when it was read twice.
-      def human = @human ||= Human.from(@options)
+      def human = @human ||= Sandbox::Human.from(@options)
 
       def session_id
         journal = chronicle.journal_path

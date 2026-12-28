@@ -95,7 +95,7 @@ RSpec.describe "capability degradation on the chat path", :seam do
 
   def wire_a_chat(provider)
     backend = OfflineBackend.over(provider, root: File.join(@base, "project"))
-    wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal), options: { grace: 5 }, chronicle:,
+    wiring = Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :terminal), options: { grace: 5 }, chronicle:,
                                    status_feed:, project: throwaway_project(File.join(@base, "project")),
                                    paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(@base, "state"),
                                                                  "HOME" => File.join(@base, "home"),

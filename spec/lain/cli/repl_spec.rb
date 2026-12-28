@@ -133,7 +133,7 @@ class ReplGoalTerminal
     rail = Lain::Frontend::Intake.new(screen: tty)
     conductor = Lain::CLI::Conductor.new(tty:, chronicle: Lain::CLI::Chronicle::Null.new,
                                          signals: Lain::Frontend::Signals.new, rail:, grace: 5)
-    askers = Lain::CLI::Wiring::Askers.new(human: Lain::CLI::Human.new(kind: :terminal),
+    askers = Lain::CLI::Wiring::Askers.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                                            observer: Lain::EventLog::ChainWriter::Null.new)
     replies = Lain::CLI::HumanReplies.new(tty:, conductor:, ask_human: askers.directory, questions: askers.questions)
     driver = Lain::CLI::GoalDriver.new(journal:, cap: Integer(cap))
@@ -359,7 +359,7 @@ RSpec.describe Lain::CLI::Repl do
     tty_factory = lambda do |channel:, **|
       Lain::Frontend::TTY.new(channel:, output:, history_path: File.join(dir, "history"))
     end
-    wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal), options:, chronicle:, herdr: Lain::CLI::Wiring::HerdrBinding::Null.new(tty_factory:),
+    wiring = Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :terminal), options:, chronicle:, herdr: Lain::CLI::Wiring::HerdrBinding::Null.new(tty_factory:),
                                    paths: spec_state(dir),
                                    project: repl_project(dir),
                                    status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
@@ -414,7 +414,7 @@ RSpec.describe Lain::CLI::Repl do
     def run_headless(prompt, dir:, provider: mock_provider)
       output = StringIO.new
       headless = OfflineBackend.over(provider, root: @backend_root)
-      wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :none),
+      wiring = Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :none),
                                      options: { grace: 5, prompt:, non_interactive: true },
                                      chronicle: Lain::CLI::Chronicle::Null.new,
                                      herdr: Lain::CLI::Wiring::HerdrBinding::Null.new(tty_factory: waiting_terminal(
@@ -816,7 +816,7 @@ RSpec.describe Lain::CLI::Repl do
     around { |example| headless_editor("lain-repl-review-spec") { example.run } }
 
     def editor_wiring(tty_factory, dir)
-      Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal), options: { grace: 5 }, chronicle: Lain::CLI::Chronicle::Null.new,
+      Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :terminal), options: { grace: 5 }, chronicle: Lain::CLI::Chronicle::Null.new,
                             herdr: Lain::CLI::Wiring::HerdrBinding::Null.new(tty_factory:),
                             paths: spec_state(dir), project: repl_project(dir),
                             status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
@@ -1332,7 +1332,9 @@ RSpec.describe Lain::CLI::Repl do
         tty_factory = lambda do |channel:, **|
           Lain::Frontend::TTY.new(channel:, output: StringIO.new, history_path: File.join(dir, "history"))
         end
-        wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal), options: { grace: 5 }, chronicle: Lain::CLI::Chronicle::Null.new,
+        wiring = Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :terminal),
+                                       options: { grace: 5 },
+                                       chronicle: Lain::CLI::Chronicle::Null.new,
                                        herdr: Lain::CLI::Wiring::HerdrBinding::Null.new(tty_factory:),
                                        paths: spec_state(dir), project: repl_project(dir),
                                        status_feed: instance_double(Lain::StatusFeed, bind_store: nil),

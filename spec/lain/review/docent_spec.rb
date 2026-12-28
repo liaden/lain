@@ -1289,7 +1289,7 @@ RSpec.describe Lain::Review::Docent do
     # parent's own {Tools::AskHuman::Outstanding}.
     describe "under the handler_union posture, where the child sees the union" do
       let(:askers) do
-        Lain::CLI::Wiring::Askers.new(human: Lain::CLI::Human.new(kind: :terminal),
+        Lain::CLI::Wiring::Askers.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                                       observer: Lain::EventLog::ChainWriter::Null.new)
       end
 

@@ -57,7 +57,7 @@ RSpec.describe "a lent secret in the session file", :seam do
 
   def drive(chronicle, mock, boundary)
     project = Lain::Project.new(root: @root, cwd: @root, kind: :project, detected_by: :flag)
-    wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
+    wiring = Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                                    options: { grace: 5, approval: "bypass", **{ boundary: }.compact }, chronicle:,
                                    status_feed: Lain::StatusFeed.new(path: File.join(@state, "state.json")),
                                    project:, paths: @paths)

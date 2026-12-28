@@ -51,7 +51,7 @@ RSpec.describe "Plan scope confines a session to a spike", :seam do
 
   def board
     @board ||= Lain::CLI::Wiring::BoardBuild.for(
-      human: Lain::CLI::Human.new(kind: :terminal), chronicle:, options: {}, judge: Lain::CLI::Switchboard::DEFERRING,
+      human: Lain::Sandbox::Human.new(kind: :terminal), chronicle:, options: {}, judge: Lain::CLI::Switchboard::DEFERRING,
       model: "m", toolset:, project:, paths:,
       verdict: Lain::CLI::Wiring::BoardBuild.shell_verdict(project:, paths: Lain::Paths.new)
     ).bind_session(session).tap { _1.bind_snapshots(slot) }
@@ -100,7 +100,7 @@ RSpec.describe "Plan scope confines a session to a spike", :seam do
     backend = Lain::CLI::Backend.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: @repo)
     the_board = board
     Lain::CLI::Wiring::ToolsetBuild.new(
-      human: Lain::CLI::Human.new(kind: :terminal),
+      human: Lain::Sandbox::Human.new(kind: :terminal),
       backend:, provider:, chronicle: Lain::CLI::Chronicle::Null.new, options: {}, parent: -> { CoreGraph.timeline },
       supervisor: Lain::Supervisor.new(journal:), journal:, library: backend.library, root: @repo,
       epic: SpecNulls.unmounted_epic, switchboard: -> { the_board }, askers: SpecNulls::UnwiredAskers.build,

@@ -122,7 +122,7 @@ RSpec.describe "cockpit answer surfaces", :seam do
   let(:rpc) { CockpitAnswerSurfacesSupport::ApprovalRpc.new }
   let(:view) { Lain::Frontend::Neovim::ApprovalView.new(rpc:, poll_interval: 0.01) }
   let(:askers) do
-    Lain::CLI::Wiring::Askers.new(human: Lain::CLI::Human.new(kind: :terminal),
+    Lain::CLI::Wiring::Askers.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                                   observer: Lain::EventLog::ChainWriter::Null.new)
   end
   let(:asker) do

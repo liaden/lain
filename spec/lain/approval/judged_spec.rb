@@ -303,7 +303,7 @@ RSpec.describe Lain::Approval::Judged do
           Lain::Frontend::TTY.new(channel:, output: StringIO.new, history_path: File.join(dir, "history"))
         end
         Lain::CLI::Wiring.new(
-          human: Lain::CLI::Human.new(kind: :none),
+          human: Lain::Sandbox::Human.new(kind: :none),
           options: { grace: 5, approval: "auto", judge_facts: "request", prompt: line, non_interactive: true,
                      boundary: "ladder" },
           chronicle: Lain::CLI::Chronicle::Null.new, status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
@@ -1846,7 +1846,7 @@ RSpec.describe Lain::Approval::Judged do
     it "journals the digests on an auto ladder built by Switchboard.for" do
       scripted = answering("approve")
       board = Lain::CLI::Switchboard.for(
-        human: Lain::CLI::Human.new(kind: :terminal),
+        human: Lain::Sandbox::Human.new(kind: :terminal),
         chronicle: instance_double(Lain::CLI::Chronicle, record_journal: Lain::Journal.new(io: ladder_io)),
         options: { approval: "auto" }, model: "claude-opus-4-8", toolset: Lain::Toolset.new([Lain::Tools::Bash.new]),
         test_layout: Lain::Middleware::GuardTestLayout::Run.undeclared,
@@ -2525,7 +2525,7 @@ RSpec.describe Lain::Approval::Judged do
       def board(arms, scripted)
         project = Lain::Project.new(root:, cwd: root, kind: :project, detected_by: :flag)
         Lain::CLI::Wiring::BoardBuild.for(
-          chronicle:, options: { approval: "auto" }, human: Lain::CLI::Human.new(kind: :none), model: "m",
+          chronicle:, options: { approval: "auto" }, human: Lain::Sandbox::Human.new(kind: :none), model: "m",
           toolset: Lain::Toolset.new([]), project:, paths: Lain::Paths.new(env: { "HOME" => home }),
           judge: JudgedSpecSupport.judge(scripted, timeout: 5),
           verdict: Lain::CLI::Wiring::BoardBuild.shell_verdict(project:, paths: Lain::Paths.new),

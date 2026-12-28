@@ -63,7 +63,7 @@ module RecordedLlamaServer
   end
 
   def ask(chronicle, state, project, runtime)
-    wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal), options: { grace: 5 }, chronicle:,
+    wiring = Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :terminal), options: { grace: 5 }, chronicle:,
                                    status_feed: Lain::StatusFeed.new(path: File.join(state, "state.json")),
                                    paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => state, "HOME" => state,
                                                                  "XDG_RUNTIME_DIR" => runtime }),

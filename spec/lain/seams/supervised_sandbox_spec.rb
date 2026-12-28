@@ -89,7 +89,7 @@ RSpec.describe "A supervisor-adopted actor's bash runs in a sandbox unit of its 
       OfflineBackend.over(provider, root: @repo)
     end
     let(:wiring) do
-      Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal), options:, chronicle:, paths:,
+      Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :terminal), options:, chronicle:, paths:,
                             status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
                             project: Lain::Project.new(root: @repo, cwd: @repo, kind: :project, detected_by: :flag))
     end

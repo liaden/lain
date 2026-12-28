@@ -4284,7 +4284,7 @@ RSpec.describe Lain::CLI::ToolGuard, "reading under the sandbox arm", :seam do
   def board(boundary)
     hidden = Lain::Sandbox::Hidden.new(parts: [Lain::Sandbox::Home.new(root: @repo)], roots: [@home])
     Lain::CLI::Wiring::BoardBuild.for(
-      human: Lain::CLI::Human.new(kind: :terminal), chronicle:, options: {}, judge: Lain::CLI::Switchboard::DEFERRING,
+      human: Lain::Sandbox::Human.new(kind: :terminal), chronicle:, options: {}, judge: Lain::CLI::Switchboard::DEFERRING,
       model: "m", toolset:, project:, paths:, sandbox_boundary: boundary,
       masks: boundary ? hidden : Lain::Approval::Judgement::Unmasked,
       verdict: Lain::CLI::Wiring::BoardBuild.shell_verdict(project:, paths:)

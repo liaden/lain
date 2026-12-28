@@ -241,7 +241,7 @@ module Lain
         #   a human's late answer about a host
         # @param sandbox_gh [Hash] `gh_runner:`, what a sandboxed gh is run by on the host, and
         #   `gh_account:`, the account name the questions about it give; empty gives the sandbox no gh
-        # @param human [Lain::CLI::Human] who answers the run; outside the sandbox a phone's run runs only
+        # @param human [Lain::Sandbox::Human] who answers the run; outside the sandbox a phone's run runs only
         #   what a human approved, traced. Required, so a caller that forgets it is loud rather than unconfined
         # @option options [String] :exec the transport the `exec:` default
         #   resolves, with `:exec_image` the only other keys this class reads.

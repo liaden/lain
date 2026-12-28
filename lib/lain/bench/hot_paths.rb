@@ -401,7 +401,7 @@ module Lain
         def wire_agent(dir)
           root = FileUtils.mkdir_p(File.join(dir, "project")).first
           project = Project.new(root:, cwd: root, kind: :project, detected_by: :flag)
-          wiring = ::Lain::CLI::Wiring.new(human: ::Lain::CLI::Human.new(kind: :terminal),
+          wiring = ::Lain::CLI::Wiring.new(human: ::Lain::Sandbox::Human.new(kind: :terminal),
                                            options: { grace: 5 }, chronicle: ::Lain::CLI::Chronicle::Null.new, project:,
                                            status_feed: StatusFeed.new(path: File.join(dir, "status.json")),
                                            paths: wired_paths(dir))

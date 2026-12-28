@@ -200,11 +200,11 @@ module Lain
       # @param grants [Grants, Grants::None] the chat unit's
       # @param asking [#call] where a call only a human may answer goes; refused with nobody to ask
       # @param sensitivity [#judge] the session's path policy, which says what a secret path is
-      # @param human [CLI::Human] who answers the session: only a person at its terminal has a leave judged, the
+      # @param human [Human] who answers the session: only a person at its terminal has a leave judged, the
       #   phone is asked about the named grant, and with nobody a leave is refused
       # @param journal [#<<] where a refused leave is recorded
       def initialize(grants:, asking: Unasked, sensitivity: Sensitivity::Policy::Null.instance,
-                     human: CLI::Human.new(kind: :terminal), journal: Channel::Null.instance)
+                     human: Human.new(kind: :terminal), journal: Channel::Null.instance)
         @grants = grants
         @asking = asking
         @human = human

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.describe Lain::CLI::Human do
+RSpec.describe Lain::Sandbox::Human do
   describe ".from" do
     it "is a human at the terminal when the run is not --non-interactive" do
       expect(described_class.from({ grace: 5 }).kind).to eq(:terminal)

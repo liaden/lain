@@ -51,7 +51,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
   end
 
   def board_for(root, home, options: {}, judge: Lain::CLI::Switchboard::DEFERRING,
-                human: Lain::CLI::Human.new(kind: :terminal), **rest)
+                human: Lain::Sandbox::Human.new(kind: :terminal), **rest)
     described_class.for(chronicle:, options:, judge:, human:, model: "m", toolset:, project: project_at(root),
                         paths: paths_at(home), **rest)
   end
@@ -73,7 +73,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
       base = File.realpath(dir)
       root, home = %w[repo home].map { File.join(base, _1).tap { |made| FileUtils.mkdir_p(made) } }
 
-      expect(board_for(root, home, human: Lain::CLI::Human.new(kind: :none)).approvals).to be_nil
+      expect(board_for(root, home, human: Lain::Sandbox::Human.new(kind: :none)).approvals).to be_nil
     end
   end
 
@@ -103,7 +103,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
                                              masks: Lain::Confine::MaskList.new(root:, policy: -> { :the_policy }))
 
         %i[terminal none].product(%i[ask auto bypass]).each do |kind, approval|
-          board_for(root, home, options: { approval: }, human: Lain::CLI::Human.new(kind:),
+          board_for(root, home, options: { approval: }, human: Lain::Sandbox::Human.new(kind:),
                                 containment: sandbox.containment)
         end
 
@@ -356,7 +356,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
 
     it "keeps an unattended ask refusing every call" do
       in_tree do |root, home|
-        board = boxed(root, home, approval: "ask", human: Lain::CLI::Human.new(kind: :none))
+        board = boxed(root, home, approval: "ask", human: Lain::Sandbox::Human.new(kind: :none))
 
         expect(ruled(board, "cargo build", root)).to have_attributes(verdict: :deny, rung: "unattended")
       end
@@ -365,7 +365,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
     it "refuses an unattended push by name, at auto and bypass" do
       in_tree do |root, home|
         %w[auto bypass].each do |approval|
-          ruling = ruled(boxed(root, home, approval:, human: Lain::CLI::Human.new(kind: :none)), "git push", root)
+          ruling = ruled(boxed(root, home, approval:, human: Lain::Sandbox::Human.new(kind: :none)), "git push", root)
 
           expect(ruling).to have_attributes(verdict: :deny, told: start_with('it needs the grant "danger:git push"'))
         end
@@ -438,7 +438,8 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
 
     it "gates a read of them where the session's Paths really puts them" do
       in_xdg_tree do |root, paths, state, conf|
-        board = described_class.for(human: Lain::CLI::Human.new(kind: :terminal), chronicle:, options: {}, model: "m",
+        board = described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
+                                    chronicle:, options: {}, model: "m",
                                     toolset:, project: project_at(root), paths:,
                                     judge: Lain::CLI::Switchboard::DEFERRING)
 
@@ -490,7 +491,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
             File.write(File.join(dir, name), "a")
             File.symlink(dir, File.join(root, "notes"))
             File.symlink(File.join(dir, name), File.join(root, "plain.txt"))
-            policy = described_class.for(human: Lain::CLI::Human.new(kind: :terminal), chronicle:, options: {},
+            policy = described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal), chronicle:, options: {},
                                          model: "m", toolset:, project: project_at(root), paths:,
                                          judge: Lain::CLI::Switchboard::DEFERRING).sensitivity
 
@@ -520,7 +521,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
       end
 
       def board_at(root, paths)
-        described_class.for(human: Lain::CLI::Human.new(kind: :terminal), chronicle:, options: {}, model: "m",
+        described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal), chronicle:, options: {}, model: "m",
                             toolset:, project: project_at(root), paths:, judge: Lain::CLI::Switchboard::DEFERRING)
       end
 
@@ -550,7 +551,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
         in_tree do |root, home|
           base = File.dirname(root)
           paths = Lain::Paths.new(env: { "HOME" => home }.merge(env.call(base)))
-          yield(base, described_class.for(human: Lain::CLI::Human.new(kind: :terminal), chronicle:, options: {},
+          yield(base, described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal), chronicle:, options: {},
                                           model: "m", toolset:, project: project_at(root), paths:,
                                           judge: Lain::CLI::Switchboard::DEFERRING))
         end
@@ -611,7 +612,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
           paths = Lain::Paths.new(env: { "HOME" => home, "XDG_STATE_HOME" => "#{base}/state" })
 
           expect do
-            described_class.for(human: Lain::CLI::Human.new(kind: :terminal), chronicle:, options: {}, model: "m",
+            described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal), chronicle:, options: {}, model: "m",
                                 toolset:, project: project_at(root), paths:, judge: Lain::CLI::Switchboard::DEFERRING)
           end.to raise_error(described_class::UnreadableRecords, /#{Regexp.escape("#{base}/state/lain/")}/o)
         ensure
@@ -879,7 +880,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
     it "refuses a build that names no judge" do
       in_tree do |root, home|
         expect do
-          described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+          described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                               chronicle:, options: {}, model: "m", toolset:, project: project_at(root),
                               paths: paths_at(home))
         end.to raise_error(ArgumentError, /judge/)
@@ -954,7 +955,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
       policy = Lain::Sensitivity::Policy.new(sensitivity: Lain::Sensitivity.new(home:, cwd: root, root:),
                                              home:, root:, file_facts: recorded)
       allow(described_class).to receive(:policy).and_return(policy)
-      [recorded, described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+      [recorded, described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                                      chronicle:, options: {}, judge: Lain::CLI::Switchboard::DEFERRING, model: "m",
                                      toolset:, project:, paths: paths_at(home))]
     end
@@ -1604,7 +1605,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
       in_tree do |_root, home|
         FileUtils.mkdir_p(home)
         project = Lain::Project.new(root: home, cwd: home, kind: :home, detected_by: :flag)
-        board = described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+        board = described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                                     chronicle:, options: {}, model: "m", toolset:, project:, paths: paths_at(home),
                                     judge: Lain::CLI::Switchboard::DEFERRING)
 
@@ -1619,7 +1620,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
     it "approves nothing automatically when no project was detected" do
       in_tree do |root, home|
         project = Lain::Project.new(root:, cwd: root, kind: :project, detected_by: :none)
-        board = described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+        board = described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                                     chronicle:, options: {}, model: "m", toolset:, project:, paths: paths_at(home),
                                     judge: Lain::CLI::Switchboard::DEFERRING)
 
@@ -1651,7 +1652,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
         FileUtils.mkdir_p(home)
         base = File.dirname(root)
         project = Lain::Project.new(root: base, cwd: base, kind: :project, detected_by: :flag)
-        board = described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+        board = described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                                     chronicle:, options: {}, model: "m", toolset:, project:, paths: paths_at(home),
                                     judge: Lain::CLI::Switchboard::DEFERRING)
 
@@ -1898,7 +1899,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
     it "anchors on the project root even where the root confines nothing" do
       in_tree(config: %(sensitivity denied: %w[/vault/]\n)) do |root, home|
         project = Lain::Project.new(root:, cwd: root, kind: :project, detected_by: :none)
-        board = described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+        board = described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                                     chronicle:, options: {}, model: "m", toolset:, project:, paths: paths_at(home),
                                     judge: Lain::CLI::Switchboard::DEFERRING)
 
@@ -2165,7 +2166,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
       in_tree do |root, home|
         state = File.join(File.dirname(home), "elsewhere-state")
         paths = Lain::Paths.new(env: { "HOME" => home, "XDG_STATE_HOME" => state })
-        board = described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+        board = described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                                     chronicle:, options: {}, judge: Lain::CLI::Switchboard::DEFERRING, model: "m",
                                     toolset:, project: project_at(root), paths:)
 

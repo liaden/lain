@@ -137,7 +137,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
     described_class.new(backend:, provider:, chronicle:, options:, supervisor:, parent:, journal:, library:, epic:,
                         root:, switchboard: -> { SpecNulls::NoSwitchboard },
                         askers: SpecNulls::UnwiredAskers.build, **SpecNulls.unloaded_project,
-                        human: Lain::CLI::Human.new(kind: :terminal), **over)
+                        human: Lain::Sandbox::Human.new(kind: :terminal), **over)
   end
 
   describe "#build" do
@@ -838,7 +838,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         let(:project) { Lain::Project.new(root: project_root, cwd: project_root, kind: :project, detected_by: :flag) }
         let(:switchboard) do
           Lain::CLI::Wiring::BoardBuild.for(
-            human: Lain::CLI::Human.new(kind: :terminal),
+            human: Lain::Sandbox::Human.new(kind: :terminal),
             chronicle:, options: {}, judge: Lain::CLI::Switchboard::DEFERRING, model: "test-model", project:,
             paths:, toolset: Lain::Toolset.new(ToolRegistry.names.map { |name| ToolRegistry.build(name) })
           ).bind_snapshots(Lain::Agent::SnapshotSlot.new(root: project_root))
@@ -966,7 +966,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         let(:project) { Lain::Project.new(root: project_root, cwd: project_root, kind: :project, detected_by: :flag) }
         let(:switchboard) do
           Lain::CLI::Wiring::BoardBuild.for(
-            human: Lain::CLI::Human.new(kind: :terminal),
+            human: Lain::Sandbox::Human.new(kind: :terminal),
             chronicle:, options: {}, judge: Lain::CLI::Switchboard::DEFERRING, model: "test-model", project:,
             paths:, toolset: Lain::Toolset.new(ToolRegistry.names.map { |name| ToolRegistry.build(name) })
           ).bind_snapshots(Lain::Agent::SnapshotSlot.new(root: project_root))
@@ -1096,7 +1096,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
           described_class.new(backend:, provider:, chronicle:, options:, supervisor:, parent:, journal:, library:,
                               epic:, root:, switchboard: -> { SpecNulls::NoSwitchboard },
                               askers: SpecNulls::UnwiredAskers.build, session:, **SpecNulls.unloaded_project,
-                              human: Lain::CLI::Human.new(kind: :terminal))
+                              human: Lain::Sandbox::Human.new(kind: :terminal))
         end
 
         it "holds a cut written under the run's named arm, and not one written under the control arm" do
@@ -1122,7 +1122,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
     # second answer to "who is holding this question".
     describe "the ask-the-human seam a child inherits" do
       let(:askers) do
-        Lain::CLI::Wiring::Askers.new(human: Lain::CLI::Human.new(kind: :terminal),
+        Lain::CLI::Wiring::Askers.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                                       observer: Lain::EventLog::ChainWriter::Null.new)
       end
 
@@ -1362,20 +1362,20 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       end
 
       it "runs traced when the phone approved it, as at the terminal" do
-        expect(profile_for(Lain::CLI::Human.new(kind: :remote))).to eq(Lain::Confine::Profile::TRACED)
+        expect(profile_for(Lain::Sandbox::Human.new(kind: :remote))).to eq(Lain::Confine::Profile::TRACED)
       end
 
       it "is refused when the phone answers and no human approved it" do
         ruling = Lain::Approval::Escalation::Ruling.abstain(rung: "rules", because: "undecided")
         request = Lain::Confine::Request.new(ruling:, executables: [], cwd: nil, root: nil, tool_use_id: "tu_1")
-        remote = Lain::CLI::Human.new(kind: :remote)
+        remote = Lain::Sandbox::Human.new(kind: :remote)
         profiles = bash_exec(built(workspace, human: remote)).instance_variable_get(:@profiles)
 
         expect { profiles.for(request) }.to raise_error(Lain::Confine::Sandbox::Unconfined)
       end
 
       it "runs traced when the human answers at the terminal" do
-        expect(profile_for(Lain::CLI::Human.new(kind: :terminal))).to eq(Lain::Confine::Profile::TRACED)
+        expect(profile_for(Lain::Sandbox::Human.new(kind: :terminal))).to eq(Lain::Confine::Profile::TRACED)
       end
     end
 
@@ -1900,7 +1900,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         let(:inputs) { instance_double(Lain::CLI::ToolGuard::Inputs, secrets: source) }
         let(:board) { instance_double(Lain::CLI::Switchboard, approvals:, guard_inputs: inputs) }
 
-        def gapped(human: Lain::CLI::Human.new(kind: :terminal), host_ask: false)
+        def gapped(human: Lain::Sandbox::Human.new(kind: :terminal), host_ask: false)
           allow(Lain::Config).to receive(:host_ask?).with(paths:).and_return(host_ask)
           build = build_with(options, arms: boundary, probe:, fence:, root:, paths:, human:, switchboard: -> { board })
           bash = bash_exec(build.build(recorder, ask_human:)).__getobj__
@@ -1982,7 +1982,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         end
 
         it "refuses with host_ask on when a phone answers, asking nobody" do
-          _, bash = gapped(human: Lain::CLI::Human.new(kind: :remote), host_ask: true)
+          _, bash = gapped(human: Lain::Sandbox::Human.new(kind: :remote), host_ask: true)
 
           expect { call(bash) }.to raise_error(Lain::Error, /run lain doctor/)
           expect(asked).to be_empty
@@ -2100,7 +2100,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         def board(build)
           recorder = instance_double(Lain::CLI::Chronicle, record_journal: Lain::Journal.new(io: StringIO.new))
           Lain::CLI::Wiring::BoardBuild.for(
-            chronicle: recorder, options: { approval: "ask" }, human: Lain::CLI::Human.new(kind: :terminal),
+            chronicle: recorder, options: { approval: "ask" }, human: Lain::Sandbox::Human.new(kind: :terminal),
             judge: Lain::CLI::Switchboard::DEFERRING, model: "m", project:, paths:, toolset: tools, arms: boundary,
             **build.board_inputs
           )
@@ -2160,7 +2160,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
     let(:recording) { Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io:), journal_path: "seam.ndjson") }
     let(:wiring) do
       project = Lain::Project.new(root: project_root, cwd: project_root, kind: :project, detected_by: :flag)
-      Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
+      Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                             options: { grace: 5, approval: "bypass", boundary: "ladder" }, chronicle: recording,
                             status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
                             paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(base, "s"),
@@ -2225,7 +2225,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
 
     def wiring(flags)
       @wiring ||= Lain::CLI::Wiring.new(
-        human: Lain::CLI::Human.new(kind: :terminal),
+        human: Lain::Sandbox::Human.new(kind: :terminal),
         options: { grace: 5, approval: "auto", boundary: "ladder", **flags }, chronicle: recording,
         status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
         paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(base, "s"), "HOME" => File.join(base, "h") }),
@@ -2311,7 +2311,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
     let(:resolver) { Lain::Shell::Executable::Resolver.new(root: project_root, fresh: Lain::Shell::Executable::Resolver::NeverFresh) }
     let(:switchboard) do
       Lain::CLI::Wiring::BoardBuild.for(
-        human: Lain::CLI::Human.new(kind: :terminal),
+        human: Lain::Sandbox::Human.new(kind: :terminal),
         chronicle:, options: { approval: :bypass }, judge: Lain::CLI::Switchboard::DEFERRING, model: "test-model",
         project:, paths:, toolset: Lain::Toolset.new([Lain::Tools::Bash.new]),
         arms: Lain::CLI::Arms::OFF.with(confine: :workspace),
@@ -2792,7 +2792,9 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
 
       # The chat's own Agent, and the build its toolset came from.
       def wired
-        wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal), options: { grace: 5 }, chronicle: Lain::CLI::Chronicle::Null.new,
+        wiring = Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :terminal),
+                                       options: { grace: 5 },
+                                       chronicle: Lain::CLI::Chronicle::Null.new,
                                        status_feed: instance_double(Lain::StatusFeed, bind_store: nil))
         recorder, session = wiring.run_state(nil)
         backend = OfflineBackend.over(wired_provider, root: @offline_root)

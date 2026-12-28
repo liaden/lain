@@ -74,7 +74,7 @@ RSpec.describe "when the session record reaches the disk", :seam do
   def wiring
     Lain::CLI::Wiring.new(
       options: { grace: 5, confine: "off" }, chronicle:, status_feed: instance_double(Lain::StatusFeed),
-      human: Lain::CLI::Human.new(kind: :terminal),
+      human: Lain::Sandbox::Human.new(kind: :terminal),
       project: Lain::Project.new(root: @project, cwd: @project, kind: :project, detected_by: :flag),
       paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state,
                                     **short_runtime_env })

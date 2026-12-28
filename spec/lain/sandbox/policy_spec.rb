@@ -1182,7 +1182,7 @@ RSpec.describe Lain::Sandbox::Policy do
 
   describe "a session nobody answers" do
     let(:journal) { [] }
-    let(:human) { Lain::CLI::Human.new(kind: :none) }
+    let(:human) { Lain::Sandbox::Human.new(kind: :none) }
     let(:policy) { described_class.new(grants:, asking:, human:, journal:) }
     let(:needed) { "write:#{elsewhere}" }
 
@@ -1216,7 +1216,7 @@ RSpec.describe Lain::Sandbox::Policy do
 
   describe "a session the phone answers" do
     let(:journal) { [] }
-    let(:human) { Lain::CLI::Human.new(kind: :remote) }
+    let(:human) { Lain::Sandbox::Human.new(kind: :remote) }
     let(:policy) { described_class.new(grants:, asking:, human:, journal:) }
 
     it "parks a leave as the named grant, and records nothing" do
@@ -1270,7 +1270,7 @@ RSpec.describe Lain::Sandbox::Policy do
   describe "#route_leave with nobody to ask" do
     let(:journal) { [] }
     let(:policy) do
-      described_class.new(grants:, human: Lain::CLI::Human.new(kind: human),
+      described_class.new(grants:, human: Lain::Sandbox::Human.new(kind: human),
                           journal:)
     end
     let(:human) { :none }

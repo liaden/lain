@@ -83,7 +83,7 @@ RSpec.describe LainCLI do
   # plain options hash and the Null chronicle -- the same records-nothing duct
   # a directly-constructed CLI instance used to get from #chronicle.
   def wiring(chronicle: Lain::CLI::Chronicle::Null.new, **options)
-    Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal), options:, chronicle:,
+    Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :terminal), options:, chronicle:,
                           status_feed: instance_double(Lain::StatusFeed))
   end
 
@@ -293,7 +293,7 @@ RSpec.describe LainCLI do
       Dir.mktmpdir("cli-tripwire") do |state|
         socket_tmpdir("lain-run") do |runtime|
           paths = Lain::Paths.new(env: { "XDG_STATE_HOME" => state, "HOME" => state, "XDG_RUNTIME_DIR" => runtime })
-          armed = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
+          armed = Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                                         options: { grace: 5, tripwire: }, chronicle: Lain::CLI::Chronicle::Null.new,
                                         status_feed: instance_double(Lain::StatusFeed, bind_store: nil), paths:)
           recorder, session = armed.run_state(nil)

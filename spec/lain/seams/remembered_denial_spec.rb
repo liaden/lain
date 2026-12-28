@@ -33,7 +33,7 @@ RSpec.describe "A human's deny on a gated path, remembered for its requester", :
   def project = Lain::Project.new(root: @root, cwd: @root, kind: :project, detected_by: :flag)
 
   def wired(**options)
-    wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
+    wiring = Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                                    options: { grace: 5, **options }, chronicle: Lain::CLI::Chronicle::Null.new,
                                    status_feed:, project:, paths: @paths)
     recorder, session = wiring.run_state(nil)

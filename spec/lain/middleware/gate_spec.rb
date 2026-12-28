@@ -890,7 +890,7 @@ RSpec.describe Lain::Middleware::Gate do
     let(:board) do
       project = Lain::Project.new(root:, cwd: root, kind: :project, detected_by: :flag)
       Lain::CLI::Wiring::BoardBuild.for(
-        human: Lain::CLI::Human.new(kind: :terminal), chronicle:, options: {}, model: "m",
+        human: Lain::Sandbox::Human.new(kind: :terminal), chronicle:, options: {}, model: "m",
         toolset: shipped, project:, paths: Lain::Paths.new(env: { "HOME" => File.join(@base, "home") }),
         judge: Lain::CLI::Switchboard::DEFERRING
       )

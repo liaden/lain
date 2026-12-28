@@ -175,12 +175,12 @@ RSpec.describe Lain::CLI::Switchboard do
   describe ".for, the wiring entry" do
     let(:chronicle) { instance_double(Lain::CLI::Chronicle, record_journal: journal) }
 
-    def board_for(human: Lain::CLI::Human.new(kind: :terminal), **options)
+    def board_for(human: Lain::Sandbox::Human.new(kind: :terminal), **options)
       described_class.for(chronicle:, judge:, options:, human:, model: "claude-opus-4-8", toolset: base,
                           test_layout: layout_run)
     end
 
-    def nobody = Lain::CLI::Human.new(kind: :none)
+    def nobody = Lain::Sandbox::Human.new(kind: :none)
 
     # The session's ONE layout run, which the parent's tool guard and every
     # child's read off the board. `.for` requires it: a chat with no layout
@@ -188,7 +188,7 @@ RSpec.describe Lain::CLI::Switchboard do
     describe "the test layout it carries" do
       it "holds the run it was handed, by identity" do
         run = layout_run
-        board = described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+        board = described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                                     chronicle:, judge:, options: {}, model: "claude-opus-4-8", toolset: base,
                                     test_layout: run)
 
@@ -197,7 +197,7 @@ RSpec.describe Lain::CLI::Switchboard do
 
       it "refuses a wiring entry that names no test layout" do
         expect do
-          described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+          described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                               chronicle:, judge:, options: {}, model: "claude-opus-4-8", toolset: base)
         end
           .to raise_error(ArgumentError, /test_layout/)
@@ -207,7 +207,7 @@ RSpec.describe Lain::CLI::Switchboard do
       # slots rather than copies of them.
       it "holds the guard's inputs as one value, over the board's own slots" do
         run = layout_run
-        board = described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+        board = described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                                     chronicle:, judge:, options: {}, model: "claude-opus-4-8", toolset: base,
                                     test_layout: run)
         inputs = board.guard_inputs
@@ -234,7 +234,7 @@ RSpec.describe Lain::CLI::Switchboard do
       it "carries the secrets source it is given among the guard's inputs, by identity" do
         secrets = Lain::Sensitivity::Secrets::Source.new(child_env: Lain::Exec::ChildEnv.new(env: {}),
                                                          history: Lain::Sensitivity::HistoryLiterals::Null)
-        board = described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+        board = described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                                     chronicle:, judge:, options: {}, model: "claude-opus-4-8", toolset: base,
                                     test_layout: layout_run, secrets:)
 
@@ -243,7 +243,7 @@ RSpec.describe Lain::CLI::Switchboard do
 
       it "carries the lineage it is given among the guard's inputs, by identity" do
         fresh = Lain::Shell::Executable::Fresh.for_lineage([])
-        board = described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+        board = described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                                     chronicle:, judge:, options: {}, model: "claude-opus-4-8", toolset: base,
                                     test_layout: layout_run, fresh:)
 
@@ -262,7 +262,7 @@ RSpec.describe Lain::CLI::Switchboard do
         token = "zq7lowentropyprobevalue42"
         child_env = Lain::Exec::ChildEnv.new(env: { "PROBE_API_TOKEN" => token })
         secrets = Lain::Sensitivity::Secrets::Source.new(child_env:, history: Lain::Sensitivity::HistoryLiterals::Null)
-        board = described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+        board = described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                                     chronicle:, judge:, options: {}, model: "claude-opus-4-8", toolset: base,
                                     test_layout: layout_run, secrets:)
         channel = RecordingChannel.new
@@ -276,7 +276,7 @@ RSpec.describe Lain::CLI::Switchboard do
         token = "zq7lowentropyprobevalue42"
         child_env = Lain::Exec::ChildEnv.new(env: { "PROBE_API_TOKEN" => token })
         secrets = Lain::Sensitivity::Secrets::Source.new(child_env:, history: Lain::Sensitivity::HistoryLiterals::Null)
-        board = described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+        board = described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                                     chronicle:, judge:, options: {}, model: "claude-opus-4-8", toolset: base,
                                     test_layout: layout_run, secrets:)
         call = Lain::Effect::ToolCall.new(tool_use_id: "tu_f", name: "bash", input: { "command" => "echo #{token}" })
@@ -294,7 +294,7 @@ RSpec.describe Lain::CLI::Switchboard do
 
       it "carries the configured middleware among the guard's inputs, by identity" do
         middleware = Lain::Config::Middleware.new
-        board = described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+        board = described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                                     chronicle:, judge:, options: {}, model: "claude-opus-4-8", toolset: base,
                                     test_layout: layout_run, middleware:)
 
@@ -315,7 +315,7 @@ RSpec.describe Lain::CLI::Switchboard do
     # entry dropped would be a rung disarmed everywhere while `new` stayed green.
     it "carries the classifier factory through to the ladder's triage rung" do
       factory = ->(_cwd) { Lain::Approval::Escalation::Triage::AnyPath.new }
-      board = described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+      board = described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                                   chronicle:, judge:, options: {}, model: "claude-opus-4-8", toolset: base,
                                   classifiers: factory, test_layout: layout_run)
 
@@ -324,7 +324,7 @@ RSpec.describe Lain::CLI::Switchboard do
 
     it "asks the judge it is handed under auto" do
       asked = []
-      board = described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+      board = described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                                   chronicle:, options: { approval: "auto" }, model: "claude-opus-4-8",
                                   toolset: base, test_layout: layout_run, judge: judge_answering(:approve, asked))
 
@@ -336,7 +336,7 @@ RSpec.describe Lain::CLI::Switchboard do
     # silently ask a human for everything.
     it "refuses a wiring entry that names no judge" do
       expect do
-        described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+        described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                             chronicle:, options: {}, model: "claude-opus-4-8", toolset: base,
                             test_layout: layout_run)
       end.to raise_error(ArgumentError, /judge/)
@@ -360,7 +360,7 @@ RSpec.describe Lain::CLI::Switchboard do
     end
 
     it "denies an unanswered call once the configured approval timeout passes" do
-      board = described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+      board = described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                                   chronicle:, judge:, options: {}, model: "claude-opus-4-8", toolset: base,
                                   test_layout: layout_run, approval_timeout: 0.01)
 
@@ -404,7 +404,7 @@ RSpec.describe Lain::CLI::Switchboard do
     # Only a human away from the terminal tells "can be asked" from "is at the
     # terminal": the queue and the attended denial follow the first.
     it "wires the queue and the attended denial for a human who answers away from the terminal" do
-      board = board_for(human: Lain::CLI::Human.new(kind: :remote))
+      board = board_for(human: Lain::Sandbox::Human.new(kind: :remote))
 
       expect(board.approvals).to be_a(Lain::Approval::Parked::Queue)
       expect(board.guard_inputs.denial).to eq(Lain::Middleware::Gate::DENIAL)
@@ -537,7 +537,7 @@ RSpec.describe Lain::CLI::Switchboard do
       # entry dropped would be the exclusion table disarmed everywhere while
       # `new` stayed green.
       it "carries it through the wiring entry to the ladder" do
-        board = described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+        board = described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                                     chronicle:, judge:, options: {}, model: "claude-opus-4-8", toolset: base,
                                     verdict: excluding_curl, test_layout: layout_run)
 
@@ -681,7 +681,7 @@ RSpec.describe Lain::CLI::Switchboard do
       let(:chronicle) { instance_double(Lain::CLI::Chronicle, record_journal: journal) }
 
       def board_with(denials, judge)
-        described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+        described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                             chronicle:, judge:, options: { approval: "auto" }, model: "claude-opus-4-8",
                             toolset: base, test_layout: layout_run,
                             arms: Lain::CLI::Arms.from({ judge_denials: denials }, Lain::CLI::Arms::OFF))
@@ -1473,7 +1473,7 @@ RSpec.describe Lain::CLI::Switchboard do
       # Scenario: a project exclusion deny names the exclusion
       it "names the program the project's [shell] exclude table refuses" do
         excluding_curl = Lain::Shell::Verdict.new(capability_set: Lain::Shell::Exclusions.new(patterns: ["curl"]))
-        board = described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+        board = described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                                     chronicle:, judge:, options: {}, model: "claude-opus-4-8", toolset: base,
                                     verdict: excluding_curl, test_layout: layout_run)
 
@@ -1639,7 +1639,7 @@ RSpec.describe Lain::CLI::Switchboard do
       board = nil
       build = toolset_build(options, -> { board })
       build.build(Lain::Memory::Recorder.new, ask_human: Lain::Tools::AskHuman.new(parent: -> { CoreGraph.timeline }))
-      board = described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+      board = described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                                   chronicle:, judge:, options:, model: "claude-opus-4-8", toolset: base, sensitivity:,
                                   test_layout: layout_run)
       [board, build]
@@ -1647,7 +1647,7 @@ RSpec.describe Lain::CLI::Switchboard do
 
     def toolset_build(options, switchboard)
       Lain::CLI::Wiring::ToolsetBuild.new(
-        human: Lain::CLI::Human.new(kind: :terminal),
+        human: Lain::Sandbox::Human.new(kind: :terminal),
         backend:, provider:, chronicle: Lain::CLI::Chronicle::Null.new, options:, switchboard:,
         supervisor: Lain::Supervisor.new(journal: RecordingChannel.new),
         parent: -> { Lain::Dag::Factory.timeline(store: Lain::Dag::Factory.store) }, journal: RecordingChannel.new,
@@ -1777,7 +1777,8 @@ RSpec.describe Lain::CLI::Switchboard do
       fresh = Struct.new(:root) { def fresh?(path) = path.start_with?("#{root}/") }.new(root)
       resolver ||= Lain::Shell::Executable::Resolver.new(root:, fresh:)
       Lain::CLI::Wiring::BoardBuild.for(
-        chronicle:, options: { approval: "auto" }, human: Lain::CLI::Human.new(kind: :none), model: "m", toolset: base,
+        chronicle:, options: { approval: "auto" }, human: Lain::Sandbox::Human.new(kind: :none),
+        model: "m", toolset: base,
         project:,
         paths: Lain::Paths.new(env: { "HOME" => home }),
         judge: Lain::Approval::Judge.new(provider: judge_provider, model: "m",
@@ -1935,7 +1936,7 @@ RSpec.describe Lain::CLI::Switchboard do
     def drained_board(lease, home, human: :none, fresh: lineage, approval: "auto")
       project = Lain::Project.new(root: lease, cwd: lease, kind: :project, detected_by: :flag)
       Lain::CLI::Wiring::BoardBuild.for(
-        chronicle:, options: { approval: }, human: Lain::CLI::Human.new(kind: human), model: "m",
+        chronicle:, options: { approval: }, human: Lain::Sandbox::Human.new(kind: human), model: "m",
         toolset: base, project:, paths: Lain::Paths.new(env: { "HOME" => home }),
         judge: Lain::Approval::Judge.new(provider: judge_provider, model: "m",
                                          slots: Lain::Prompt::Slots.new(fills: {})),
@@ -2648,7 +2649,7 @@ RSpec.describe Lain::CLI::Switchboard do
     let(:classifiers) { Lain::CLI::Wiring::BoardBuild::Classifiers.new(home:, cwd: "#{home}/project") }
 
     def board_for(**options)
-      described_class.for(human: Lain::CLI::Human.new(kind: :terminal),
+      described_class.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                           chronicle:, judge:, options:, model: "claude-opus-4-8", toolset: base, classifiers:,
                           test_layout: layout_run)
     end

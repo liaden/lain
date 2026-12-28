@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Lain
-  module CLI
+  module Sandbox
     Human = Data.define(:kind)
 
     # Who answers this run, read once from the launch options. Readers ask it

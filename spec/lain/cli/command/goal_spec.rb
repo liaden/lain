@@ -69,7 +69,7 @@ RSpec.describe Lain::CLI::Command::Goal do
   describe "the goal layer, over a real board" do
     let(:chronicle) { instance_double(Lain::CLI::Chronicle, record_journal: journal) }
     let(:board) do
-      Lain::CLI::Switchboard.for(human: Lain::CLI::Human.new(kind: :terminal),
+      Lain::CLI::Switchboard.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                                  chronicle:, options: {}, model: "claude-opus-4-8",
                                  judge: Lain::CLI::Switchboard::DEFERRING,
                                  toolset: Lain::Toolset.new(ToolRegistry.names.map { |name| ToolRegistry.build(name) }),

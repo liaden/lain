@@ -1004,7 +1004,7 @@ RSpec.describe Lain::CLI::ChatLaunch do
     chronicle = Lain::CLI::Chronicle::Null.new
     journal = RecordingChannel.new
     Lain::CLI::Wiring::ToolsetBuild.new(
-      human: Lain::CLI::Human.new(kind: :terminal),
+      human: Lain::Sandbox::Human.new(kind: :terminal),
       backend:, provider: backend.provider(spool: chronicle.spool), chronicle:, options: {},
       supervisor: Lain::Supervisor.new(journal:), parent: -> { CoreGraph.timeline }, journal:,
       library: backend.library, epic: SpecNulls.unmounted_epic, root: Dir.pwd,
@@ -2503,7 +2503,8 @@ RSpec.describe Lain::CLI::ChatLaunch, "--human remote" do
 
       launch(remote).call { |_notice| nil }
 
-      expect(wiring_factory).to have_received(:call).with(hash_including(human: Lain::CLI::Human.new(kind: :remote)))
+      expect(wiring_factory).to have_received(:call)
+        .with(hash_including(human: Lain::Sandbox::Human.new(kind: :remote)))
       expect(client).to have_received(:stop)
     end
 

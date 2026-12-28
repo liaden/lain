@@ -3074,7 +3074,7 @@ RSpec.describe Lain::Tools::Subagent do
           parent: -> { Lain::Dag::Factory.timeline(store: Lain::Dag::Factory.store) }, journal: channel,
           library: backend.library, epic: SpecNulls.unmounted_epic, root: tmpdir,
           switchboard: -> { SpecNulls::NoSwitchboard }, askers: SpecNulls::UnwiredAskers.build,
-          **SpecNulls.unloaded_project, human: Lain::CLI::Human.new(kind: :terminal)
+          **SpecNulls.unloaded_project, human: Lain::Sandbox::Human.new(kind: :terminal)
         )
 
         ask_human = Lain::Tools::AskHuman.new(parent: -> { CoreGraph.timeline })
@@ -4738,7 +4738,7 @@ RSpec.describe Lain::Tools::Subagent do
   # and the sender the arrival carries, are what say they do.
   describe "asking the human from inside a child" do
     let(:askers) do
-      Lain::CLI::Wiring::Askers.new(human: Lain::CLI::Human.new(kind: :terminal),
+      Lain::CLI::Wiring::Askers.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                                     observer: Lain::EventLog::ChainWriter::Null.new)
     end
 
@@ -4807,7 +4807,7 @@ RSpec.describe Lain::Tools::Subagent do
 
     it "names the spawn the child was started by in its question's wait" do
       journal = []
-      askers = Lain::CLI::Wiring::Askers.new(human: Lain::CLI::Human.new(kind: :terminal),
+      askers = Lain::CLI::Wiring::Askers.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                                              observer: Lain::EventLog::ChainWriter::Null.new, journal:)
       tool = described_class.new(seam: asking_seam(mock(asks, text_response("done"))).with(askers:), toolset: union,
                                  policy: spawn_policy(only: []))
@@ -4866,7 +4866,7 @@ RSpec.describe Lain::Tools::Subagent do
       let(:observer) { ->(event) { scribe.call(event) } }
       # The chronicle's own wiring: ONE scribe observes the whole funnel, the
       # askers' Q/A included.
-      let(:askers) { Lain::CLI::Wiring::Askers.new(human: Lain::CLI::Human.new(kind: :terminal), observer:) }
+      let(:askers) { Lain::CLI::Wiring::Askers.new(human: Lain::Sandbox::Human.new(kind: :terminal), observer:) }
 
       def recorded_tool(provider: mock(asks, text_response("done")), toolset: union,
                         policy: spawn_policy(only: []), depth: 1)
@@ -5430,7 +5430,7 @@ RSpec.describe Lain::Tools::Subagent do
           record.call(event)
         end
       end
-      let(:askers) { Lain::CLI::Wiring::Askers.new(human: Lain::CLI::Human.new(kind: :terminal), observer: observed) }
+      let(:askers) { Lain::CLI::Wiring::Askers.new(human: Lain::Sandbox::Human.new(kind: :terminal), observer: observed) }
       let(:telemetry) { Lain::Channel.new }
 
       after { FileUtils.rm_rf(feed_dir) }

@@ -55,7 +55,7 @@ module Lain
         # @param grants [Grants]
         # @param journal [#<<] where a refused leave is recorded, so the refusal is not written into nothing
         def initialize(grants, journal)
-          @sandbox_policy = Policy.new(grants:, human: CLI::Human.new(kind: :none), journal:)
+          @sandbox_policy = Policy.new(grants:, human: Human.new(kind: :none), journal:)
         end
 
         # @return [nil] there is no queue

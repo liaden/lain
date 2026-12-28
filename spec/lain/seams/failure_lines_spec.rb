@@ -30,7 +30,7 @@ RSpec.describe "the failure line a person is shown", :seam do
   end
 
   def wiring(approval, **options)
-    Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
+    Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                           options: { grace: 5, approval:, **options }, chronicle:,
                           status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
                           paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state,

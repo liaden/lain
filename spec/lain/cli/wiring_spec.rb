@@ -331,7 +331,7 @@ end
 # The Human the launch would read off the options, unless the example hands one in.
 module WiringSpecHuman
   def wiring_over(**kwargs)
-    Lain::CLI::Wiring.new(**kwargs, human: kwargs.fetch(:human) { Lain::CLI::Human.from(kwargs.fetch(:options)) })
+    Lain::CLI::Wiring.new(**kwargs, human: kwargs.fetch(:human) { Lain::Sandbox::Human.from(kwargs.fetch(:options)) })
   end
 end
 
@@ -646,7 +646,7 @@ RSpec.describe Lain::CLI::Wiring do
           Lain::Frontend::TTY.new(channel:, output: StringIO.new, history_path: File.join(dir, "history"))
         end
         wiring = new_wiring(options: { grace: 5, prompt: "hello", non_interactive: true, human: "remote" },
-                            human: Lain::CLI::Human.new(kind: :remote), chronicle:, status_feed:,
+                            human: Lain::Sandbox::Human.new(kind: :remote), chronicle:, status_feed:,
                             stdin: StringIO.new, tty_factory: terminal,
                             paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => dir, "HOME" => dir }))
         allow(wiring).to receive(:wire_agent).and_wrap_original do |original, **kwargs|
@@ -675,7 +675,7 @@ RSpec.describe Lain::CLI::Wiring do
           Lain::Frontend::TTY.new(channel:, output: StringIO.new, history_path: File.join(dir, "history"))
         end
         wiring = new_wiring(options: { grace: 5, prompt: "hello", non_interactive: true, human: "remote" },
-                            human: Lain::CLI::Human.new(kind: :remote), chronicle:, status_feed:,
+                            human: Lain::Sandbox::Human.new(kind: :remote), chronicle:, status_feed:,
                             stdin: StringIO.new, tty_factory: terminal,
                             paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => dir, "HOME" => dir }))
         Timeout.timeout(20) { wiring.run(backend:, resumed: nil, nvim: nil) }
@@ -700,7 +700,7 @@ RSpec.describe Lain::CLI::Wiring do
             Lain::Frontend::TTY.new(channel:, output: StringIO.new, history_path: File.join(dir, "history"))
           end
           wiring = new_wiring(options: { grace: 5, prompt: "hello", non_interactive: true, human: kind.to_s },
-                              human: Lain::CLI::Human.new(kind:), chronicle:, status_feed:,
+                              human: Lain::Sandbox::Human.new(kind:), chronicle:, status_feed:,
                               stdin: StringIO.new, tty_factory: terminal, conductor_opener: opener,
                               paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => dir, "HOME" => dir }))
           Timeout.timeout(20) { wiring.run(backend:, resumed: nil, nvim: nil) }
@@ -1736,8 +1736,8 @@ RSpec.describe Lain::CLI::Wiring do
     # The launch reads the flags once; the sandbox's refusal of an unconfined
     # call follows the same Human the board and the askers do.
     it "hands the toolset build the Human the launch handed it, and reads no flag of its own" do
-      remote = Lain::CLI::Human.new(kind: :remote)
-      allow(Lain::CLI::Human).to receive(:from).and_call_original
+      remote = Lain::Sandbox::Human.new(kind: :remote)
+      allow(Lain::Sandbox::Human).to receive(:from).and_call_original
       seen = []
       allow(Lain::CLI::Wiring::ToolsetBuild).to receive(:new).and_wrap_original do |original, **kwargs|
         seen << kwargs[:human]
@@ -1748,11 +1748,11 @@ RSpec.describe Lain::CLI::Wiring do
       handed.wire_agent(channel:, recorder:, session:, backend:)
 
       expect(seen).to contain_exactly(be(remote))
-      expect(Lain::CLI::Human).not_to have_received(:from)
+      expect(Lain::Sandbox::Human).not_to have_received(:from)
     end
 
     it "takes the queue and the asker from the Human, not from the flag" do
-      allow(Lain::CLI::Human).to receive(:from).and_return(Lain::CLI::Human.new(kind: :none))
+      allow(Lain::Sandbox::Human).to receive(:from).and_return(Lain::Sandbox::Human.new(kind: :none))
       wire_agent
       expect(wiring.ask_human).to be_a(Lain::Tools::AskHuman::Unattended)
       expect(wiring.approvals).to be_nil
@@ -7360,7 +7360,7 @@ RSpec.describe Lain::CLI::Wiring::BaseTools do
     let(:journal) { RecordingChannel.new }
     let(:parent) { -> { Lain::Dag::Factory.timeline(store: Lain::Dag::Factory.store) } }
     let(:assembler) do
-      Lain::CLI::Wiring::ToolsetBuild.new(human: Lain::CLI::Human.new(kind: :terminal),
+      Lain::CLI::Wiring::ToolsetBuild.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                                           backend:, provider: backend.provider(spool: chronicle.spool),
                                           chronicle:, options: {}, supervisor: Lain::Supervisor.new(journal:),
                                           parent:, journal:, library: backend.library,

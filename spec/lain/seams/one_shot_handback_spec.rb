@@ -73,7 +73,7 @@ RSpec.describe "A one-shot child's commits come home on the chat path", :seam do
   end
 
   def wired(options = {})
-    wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
+    wiring = Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                                    options: { grace: 5, isolation: "worktree", **options },
                                    chronicle:, status_feed:)
     recorder, session = wiring.run_state(nil)

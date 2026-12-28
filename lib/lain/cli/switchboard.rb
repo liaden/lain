@@ -136,7 +136,7 @@ module Lain
       # @param sandbox_boundary [Boolean] whether bash runs in the sandbox, so its decision gates bash in every
       #   ladder; false by default
       # @param paths [Paths] the chat's, whose state home and runtime dir hold what output may name
-      # @param human [Human] who answers this session, built once by the chat from
+      # @param human [Sandbox::Human] who answers this session, built once by the chat from
       #   its launch flags. Required: a default would hand a headless caller a
       #   queue nobody drains
       # @option options [String] :approval the session starts at this approval
@@ -244,7 +244,7 @@ module Lain
       #   Defaults to a verdict restricting no program, so a board built
       #   without a project behaves as it did before the table existed.
       # @param attended [Boolean] whether anyone can decide this session's
-      #   gated calls. {.for} answers it from {Human#ladder_refuses?}, and false
+      #   gated calls. {.for} answers it from {Sandbox::Human#ladder_refuses?}, and false
       #   answers "who decides a gated call" with "nobody can, so refuse" --
       #   see {#seed} for why refusing beats the two alternatives. Spelled
       #   positively, so no reader has to un-negate it twice.
@@ -282,8 +282,8 @@ module Lain
       # @param sandbox_grants [Sandbox::Grants, Sandbox::Grants::None] as on {.for}; none by default
       # @param sandbox_boundary [Boolean] as on {.for}; false by default
       # @param paths [Paths] the chat's, as on {.for}
-      # @param human [Human] who answers this session, as on {.for}; the sandbox policy reads whether a leave is
-      #   judged, parked for the phone or refused
+      # @param human [Sandbox::Human] who answers this session, as on {.for}; the sandbox policy reads whether a
+      #   leave is judged, parked for the phone or refused
       def initialize(journal:, model:, toolset:, rules: [], approving: REMEMBERED,
                      sensitivity: Sensitivity::Policy::Null.instance,
                      classifiers: Approval::Escalation::Triage::AnyPath.new,
@@ -298,7 +298,7 @@ module Lain
                      child_env: Exec::ChildEnv::DEFAULT, park_ids: Approval::Parked::Queue::RANDOM_PARKS,
                      resolver: Shell::Executable::Resolver::NULL,
                      sandbox_grants: Lain::Sandbox::Grants::NONE, sandbox_boundary: false, paths: Paths.new,
-                     human: Human.new(kind: :terminal))
+                     human: Sandbox::Human.new(kind: :terminal))
         @child_env = child_env
         @attended = attended
         @journal = journal

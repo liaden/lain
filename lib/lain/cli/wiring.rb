@@ -260,7 +260,7 @@ module Lain
       #   notices then replace the notifier's own immediate sequence and feed entry
       # @param registration [Daemon::Registration, Daemon::Registration::Null] the chat's place in the
       #   daemon's session list, held open by the conversation
-      # @param human [Human] who answers the run, read once by {ChatLaunch} so the record it opens, the
+      # @param human [Sandbox::Human] who answers the run, read once by {ChatLaunch} so the record it opens, the
       #   board and the sandbox take one answer. Required: a default would read the flags a second time
       # @option options [String] :prompt the first question, seeded from --prompt
       # @option options [Numeric] :grace seconds a first Ctrl-C grants a run

@@ -46,7 +46,7 @@ RSpec.describe "A researcher spawn leases its own kept, confined directory", :se
 
   def board
     @board ||= Lain::CLI::Wiring::BoardBuild.for(
-      human: Lain::CLI::Human.new(kind: :terminal), chronicle:, options: {}, judge: Lain::CLI::Switchboard::DEFERRING,
+      human: Lain::Sandbox::Human.new(kind: :terminal), chronicle:, options: {}, judge: Lain::CLI::Switchboard::DEFERRING,
       model: "m", toolset: Lain::Toolset.new([]), project:, paths:,
       verdict: Lain::CLI::Wiring::BoardBuild.shell_verdict(project:, paths:)
     ).bind_session(Lain::Session.new(worker_env: Lain::WorkerEnv.default.with(cwd: @repo)))
@@ -57,7 +57,7 @@ RSpec.describe "A researcher spawn leases its own kept, confined directory", :se
     backend = Lain::CLI::Backend.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: @home)
     the_board = board
     Lain::CLI::Wiring::ToolsetBuild.new(
-      human: Lain::CLI::Human.new(kind: :terminal),
+      human: Lain::Sandbox::Human.new(kind: :terminal),
       backend:, provider:, chronicle: Lain::CLI::Chronicle::Null.new, options: {}, parent: -> { CoreGraph.timeline },
       supervisor: Lain::Supervisor.new(journal:), journal:, library: backend.library, root: @repo,
       epic: SpecNulls.unmounted_epic, switchboard: -> { the_board }, askers: SpecNulls::UnwiredAskers.build,

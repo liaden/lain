@@ -505,7 +505,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
           Lain::Frontend::TTY.new(channel:, output: StringIO.new, history_path: File.join(@tmp, "history"))
         end
         project = Lain::Project.new(root: epic_root, cwd: epic_root, kind: :project, detected_by: :flag)
-        Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
+        Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                               options: { grace: 5, epic: "demo" }, chronicle: Lain::CLI::Chronicle::Null.new,
                               herdr: Lain::CLI::Wiring::HerdrBinding::Null.new(tty_factory:), project:,
                               paths: Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => @tmp,

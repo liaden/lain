@@ -55,7 +55,7 @@ RSpec.describe "the snapshot a round stages", :seam do
   def wiring(options)
     Lain::CLI::Wiring.new(
       options: { grace: 5, **options }, chronicle:, status_feed: instance_double(Lain::StatusFeed),
-      human: Lain::CLI::Human.new(kind: :terminal),
+      human: Lain::Sandbox::Human.new(kind: :terminal),
       project: Lain::Project.new(root: @project, cwd: @project, kind: :project, detected_by: :flag),
       paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state,
                                     **short_runtime_env })

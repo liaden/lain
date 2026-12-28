@@ -34,7 +34,7 @@ module StdinRegularFile
       define_method(:provider) { |**| provider }
     end.new({ provider: "ollama", model: nil, max_tokens: 64 }, root: project)
     wiring = Lain::CLI::Wiring.new(
-      human: Lain::CLI::Human.new(kind: :terminal),
+      human: Lain::Sandbox::Human.new(kind: :terminal),
       # The `y` this file answers is the ladder's approval prompt reading the shared stdin.
       options: { grace: 5, boundary: "ladder" }, chronicle: Lain::CLI::Chronicle::Null.new,
       paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => File.join(dir, "s"), "HOME" => File.join(dir, "h") }),

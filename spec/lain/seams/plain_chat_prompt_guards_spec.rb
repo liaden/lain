@@ -70,7 +70,7 @@ module PlainChatPromptGuards
                                          signals: Lain::Frontend::Signals.new, rail:,
                                          grace: Float(grace))
     pump = Lain::Frontend::StdinPump.new(rail:, screen: tty)
-    askers = Lain::CLI::Wiring::Askers.new(human: Lain::CLI::Human.new(kind: :terminal),
+    askers = Lain::CLI::Wiring::Askers.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                                            observer: Lain::EventLog::ChainWriter::Null.new)
     replies = Lain::CLI::HumanReplies.new(tty:, conductor:, ask_human: askers.directory, questions: askers.questions)
     typed = File.join(dir, "typed")

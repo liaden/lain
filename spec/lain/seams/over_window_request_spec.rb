@@ -86,7 +86,7 @@ RSpec.describe "a prompt that does not fit the served context", :seam do
   end
 
   def chat(tty: nil)
-    wiring = Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
+    wiring = Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                                    options: { grace: 5 }, chronicle:, project: throwaway_project(@dir),
                                    status_feed: instance_double(Lain::StatusFeed, bind_store: nil))
     recorder, session = wiring.run_state(nil)

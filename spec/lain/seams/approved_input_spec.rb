@@ -56,7 +56,7 @@ RSpec.describe "a parked call runs the bytes the human was shown", :seam do
     end.new({ provider: "ollama", model: nil, max_tokens: 64 }, mock: provider, configured:, root: @state)
   end
   let(:wiring) do
-    Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
+    Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                           options: { grace: 5, approval: "ask", boundary: "ladder" }, chronicle:,
                           status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
                           paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state,

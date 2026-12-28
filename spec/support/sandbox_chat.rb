@@ -43,7 +43,7 @@ RSpec.shared_context "with a sandbox chat" do
   def wiring_for(approval)
     chronicle = Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io: journal_io),
                                          journal_path: "sandbox-chat.ndjson")
-    Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal), paths:, chronicle:,
+    Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :terminal), paths:, chronicle:,
                           options: { grace: 5, approval:, boundary: "sandbox", exec: "local" },
                           status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
                           project: Lain::Project.new(root: @root, cwd: @root, kind: :project, detected_by: :flag))

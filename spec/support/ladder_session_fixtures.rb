@@ -138,7 +138,7 @@ module LadderSessionFixtures
     # The counter, because `park` is the one field a regeneration would otherwise change; the comparison spec
     # already drops `deadline` and `latency`.
     Lain::CLI::Switchboard.for(
-      human: Lain::CLI::Human.new(kind: :terminal),
+      human: Lain::Sandbox::Human.new(kind: :terminal),
       chronicle:, options: { approval: }, model: MODEL, toolset:, judge: Judge.new(script), rules: remembered,
       denied_tools:, sensitivity:, park_ids: Lain::Approval::Parked::Queue.counted_parks,
       classifiers: Lain::CLI::Wiring::BoardBuild::Classifiers.new(home: at.home, cwd: at.cwd, root: at.root),

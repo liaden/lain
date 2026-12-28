@@ -74,7 +74,7 @@ module Lain
         #   default
         # @param blocking [#blocking] what the packages of a lease hold that a commit of its lockfile waits on, as
         #   {ToolsetBuild#board_inputs} answers; nothing by default
-        # @param human [Human] who answers this session, handed on to {Switchboard.for}
+        # @param human [Sandbox::Human] who answers this session, handed on to {Switchboard.for}
         # @option options [String] :approval the session's starting approval level,
         #   read by {Switchboard.for}, never here
         # @return [Switchboard]

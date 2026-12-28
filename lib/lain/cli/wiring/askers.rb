@@ -20,7 +20,7 @@ module Lain
         # @param observer [#call] the chronicle's -- Q and A are exactly the
         #   events a Timeline walk can never find, so a missing observer is
         #   silent record loss; required for that reason, not defaulted.
-        # @param human [Human] who answers this run. When nobody can be asked,
+        # @param human [Sandbox::Human] who answers this run. When nobody can be asked,
         #   the announcement half of this object has nothing to reach: the
         #   arrival would go onto a queue with no drain and the ask would park
         #   forever. So the asker itself refuses -- see

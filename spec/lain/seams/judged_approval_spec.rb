@@ -33,7 +33,7 @@ RSpec.describe "auto approval asks the judge before a human", :seam do
     OfflineBackend.over(provider, root: @state)
   end
   let(:wiring) do
-    Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
+    Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                           options: { grace: 5, approval: "auto", boundary: "ladder" }, chronicle:,
                           status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
                           paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state }),
@@ -184,7 +184,7 @@ RSpec.describe "auto approval asks the judge before a human", :seam do
       Lain::Provider::Mock.new(responses: [*asked, text_response("settled")])
     end
     let(:wiring) do
-      Lain::CLI::Wiring.new(human: Lain::CLI::Human.new(kind: :terminal),
+      Lain::CLI::Wiring.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                             options: { grace: 5, approval: "ask", boundary: "ladder" }, chronicle:,
                             status_feed: instance_double(Lain::StatusFeed, bind_store: nil),
                             paths: Lain::Paths.new(env: { "XDG_STATE_HOME" => @state, "HOME" => @state }),

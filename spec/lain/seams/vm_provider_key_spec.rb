@@ -43,7 +43,7 @@ RSpec.describe "A provider key saved in the VM", :seam do
 
   def board
     @board ||= Lain::CLI::Wiring::BoardBuild.for(
-      human: Lain::CLI::Human.new(kind: :terminal), chronicle:, options: {}, judge: Lain::CLI::Switchboard::DEFERRING,
+      human: Lain::Sandbox::Human.new(kind: :terminal), chronicle:, options: {}, judge: Lain::CLI::Switchboard::DEFERRING,
       model: "m", toolset:, project:, paths:, verdict: Lain::CLI::Wiring::BoardBuild.shell_verdict(project:, paths:)
     ).bind_session(session)
   end

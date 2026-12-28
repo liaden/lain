@@ -930,7 +930,8 @@ RSpec.describe Lain::Approval::RemoteSurface do
         Lain::CLI::Switchboard.for(chronicle: instance_double(Lain::CLI::Chronicle, record_journal: journal),
                                    options: { approval: "auto" }, model: "claude-opus-4-8", toolset:,
                                    test_layout: Lain::Middleware::GuardTestLayout::Run.undeclared,
-                                   judge: Lain::CLI::Switchboard::DEFERRING, human: Lain::CLI::Human.new(kind: :remote),
+                                   judge: Lain::CLI::Switchboard::DEFERRING,
+                                   human: Lain::Sandbox::Human.new(kind: :remote),
                                    approval_timeout:)
       end
       let(:approval_timeout) { 20 }
@@ -964,7 +965,7 @@ RSpec.describe Lain::Approval::RemoteSurface do
 
     it "carries a --human remote agent's question to the phone, and the phone's answer back to the agent" do
       askers = Lain::CLI::Wiring::Askers.new(observer: Lain::EventLog::ChainWriter::Null.new,
-                                             human: Lain::CLI::Human.new(kind: :remote))
+                                             human: Lain::Sandbox::Human.new(kind: :remote))
       replies = Lain::CLI::HumanReplies.new(tty: nil, conductor: nil, ask_human: askers.directory,
                                             questions: askers.questions)
       asker = askers.enrol(Lain::Dag::Factory.timeline(store: Lain::Dag::Factory.store)

@@ -243,7 +243,7 @@ RSpec.describe Lain::CLI::HumanReplies do
   # sides that each had green specs (see the editor rail below), and "the
   # arrival carries its own digest" is a claim about the pair.
   let(:askers) do
-    Lain::CLI::Wiring::Askers.new(human: Lain::CLI::Human.new(kind: :terminal),
+    Lain::CLI::Wiring::Askers.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                                   observer: Lain::EventLog::ChainWriter::Null.new)
   end
   let(:questions) { askers.questions }
@@ -3637,7 +3637,7 @@ RSpec.describe Lain::CLI::Wiring::Askers do
     Lain::Dag::Factory.timeline(store:).commit(role: :user, content: [{ "type" => "text", "text" => "hi" }])
   end
   let(:askers) do
-    described_class.new(human: Lain::CLI::Human.new(kind: :terminal), observer: Lain::EventLog::ChainWriter::Null.new)
+    described_class.new(human: Lain::Sandbox::Human.new(kind: :terminal), observer: Lain::EventLog::ChainWriter::Null.new)
   end
   let(:set) { Lain::Question::Set.new(questions: [Lain::Question.new(id: "db", body: "which db?")]) }
 
@@ -3660,7 +3660,7 @@ RSpec.describe Lain::CLI::Wiring::Askers do
 
   it "hands its journal to every asker, so a stopped ask is named consumed there" do
     journal = []
-    wired = described_class.new(human: Lain::CLI::Human.new(kind: :terminal),
+    wired = described_class.new(human: Lain::Sandbox::Human.new(kind: :terminal),
                                 observer: Lain::EventLog::ChainWriter::Null.new, journal:)
     Sync do |task|
       asker = wired.enrol(parent).asker
