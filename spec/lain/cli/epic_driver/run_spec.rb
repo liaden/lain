@@ -224,7 +224,7 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
 
   def anchored(sha) = Lain::Isolation::WorkerHandoff::Report.new(kind: :declined, ref: "refs/lain/worker/#{sha}", sha:)
 
-  def plans = ->(_id) { Lain::CLI::EpicDriver::PlanSubject.new(subject: "app/models/order.rb") }
+  def plans = ->(_id) { Lain::Epic::PlanSubject.new(subject: "app/models/order.rb") }
 
   # The REAL implementation gate over a real asker, which is what makes the
   # outstanding-set rule observable from up here.

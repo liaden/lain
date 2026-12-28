@@ -76,7 +76,7 @@ RSpec.describe Lain::Arm::PlanOnly do
   subject(:arm) { described_class.new(instrument: zero_clock, planner:, actors:, supervisor:) }
 
   # The plan the create-plan step produces, declaring the subject the issue's
-  # tests are written for -- the line {Lain::CLI::EpicDriver::PlanSubject} reads.
+  # tests are written for -- the line {Lain::Epic::PlanSubject} reads.
   let(:plan_text) { "Subject: lib/order.rb\nLevel: unit\n\nAdd a refund to Order.\n" }
   let(:planned) { [] }
   # The create-plan step, as this arm drives it: it really spends a turn through
@@ -150,7 +150,7 @@ RSpec.describe Lain::Arm::PlanOnly do
       run_arm
 
       expect(launched.first).to include(subject: "lib/order.rb", level: "unit",
-                                        acceptance: Lain::CLI::EpicDriver::Acceptance::Tested.new(level: "unit"))
+                                        acceptance: Lain::Epic::Acceptance::Tested.new(level: "unit"))
     end
 
     # The actor carries the plan out in the checkout this arm is holding -- the
@@ -234,7 +234,7 @@ RSpec.describe Lain::Arm::PlanOnly do
                                        planner: ->(*, **) { "no declaration here\n" })
 
       expect { undeclared.run("add a refund", spawn_seam:, grader:) }
-        .to raise_error(Lain::CLI::EpicDriver::PlanSubject::Undeclared)
+        .to raise_error(Lain::Epic::PlanSubject::Undeclared)
       expect(launched).to be_empty
     end
   end

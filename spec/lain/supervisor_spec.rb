@@ -2253,7 +2253,7 @@ RSpec.describe Lain::Supervisor do
             launch.new(actor, "issue.demo.#{issue_id}.1", "lain/issue/demo/#{issue_id}",
                        Lain::CLI::EpicDriver::IssueTests::Red.new(record: nil, run: nil, sha: "red-#{issue_id}"))
           end
-          plans = ->(_id) { Lain::CLI::EpicDriver::PlanSubject.new(subject: "x") }
+          plans = ->(_id) { Lain::Epic::PlanSubject.new(subject: "x") }
           reread = ->(shas) { shas.to_h { |issue_id, sha| [issue_id, gate.call(issue_id, sha:)] } }
           run = Lain::CLI::EpicDriver::Run.new(slug: "demo", progress:, plans:, actors:, supervisor:, gate:,
                                                landing: ->(*) { [] }, width: 1, reread:,

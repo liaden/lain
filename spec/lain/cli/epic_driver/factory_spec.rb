@@ -136,7 +136,7 @@ class FactorySpecActors
       git(dir, "rm", "-q", "scratch_#{issue_id}.txt")
       git(dir, "commit", "-q", "-m", "drop the scratch for #{issue_id}")
     end
-    Lain::CLI::EpicDriver::IssueTests::Manual.new(base:)
+    Lain::Epic::IssueTests::Manual.new(base:)
   end
 
   def commit(dir, message, files)
@@ -879,7 +879,7 @@ RSpec.describe Lain::CLI::EpicDriver::Factory, :seam do
       driven(width: 2, manual: %w[a], idle: %w[a])
 
       expect(log.select { |row| row.first == :acceptance }.map { |row| row.last.class })
-        .to contain_exactly(Lain::CLI::EpicDriver::Acceptance::Manual, Lain::CLI::EpicDriver::Acceptance::Tested)
+        .to contain_exactly(Lain::Epic::Acceptance::Manual, Lain::Epic::Acceptance::Tested)
     end
 
     # A manual issue has no red commit, so no work is a tip that changes
@@ -1596,11 +1596,9 @@ RSpec.describe Lain::CLI::EpicDriver::Factory, :seam do
       expect(ran.first["why"]).to include("no tests preset")
     end
 
-    it "answers a manual red step's tip test without yielding, and a red one by yielding" do
-      manual = Lain::CLI::EpicDriver::IssueTests::Manual.new(base: "abc")
+    it "answers a red step's tip test by yielding" do
       red = Lain::CLI::EpicDriver::IssueTests::Red.new(record: nil, run: nil, sha: "abc")
 
-      expect(manual.tip_tested("a", "def") { raise "ran" }).to have_attributes(ran: false, why: "judged by a human")
       expect(red.tip_tested("a", "def") { :ran }).to eq(:ran)
     end
 

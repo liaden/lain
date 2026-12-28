@@ -819,10 +819,10 @@ module Lain
 
         # @param issue_id [String] the issue to launch
         # @param subject [String] the source file its tests are for, relative to
-        #   the checkout, as its issue declares ({PlanSubject})
+        #   the checkout, as its issue declares ({Lain::Epic::PlanSubject})
         # @param level [String, nil] the layout level to generate them at
-        # @param acceptance [Acceptance::Tested, Acceptance::Manual, nil] how the issue is judged, as
-        #   {PlanSubject} parsed it
+        # @param acceptance [Lain::Epic::Acceptance::Tested, Lain::Epic::Acceptance::Manual, nil] how the
+        #   issue is judged, as {Lain::Epic::PlanSubject} parsed it
         # @param attempt [Integer] which attempt this is. It names the worker AND
         #   its children's lane, so a retry anchors apart from the attempt
         #   before it.

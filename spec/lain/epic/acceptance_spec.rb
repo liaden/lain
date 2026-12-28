@@ -3,7 +3,7 @@
 # How an issue's acceptance is judged: by tests the red step writes and runs,
 # or, for a script, a manifest or a spike, by a human at the implementation
 # gate against the commands the scenarios name.
-RSpec.describe Lain::CLI::EpicDriver::Acceptance do
+RSpec.describe Lain::Epic::Acceptance do
   def scenarios(*texts)
     texts.map do |text|
       Lain::Gherkin::Scenario.new(name: "s", clauses: [Lain::Gherkin::Clause.new(keyword: "Then", text:)])
@@ -84,7 +84,7 @@ RSpec.describe Lain::CLI::EpicDriver::Acceptance do
     end
 
     it "is the unscripted stand-in for Manual" do
-      expect(described_class::Manual.new(commands: []).red_step(tests)).to equal(Lain::CLI::EpicDriver::IssueTests::Unscripted)
+      expect(described_class::Manual.new(commands: []).red_step(tests)).to equal(Lain::Epic::IssueTests::Unscripted)
     end
   end
 

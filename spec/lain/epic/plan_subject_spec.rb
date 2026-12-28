@@ -6,8 +6,8 @@ require "tmpdir"
 # What an issue's plan declares about where its failing tests go: the one source
 # file they are written for, and optionally the level root they sit under. Read
 # from a plan's text, over a project declaring the rspec layout on `app`.
-RSpec.describe Lain::CLI::EpicDriver::PlanSubject do
-  let(:layout_mini) { File.expand_path("../../../fixtures/projects/layout_mini", __dir__) }
+RSpec.describe Lain::Epic::PlanSubject do
+  let(:layout_mini) { File.expand_path("../../fixtures/projects/layout_mini", __dir__) }
   let(:layout) { Lain::Config.test_layout(root: @root, paths: Lain::Paths.new) }
 
   around do |example|
@@ -47,7 +47,7 @@ RSpec.describe Lain::CLI::EpicDriver::PlanSubject do
     it "carries Tested acceptance at the issue's level" do
       result = described_class.of(carried(subject: "app/models/order.rb", level: "seam"), layout:)
 
-      expect(result.acceptance).to eq(Lain::CLI::EpicDriver::Acceptance::Tested.new(level: "seam"))
+      expect(result.acceptance).to eq(Lain::Epic::Acceptance::Tested.new(level: "seam"))
     end
 
     it "refuses an issue that carries no subject, naming the issue and the line to add" do
@@ -83,7 +83,7 @@ RSpec.describe Lain::CLI::EpicDriver::PlanSubject do
         issue = carried(subject: "scripts/fetch-models.sh", level: "manual", criteria:)
 
         expect(described_class.of(issue, layout:).acceptance)
-          .to eq(Lain::CLI::EpicDriver::Acceptance::Manual.new(commands: ["scripts/fetch-models.sh --check"]))
+          .to eq(Lain::Epic::Acceptance::Manual.new(commands: ["scripts/fetch-models.sh --check"]))
       end
 
       it "admits it when the project declares no layout at all" do

@@ -16,6 +16,14 @@ RSpec.describe Lain::Epic::Readiness do
   end
 
   describe "with a layout in force" do
+    it "counts an issue the layout places as tested, with no CLI loaded" do
+      hide_const("Lain::CLI")
+
+      report = described_class.of(graph(issue("core", subject: "src/lib.rs", level: "integration")), cargo)
+
+      expect([report.tested, report.ready?]).to eq([1, true])
+    end
+
     it "names an issue whose subject no source root holds, with the layout's reason, and counts the rest" do
       report = described_class.of(graph(issue("deps", subject: "Cargo.toml", level: "unit"),
                                         issue("core", subject: "src/lib.rs", level: "integration"),

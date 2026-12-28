@@ -23,15 +23,15 @@ module Lain
         new(tested:, manual: manual.size, unplaceable: refusals, layout:)
       end
 
-      def self.tested?(issue) = CLI::EpicDriver::Acceptance.of_issue(issue).placed_by_layout?
+      def self.tested?(issue) = Acceptance.of_issue(issue).placed_by_layout?
 
       def self.refusal(issue, layout)
-        subject = CLI::EpicDriver::PlanSubject.of(issue, layout:)
+        subject = PlanSubject.of(issue, layout:)
         mapping = layout.mapping
         level = subject.level || mapping.default_level&.name
         mapping.test_path(subject.subject, level:, name: (PROBE_NAME if mapping.level(level).flat?))
         nil
-      rescue CLI::EpicDriver::PlanSubject::Refusal, TestLayout::Unplaceable => e
+      rescue PlanSubject::Refusal, TestLayout::Unplaceable => e
         [issue.id, e.message]
       end
       private_class_method :tested?, :refusal

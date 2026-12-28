@@ -245,7 +245,7 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
     end
   end
 
-  def tested(level = nil) = Lain::CLI::EpicDriver::Acceptance::Tested.new(level:)
+  def tested(level = nil) = Lain::Epic::Acceptance::Tested.new(level:)
 
   def launch(supervisor, id, **)
     issue_actor(supervisor).call(id, subject: "app/models/order.rb", acceptance: tested, **)
@@ -313,7 +313,7 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
     end
 
     context "when the issue's acceptance is manual" do
-      let(:manual) { Lain::CLI::EpicDriver::Acceptance::Manual.new(commands: ["scripts/fetch-models.sh --check"]) }
+      let(:manual) { Lain::Epic::Acceptance::Manual.new(commands: ["scripts/fetch-models.sh --check"]) }
 
       it "generates no tests, and tells the implementer the human checks the scenarios at the gate" do
         supervising do |supervisor|
@@ -761,7 +761,7 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
       let(:script) { [text_response("plan done")] }
 
       it "writes no record and tells the orchestrator nothing of a draft" do
-        manual = Lain::CLI::EpicDriver::Acceptance::Manual.new(commands: ["true"])
+        manual = Lain::Epic::Acceptance::Manual.new(commands: ["true"])
         supervising do |supervisor|
           issue_actor(supervisor).call("a", subject: "app/models/order.rb", acceptance: manual, attempt: 2).actor.settle
         end

@@ -266,10 +266,10 @@ module Lain
           split!(view, digest)
           review = newest_review(id)
           scenarios = view.criteria.scenarios
-          commands = EpicDriver::Acceptance.of(view.issue.level, scenarios:).manual_commands
+          commands = Lain::Epic::Acceptance.of(view.issue.level, scenarios:).manual_commands
           Lain::Epic::Submission.implementation(slug: @home.slug, issue_id: id, digest:, tests: @tests,
                                                 manual_commands: commands,
-                                                procedure: commands && EpicDriver::Acceptance.procedure(scenarios),
+                                                procedure: commands && Lain::Epic::Acceptance.procedure(scenarios),
                                                 reviewer_reads: review, review_drift: review_drift(review, digest),
                                                 **changes(digest, view))
         end

@@ -645,7 +645,7 @@ RSpec.describe Lain::Bench::Altitude do
     # start, which is the gap this fixture was built to close.
     it "gives every issue a Subject line declaring the subject its tests mirror" do
       declared = demo_epic.to_h do |issue|
-        [issue.id, Lain::CLI::EpicDriver::PlanSubject.of(issue, layout: Lain::TestLayout::None)]
+        [issue.id, Lain::Epic::PlanSubject.of(issue, layout: Lain::TestLayout::None)]
       end
 
       expect(declared.transform_values(&:subject)).to eq("ledger" => "lib/ledger.rb", "report" => "lib/report.rb")

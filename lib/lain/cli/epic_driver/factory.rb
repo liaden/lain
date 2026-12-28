@@ -8,8 +8,7 @@ module Lain
     # What carries an epic's issues from the chat: each issue launched as an
     # actor in a checkout of its own, once its failing tests exist.
     #
-    # `IssueActor` and {PlanSubject} are files of their own: the actor owns a
-    # lifecycle, and the plan's declaration is read from outside this subtree.
+    # `IssueActor` is a file of its own: the actor owns a lifecycle.
     module EpicDriver
       # The conductor arrives as the OBJECT rather than as a thunk over its
       # state, so that what a caller hands this value is the collaborator
@@ -671,7 +670,7 @@ module Lain
         # failing tests are written for is read off the issue in `epic.md`.
         def plan_for(issue_id, layout)
           submit.ensure_plan_approved!(issue_id, slug)
-          PlanSubject.of(@mount.home.read_epic.fetch(issue_id), layout:)
+          Lain::Epic::PlanSubject.of(@mount.home.read_epic.fetch(issue_id), layout:)
         end
 
         def actors(fleet, layout)
@@ -1152,7 +1151,7 @@ module Lain
         # @param progress [#call] answers the epic's {Epic::Progress}, re-read
         #   per fold rather than cached -- a landing changes it, and the next
         #   issue's readiness is exactly that change
-        # @param plans [#call] `issue_id ->` the issue's {PlanSubject}, raising
+        # @param plans [#call] `issue_id ->` the issue's {Lain::Epic::PlanSubject}, raising
         #   when its plan is not approved or the issue carries no subject
         # @param actors [#call] an `IssueActor`
         # @param supervisor [Supervisor] the epic's own, already running
@@ -1674,25 +1673,6 @@ module Lain
           def tip_tested(_issue_id, _sha) = yield
 
           def briefed(brief) = brief.failing
-        end
-
-        # The red step's stand-in for a manual issue, which has no generated
-        # tests: `base` is the commit its lease was cut at.
-        Manual = Data.define(:base) do
-          # @return [Boolean] whether the tip changes nothing past the base
-          def unworked?(tip, judge:) = judge.untouched?(base, tip)
-
-          # @return [Telemetry::TestsRan] an unjournaled stand-in: a manual issue's suite says nothing of its acceptance
-          def tip_tested(issue_id, sha) = Telemetry::TestsRan.unrun(issue_id:, sha:, why: Manual::JUDGED_BY_HUMAN)
-
-          def briefed(brief) = brief.unscripted
-        end
-
-        Manual::JUDGED_BY_HUMAN = "judged by a human"
-
-        # The red step a manual issue takes: nothing generated, nothing run.
-        module Unscripted
-          def self.call(_criteria, _worker_env, since:, **) = Manual.new(base: since)
         end
 
         # The part of a generation's record a carried commit still answers.

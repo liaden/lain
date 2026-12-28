@@ -30,7 +30,7 @@ module Lain
       # file path would send a reader looking for a file that was never written. It says what it is instead.
       PLAN_SOURCE = "the plan-only arm's plan, held in memory"
 
-      # The planner's answer, shaped as the artifact {CLI::EpicDriver::PlanSubject}
+      # The planner's answer, shaped as the artifact {Epic::PlanSubject}
       # reads -- `#read` and `#path` are the whole of what it asks.
       Planned = Data.define(:text, :path) do
         def read = text
@@ -135,7 +135,7 @@ module Lain
                     text: @planner.call(task, worker_env: lease.worker_env, journal:, spawn_seam:))
       end
 
-      def subject_of(plan) = Lain::CLI::EpicDriver::PlanSubject.read(plan, layout: @layout)
+      def subject_of(plan) = Lain::Epic::PlanSubject.read(plan, layout: @layout)
 
       def row_of(launch) = @supervisor.find { |row| row.actor.equal?(launch.actor) }
 
