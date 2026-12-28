@@ -221,8 +221,11 @@ Metrics/ParameterLists:
 # line is the wiring, and a 1-line endless form of it runs past the line limit.
 # 314 on 2026-12-17, for Bench::CLI: the tripwire replay became its own verb while the
 # ladder's replay verb still stood beside it. Back to 313 on 2026-12-18, with that verb deleted.
+# 317 on 2026-12-28, for Wiring again: it now refuses a 2nd wire_agent, which would retarget
+# the 1st agent's thunks at the 2nd's Timeline. The guard pushes wire_agent over AbcSize, so
+# opening the record moves to its own method, and no 1-line endless form fits the line limit.
 Metrics/ClassLength:
-  Max: 313
+  Max: 317
 
 # 15: the default 10 is the limit this codebase paid for hardest, and lib/'s long methods
 # pile up at exactly 10 -- a queue, not a distribution. 15 clears the queue with half
