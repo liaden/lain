@@ -239,8 +239,8 @@ module Lain
 
           def signoff = Lain::Epic::Signoff.from_journal(records(Lain::Epic::SignoffQueue::JOURNAL_TYPE).to_a)
 
-          # FRESH per read, for {SessionJournals}' own reason: it caches its walk.
-          def records(type) = SessionJournals.of(@paths, @project_root, types: [type])
+          # FRESH per read, for {Journal::SessionJournals}' own reason: it caches its walk.
+          def records(type) = Journal::SessionJournals.of(@paths, @project_root, types: [type])
         end
 
         # Lain's own checkout of the epic's branch, which the landing queue
@@ -743,13 +743,13 @@ module Lain
         # FRESH per read, never memoized: a decision this run just journaled has
         # to be visible to the very next question about it.
         def signoffs
-          SessionJournals.of(@paths, @root, types: [Lain::Epic::SignoffQueue::JOURNAL_TYPE]).to_a
+          Journal::SessionJournals.of(@paths, @root, types: [Lain::Epic::SignoffQueue::JOURNAL_TYPE]).to_a
         end
 
         # Read only to brief the next attempt, so a torn line is skipped rather than refused.
         def attempt_records
-          SessionJournals.of(@paths, @root, types: IssueActor::EarlierAttempts::TYPES,
-                                            damage: SessionJournals::Tolerate).to_a
+          Journal::SessionJournals.of(@paths, @root, types: IssueActor::EarlierAttempts::TYPES,
+                                                     damage: Journal::SessionJournals::Tolerate).to_a
         end
       end
 

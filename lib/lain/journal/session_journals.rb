@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Lain
-  module CLI
+  class Journal
     # Every journal in one project's session directory, ordered by the timestamp
     # each record carries. The journal-discovery contract, owned ONCE.
     #

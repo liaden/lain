@@ -990,7 +990,7 @@ RSpec.describe Lain::CLI::EpicQueue do
 
     it "refuses approve, naming the file and the line, and journals nothing" do
       expect { queue.approve(digest_a) }
-        .to raise_error(Lain::CLI::SessionJournals::Unreadable, /20260728T060000-100\.ndjson.*line 2/)
+        .to raise_error(Lain::Journal::SessionJournals::Unreadable, /20260728T060000-100\.ndjson.*line 2/)
       expect(gate_decisions.none? { |record| record["policy"] == "signoff" }).to be(true)
     end
 
@@ -1000,12 +1000,12 @@ RSpec.describe Lain::CLI::EpicQueue do
     it "refuses approve on the same instance that just listed" do
       queue.listing
 
-      expect { queue.approve(digest_a) }.to raise_error(Lain::CLI::SessionJournals::Unreadable)
+      expect { queue.approve(digest_a) }.to raise_error(Lain::Journal::SessionJournals::Unreadable)
       expect(gate_decisions.none? { |record| record["policy"] == "signoff" }).to be(true)
     end
 
     it "refuses deny the same way" do
-      expect { queue.deny(digest_a) }.to raise_error(Lain::CLI::SessionJournals::Unreadable, /nothing was decided/)
+      expect { queue.deny(digest_a) }.to raise_error(Lain::Journal::SessionJournals::Unreadable, /nothing was decided/)
     end
   end
 
@@ -1033,12 +1033,13 @@ RSpec.describe Lain::CLI::EpicQueue do
 
     it "refuses approve, naming the file, the line and the type, and journals nothing" do
       expect { queue.approve(digest_a) }
-        .to raise_error(Lain::CLI::SessionJournals::Unreadable, /20260728T060000-100\.ndjson.*line 2.*"gate_decisoin"/)
+        .to raise_error(Lain::Journal::SessionJournals::Unreadable,
+                        /20260728T060000-100\.ndjson.*line 2.*"gate_decisoin"/)
       expect(gate_decisions.none? { |record| record["policy"] == "signoff" }).to be(true)
     end
 
     it "refuses deny the same way" do
-      expect { queue.deny(digest_a) }.to raise_error(Lain::CLI::SessionJournals::Unreadable, /"gate_decisoin"/)
+      expect { queue.deny(digest_a) }.to raise_error(Lain::Journal::SessionJournals::Unreadable, /"gate_decisoin"/)
       expect(gate_decisions.none? { |record| record["policy"] == "signoff" }).to be(true)
     end
   end

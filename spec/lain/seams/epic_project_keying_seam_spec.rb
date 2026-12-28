@@ -67,13 +67,13 @@ RSpec.describe "the epic tier's project keying", :seam do
   end
 
   # The directory each verb ACTUALLY folds, recorded off the real
-  # {Lain::CLI::SessionJournals} construction rather than recomputed here -- a
+  # {Lain::Journal::SessionJournals} construction rather than recomputed here -- a
   # spec that rebuilds the path proves only that it can do the same arithmetic
   # twice. `records_for` is `status`'s own journal entry point; the other three
   # each name theirs `journals`.
   def journal_dirs
     dirs = {}
-    allow(Lain::CLI::SessionJournals).to receive(:new).and_wrap_original do |original, **kwargs|
+    allow(Lain::Journal::SessionJournals).to receive(:new).and_wrap_original do |original, **kwargs|
       dirs[@asking] = Array(kwargs[:dirs])
       original.call(**kwargs)
     end
@@ -116,7 +116,7 @@ RSpec.describe "the epic tier's project keying", :seam do
     it "is where a chat files its journal, and where a root-bearing EpicMount reads back" do
       in_subdirectory_of_a_project do |root, _sub|
         seen = nil
-        allow(Lain::CLI::SessionJournals).to receive(:new).and_wrap_original do |original, **kwargs|
+        allow(Lain::Journal::SessionJournals).to receive(:new).and_wrap_original do |original, **kwargs|
           seen = Array(kwargs[:dirs])
           original.call(**kwargs)
         end

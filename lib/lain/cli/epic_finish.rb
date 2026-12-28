@@ -170,8 +170,8 @@ module Lain
         end
       end
 
-      # FRESH per invocation, never memoized: {SessionJournals} caches its walk.
-      def signoffs = SessionJournals.of(@paths, @root, types: [Lain::Epic::SignoffQueue::JOURNAL_TYPE])
+      # FRESH per invocation, never memoized: {Journal::SessionJournals} caches its walk.
+      def signoffs = Journal::SessionJournals.of(@paths, @root, types: [Lain::Epic::SignoffQueue::JOURNAL_TYPE])
 
       def waiting_gate(partition, digest, phase)
         issue = " for issue #{partition.issue_id}" if partition.issue_id
@@ -293,10 +293,10 @@ module Lain
                                              shell_out_factory: @shell_out_factory)
         end
 
-        # FRESH per invocation, never memoized: {SessionJournals} caches its walk.
+        # FRESH per invocation, never memoized: {Journal::SessionJournals} caches its walk.
         def journals
-          SessionJournals.of(@paths, @root,
-                             types: [Lain::Forge::Intent::JOURNAL_TYPE, Lain::Forge::Outcome::JOURNAL_TYPE])
+          Journal::SessionJournals.of(@paths, @root,
+                                      types: [Lain::Forge::Intent::JOURNAL_TYPE, Lain::Forge::Outcome::JOURNAL_TYPE])
         end
       end
 

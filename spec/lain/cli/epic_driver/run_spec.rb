@@ -467,7 +467,7 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
   # plan read would meet the same damage, so it ends the run rather than being
   # reported once per issue.
   describe "a sign-off journal that cannot be read" do
-    [Lain::CLI::SessionJournals::Unreadable.new("the session journal x.ndjson is damaged at line 1"),
+    [Lain::Journal::SessionJournals::Unreadable.new("the session journal x.ndjson is damaged at line 1"),
      Lain::Epic::SignoffQueue::UnreadableRecord.new("the gate_decision record cannot be read")].each do |torn|
       it "refuses the whole run over #{torn.class.name.split("::").last}, and launches nothing" do
         statuses = { "a" => "in_flight", "b" => "in_flight" }
@@ -485,7 +485,7 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
     def torn_record = Lain::Epic::SignoffQueue::UnreadableRecord.new("the gate_decision record cannot be read")
 
     it "declares both damaged-journal refusals by one marker" do
-      expect([Lain::CLI::SessionJournals::Unreadable, Lain::Epic::SignoffQueue::UnreadableRecord])
+      expect([Lain::Journal::SessionJournals::Unreadable, Lain::Epic::SignoffQueue::UnreadableRecord])
         .to all(be < Lain::JournalUnreadable)
     end
 
@@ -532,7 +532,7 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
     # The landing reads the session journals before it merges, so a damaged
     # one met there is a refusal: nothing was merged, and there is nothing to resume.
     it "reports an unreadable session journal met at a later landing as refused, never as a resume" do
-      torn = Lain::CLI::SessionJournals::Unreadable.new("the session journal x.ndjson is damaged at line 1")
+      torn = Lain::Journal::SessionJournals::Unreadable.new("the session journal x.ndjson is damaged at line 1")
       tearing = lambda do |real|
         lambda do |issue_id, sha:, ref:|
           issue_id == "b" ? raise(torn) : real.call(issue_id, sha:, ref:)
@@ -592,7 +592,7 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
     it "ends the run in words, keeping what already landed, when a later fold meets it" do
       statuses = { "a" => "in_flight", "b" => "in_flight" }
       folds = progress_over([issue("a"), issue("b")], statuses)
-      torn = Lain::CLI::SessionJournals::Unreadable.new("the session journal x.ndjson is damaged at line 9")
+      torn = Lain::Journal::SessionJournals::Unreadable.new("the session journal x.ndjson is damaged at line 9")
       live = { now: 0 }
       supervisor = RunSpecSupervisor.new({ "a" => anchored("sha-a") }, live)
       run = described_class.new(slug: "demo", progress: lambda {
@@ -1711,7 +1711,7 @@ RSpec.describe Lain::CLI::EpicDriver::Run do
 
     it "finds the refusals the landing borrows for its gate, plan and journal checks marked the same way" do
       borrowed = [Lain::Epic::Gate::NotApproved, Lain::CLI::EpicSubmit::PlanNotApproved,
-                  Lain::Epic::SignoffQueue::UnreadableRecord, Lain::CLI::SessionJournals::Unreadable]
+                  Lain::Epic::SignoffQueue::UnreadableRecord, Lain::Journal::SessionJournals::Unreadable]
 
       expect(borrowed.reject { |error| error < Lain::RefusedBeforeActing }).to be_empty
     end

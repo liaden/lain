@@ -16,7 +16,7 @@ require "tmpdir"
 #      and a torn line a sign-off could rest on refused unless the reader tolerates damage
 #   4. ordered by `ts` ascending, with a STABLE tiebreak
 #   5. a file that cannot be read is named, never skipped
-RSpec.describe Lain::CLI::SessionJournals do
+RSpec.describe Lain::Journal::SessionJournals do
   subject(:journals) { described_class.new(dirs: @dir, types:) }
 
   let(:tolerant) { described_class.new(dirs: @dir, types:, damage: described_class::Tolerate) }

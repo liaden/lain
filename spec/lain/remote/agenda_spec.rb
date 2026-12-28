@@ -235,6 +235,14 @@ RSpec.describe Lain::Remote::Agenda do
       expect(gates.each.to_a).to be_empty
     end
 
+    it "lists the parked gates of a journal whose last line is half written" do
+      defer_wave
+      File.write(Dir[File.join(paths.filing_dir(root:), "*.ndjson")].fetch(0),
+                 %({"ts":"2026-11-04T09:00:00.000000Z","type":"gate_decision","artifact_di), mode: "a")
+
+      expect(gates.each.map(&:digest)).to contain_exactly(digest_a, digest_b)
+    end
+
     # The phone surface sweeps 4 times a second; reading a project's whole
     # history on every sweep held a core for the life of an idle chat.
     it "reads a closed journal once however often the agenda is swept" do

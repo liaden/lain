@@ -283,8 +283,8 @@ module Lain
 
         # @param paths [Paths]
         # @param root [String] the project root whose session journals hold the gates
-        # @param memo [CLI::SessionJournals::Memo] keeps each closed journal's reading between sweeps
-        def initialize(paths:, root:, memo: CLI::SessionJournals::Memo.new)
+        # @param memo [Journal::SessionJournals::Memo] keeps each closed journal's reading between sweeps
+        def initialize(paths:, root:, memo: Journal::SessionJournals::Memo.new)
           @paths = paths
           @root = root
           @memo = memo
@@ -319,7 +319,8 @@ module Lain
         end
 
         def journals
-          CLI::SessionJournals.of(@paths, @root, types: TYPES, damage: CLI::SessionJournals::Tolerate, memo: @memo)
+          Journal::SessionJournals.of(@paths, @root, types: TYPES, damage: Journal::SessionJournals::Tolerate,
+                                                     memo: @memo)
         end
 
         def row(gate)

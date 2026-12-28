@@ -19,7 +19,7 @@ module Lain
         # @return [Frontend::Neovim::StatusView::Mounted]
         def mounted(slug:, root:, paths:, status: Epic.new(root:))
           records = lambda do |epic_slug|
-            SessionJournals.of(paths, root, types: TYPES).select { |record| Frontend::Neovim::PlanningView::Roadmap.gate_fields(record)["epic_slug"] == epic_slug }
+            Journal::SessionJournals.of(paths, root, types: TYPES).select { |record| Frontend::Neovim::PlanningView::Roadmap.gate_fields(record)["epic_slug"] == epic_slug }
           end
           Frontend::Neovim::StatusView::Mounted.new(slug:, status:, records:)
         end

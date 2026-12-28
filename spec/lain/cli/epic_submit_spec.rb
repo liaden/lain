@@ -113,7 +113,7 @@ RSpec.describe Lain::CLI::EpicSubmit do
     end
   end
 
-  # Ordered by `ts`, the way {Lain::CLI::SessionJournals} orders the same
+  # Ordered by `ts`, the way {Lain::Journal::SessionJournals} orders the same
   # directory: a fixture stamped in January and a live record stamped today land
   # in files whose NAMES sort the other way round, and reading them in filename
   # order would make the fold see a completion before its own start.
@@ -982,7 +982,7 @@ RSpec.describe Lain::CLI::EpicSubmit do
       halve_last_line("parked.ndjson")
 
       expect { command.submit("epic_plan") }
-        .to raise_error(Lain::CLI::SessionJournals::Unreadable, /parked\.ndjson.*line 2.*nothing was decided/m)
+        .to raise_error(Lain::Journal::SessionJournals::Unreadable, /parked\.ndjson.*line 2.*nothing was decided/m)
       expect(gate_decisions).to be_empty
       expect(stage_events).to eq([%w[research started]])
     end

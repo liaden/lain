@@ -644,7 +644,7 @@ RSpec.describe Lain::CLI::EpicMount do
                                  "content" => "old prose\n" }, invocation)
 
         folded = Lain::Epic::SignoffQueue.from_journal(
-          Lain::CLI::SessionJournals.of(paths, @dir, types: ["gate_decision"]).to_a
+          Lain::Journal::SessionJournals.of(paths, @dir, types: ["gate_decision"]).to_a
         )
         expect(folded.parked("alpha", "issue_plan")).to be_empty
         expect(folded.approved?("alpha", "issue_plan", issue_id: "a1")).to be(true)

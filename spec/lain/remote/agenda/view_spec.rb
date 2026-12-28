@@ -164,7 +164,7 @@ RSpec.describe Lain::Remote::Agenda::View, :seam do
 
   describe "the phone is off this box" do
     def unreadable_gate
-      error = Lain::CLI::SessionJournals::Unreadable.io(
+      error = Lain::Journal::SessionJournals::Unreadable.io(
         "/home/me/.local/state/lain/sessions/s1.ndjson", StandardError.new("unexpected token at 'PASSWORD=#{known}'")
       )
       Lain::Remote::Agenda::GateQuestion.new(id: "5", requester: "epic gate", epic: "", stage: "", issues: [],

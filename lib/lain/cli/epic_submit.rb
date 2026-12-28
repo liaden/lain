@@ -407,7 +407,7 @@ module Lain
       # @return [Lain::Epic::Reopen]
       def self.reopen(journal:, root:, paths:, config:)
         Lain::Epic::Reopen.new(
-          journals: -> { SessionJournals.of(paths, root, types: [Lain::Epic::SignoffQueue::JOURNAL_TYPE]) },
+          journals: -> { Journal::SessionJournals.of(paths, root, types: [Lain::Epic::SignoffQueue::JOURNAL_TYPE]) },
           digests: Digests.new(config:, paths:, root:), journal:
         )
       end
@@ -444,7 +444,7 @@ module Lain
         include Enumerable
 
         # @param journal [#record] where decisions are written
-        # @param readings [#call] a FRESH {SessionJournals} per call, which caches its walk
+        # @param readings [#call] a FRESH {Journal::SessionJournals} per call, which caches its walk
         def initialize(journal, readings)
           @journal = journal
           @readings = readings
@@ -1150,17 +1150,17 @@ module Lain
         )
       end
 
-      # Plural for {CLI::SessionJournals}' reason: an epic spans days and
+      # Plural for {Journal::SessionJournals}' reason: an epic spans days and
       # sessions, so the newest-session shortcut would drop last week's approvals
       # and a standing sign-off would read as never given.
       #
-      # FRESH per decision, never memoized. {SessionJournals} caches its own walk,
+      # FRESH per decision, never memoized. {Journal::SessionJournals} caches its own walk,
       # so one held here made a REUSED command fold the world as it was before its
       # own first decision: submitting twice through one instance approved the
       # same artifact twice, journaled two verdicts, and advanced the stage twice.
       # One object per process is a property of the executable, not of this class.
       def journals
-        SessionJournals.of(@paths, @root, types: [Lain::Epic::SignoffQueue::JOURNAL_TYPE, REVIEWER_READS])
+        Journal::SessionJournals.of(@paths, @root, types: [Lain::Epic::SignoffQueue::JOURNAL_TYPE, REVIEWER_READS])
       end
 
       # A second verdict over the partition's standing approval of these bytes

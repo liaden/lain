@@ -22,7 +22,7 @@ module Lain
     # == A failed rebuild ABORTS
     #
     # {Lain::Epic::SignoffQueue.from_journal} raises on a record it cannot read
-    # whole, {SessionJournals} on a torn line a sign-off could rest on, and
+    # whole, {Journal::SessionJournals} on a torn line a sign-off could rest on, and
     # NOTHING here rescues either. Only the listing reads past a torn line, and
     # it says so on every rendering. The ergonomic response -- an empty
     # queue on failure -- is maximally fail-open: an empty queue reads as drained,
@@ -102,7 +102,7 @@ module Lain
       # @param slug [String, nil] narrow to one epic; every epic when omitted
       # @return [String] the parked items, reviewable-first
       def listing(slug = nil)
-        read = walk(SessionJournals::Tolerate)
+        read = walk(Journal::SessionJournals::Tolerate)
         rows = Review.new(read.to_a, now: @clock.call).rows(slug)
         body = rows.empty? ? empty_listing(slug, read.tally) : [headline(rows), *rows.map(&:to_s)].join("\n\n")
         [body, unparsed_warning(read.tally), misfiled_warning(read.tally)].compact.join("\n\n")
@@ -128,7 +128,7 @@ module Lain
       # Read afresh from the journals on each call, unlike the memoized fold the verbs use.
       #
       # @return [Array<Lain::Epic::HeldGates::Gate>] every gate a human holds in this project's filing journals
-      def held_gates = Lain::Epic::HeldGates.over(walk(SessionJournals::Tolerate)).held
+      def held_gates = Lain::Epic::HeldGates.over(walk(Journal::SessionJournals::Tolerate)).held
 
       private
 
@@ -142,12 +142,12 @@ module Lain
       def dirs = @dirs ||= [@paths.filing_dir(root:)]
       def review = @review ||= Review.new(journals.to_a, now: @clock.call)
 
-      # The journal-discovery contract lives in {SessionJournals}, so this
+      # The journal-discovery contract lives in {Journal::SessionJournals}, so this
       # command and `lain epic status` cannot drift about which files they read
       # or in what order -- they would disagree about what is parked, and neither
       # would raise. This class contributes only its two record types, which also
       # bounds the materialization that ordering forces.
-      def journals = @journals ||= walk(SessionJournals::Refuse)
+      def journals = @journals ||= walk(Journal::SessionJournals::Refuse)
 
       # A decision refuses over a torn line; the listing alone tolerates one,
       # because {#unparsed_warning} tells the reader it is unproven. The
@@ -155,7 +155,7 @@ module Lain
       # reach the {#review} the deciding verbs read.
       def walk(damage)
         types = [Lain::Epic::SignoffQueue::JOURNAL_TYPE, EVIDENCE_TYPE, PARKED_TYPE, TESTS_TYPE]
-        SessionJournals.new(dirs:, types:, damage:)
+        Journal::SessionJournals.new(dirs:, types:, damage:)
       end
 
       def drain(digest, verdict, answered_by, surface)

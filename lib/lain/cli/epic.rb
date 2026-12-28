@@ -108,9 +108,9 @@ module Lain
       # transitions, and walking past it reports stale progress as current. A
       # torn sign-off or stage line refuses under the same name, for the same
       # reason.
-      # The refusal belongs to {SessionJournals}, which owns the read; kept as a
+      # The refusal belongs to {Journal::SessionJournals}, which owns the read; kept as a
       # name here because this command's specs rescue it by this constant.
-      UnreadableJournal = SessionJournals::Unreadable
+      UnreadableJournal = Journal::SessionJournals::Unreadable
 
       # Whether git ignores a path, answered by git itself.
       #
@@ -800,11 +800,11 @@ module Lain
           self
         end
 
-        # Which files, in what order, is {SessionJournals}' contract; what stays
+        # Which files, in what order, is {Journal::SessionJournals}' contract; what stays
         # here is WHICH RECORDS ARE THIS EPIC'S. The extraction also fixed a real
         # defect: `Dir.glob` treats the DIRECTORY name as a pattern, so a
         # `$XDG_STATE_HOME` containing `[` matched nothing -- silently.
-        # {SessionJournals} uses `Dir.children` and pins the case.
+        # {Journal::SessionJournals} uses `Dir.children` and pins the case.
         def files = walk.files
 
         # The directories this walk folded, forwarded so {Report} can print them:
@@ -817,7 +817,7 @@ module Lain
         # directory's (where `lain epic submit` writes), or a verdict submitted
         # from a subdirectory would be invisible to `status`.
         # Pinned by spec/lain/seams/epic_project_keying_seam_spec.rb.
-        def walk = @walk ||= SessionJournals.of(@paths, @root, types: epic_types)
+        def walk = @walk ||= Journal::SessionJournals.of(@paths, @root, types: epic_types)
 
         # The list bounds WHAT GETS MATERIALIZED, not what gets believed.
         # Ordering has to sort, so without this filter every record of every
@@ -831,7 +831,7 @@ module Lain
            Lain::Epic::SignoffQueue::JOURNAL_TYPE]
         end
 
-        # {SessionJournals} has already put every epic record in `ts` order; the
+        # {Journal::SessionJournals} has already put every epic record in `ts` order; the
         # only narrowing left is to this epic.
         def ordered = walk.select { |record| attributable?(record) }
 

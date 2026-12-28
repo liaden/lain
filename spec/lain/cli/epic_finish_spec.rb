@@ -155,7 +155,7 @@ RSpec.describe Lain::CLI::EpicFinish, :seam do
       File.write(File.join(paths.filing_dir(root:), "fixture.ndjson"), line[0, line.size / 2])
 
       expect { command.finish("demo") }
-        .to raise_error(Lain::CLI::SessionJournals::Unreadable, /fixture\.ndjson.*line 1/)
+        .to raise_error(Lain::Journal::SessionJournals::Unreadable, /fixture\.ndjson.*line 1/)
       expect(github).not_to have_received(:pr_create)
       expect(remote_ref("refs/heads/epic/demo")).to be_empty
     end

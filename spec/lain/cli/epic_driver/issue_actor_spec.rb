@@ -1412,7 +1412,7 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
     let(:second_sha) { "2" * 40 }
 
     def journals
-      -> { Lain::CLI::SessionJournals.of(paths, repo, types: [Lain::Epic::SignoffQueue::JOURNAL_TYPE]).to_a }
+      -> { Lain::Journal::SessionJournals.of(paths, repo, types: [Lain::Epic::SignoffQueue::JOURNAL_TYPE]).to_a }
     end
 
     def last_ruling = described_class::LastRuling.new(slug: "demo", journals:)
@@ -1615,7 +1615,7 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
 
     def journals
       types = described_class::EarlierAttempts::TYPES
-      -> { Lain::CLI::SessionJournals.of(paths, repo, types:, damage: Lain::CLI::SessionJournals::Tolerate).to_a }
+      -> { Lain::Journal::SessionJournals.of(paths, repo, types:, damage: Lain::Journal::SessionJournals::Tolerate).to_a }
     end
 
     def attempts = described_class::EarlierAttempts.new(journals:)

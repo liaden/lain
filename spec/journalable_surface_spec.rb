@@ -62,7 +62,7 @@ RSpec.describe Lain::Telemetry::Journalable do
       io.string
     end
 
-    def sniffed(entry) = Lain::CLI::SessionJournals::Torn.sniff(written(entry))
+    def sniffed(entry) = Lain::Journal::SessionJournals::Torn.sniff(written(entry))
 
     it "is stamped by the Journal with ts first, ahead of an entry's own ts" do
       line = written({ "type" => "raw", "ts" => "entry's own", "x" => 1 })

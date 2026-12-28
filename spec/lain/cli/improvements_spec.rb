@@ -164,7 +164,7 @@ RSpec.describe Lain::CLI::Improvements do
   # the only line a writer can be mid-way through is the one at the end of the
   # file. That one is tolerated. A damaged line with a complete record after it
   # was damaged by something else, and skipping it drops a dogfood note while
-  # the report still reads as complete -- {CLI::SessionJournals}' rule, for its
+  # the report still reads as complete -- {Journal::SessionJournals}' rule, for its
   # reason.
   describe "a torn line in the improvements file" do
     def tear(text) = File.open(improvements_path, "a") { |file| file.write(text) }

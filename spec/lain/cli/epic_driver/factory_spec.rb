@@ -1107,7 +1107,7 @@ RSpec.describe Lain::CLI::EpicDriver::Factory, :seam do
       File.write(path, File.read(path).then { |line| line[0, line.size / 2] })
 
       expect { factory.run(width: 1) }
-        .to raise_error(Lain::CLI::SessionJournals::Unreadable, /fixture\.ndjson.*line 1/)
+        .to raise_error(Lain::Journal::SessionJournals::Unreadable, /fixture\.ndjson.*line 1/)
       expect(log).to be_empty
     end
 

@@ -110,12 +110,12 @@ module Lain
         # moment ago is found by its id, and an answer the human gave in any
         # chat reaches the next review.
         #
-        # @return [SessionJournals] the journaled {Lain::Epic::ReviewResult},
+        # @return [Journal::SessionJournals] the journaled {Lain::Epic::ReviewResult},
         #   {Lain::Telemetry::QuestionAnswered} and {Lain::Epic::GateDecision} records, oldest first
         def review_results
-          SessionJournals.of(@paths, @root, types: [Lain::Epic::ReviewResult::JOURNAL_TYPE,
-                                                    Lain::Epic::ReviewPack::ANSWERED,
-                                                    Lain::Epic::SignoffQueue::JOURNAL_TYPE])
+          Journal::SessionJournals.of(@paths, @root, types: [Lain::Epic::ReviewResult::JOURNAL_TYPE,
+                                                             Lain::Epic::ReviewPack::ANSWERED,
+                                                             Lain::Epic::SignoffQueue::JOURNAL_TYPE])
         end
 
         # The epic verbs, journaling into the chat's own session record.
@@ -234,9 +234,9 @@ module Lain
       # @param root [String] the project root
       # @return [Array<Hash>] every review open and close record on disk
       def self.prior_claims(paths, root:)
-        SessionJournals.of(paths, root,
-                           types: [Lain::Epic::ReviewOpened::JOURNAL_TYPE,
-                                   Lain::Epic::ReviewClosed::JOURNAL_TYPE]).to_a
+        Journal::SessionJournals.of(paths, root,
+                                    types: [Lain::Epic::ReviewOpened::JOURNAL_TYPE,
+                                            Lain::Epic::ReviewClosed::JOURNAL_TYPE]).to_a
       end
 
       # A collection, like {#tools}, so a chat with no critique seam carries no nil.
@@ -383,7 +383,7 @@ module Lain
       # `Epic::Review.from_journal` and not `Review.new`, so a chat restarted
       # while a human still holds a file goes on refusing to overwrite it.
       #
-      # It fails OPEN on its own records: {SessionJournals} counts and skips a
+      # It fails OPEN on its own records: {Journal::SessionJournals} counts and skips a
       # torn line of a type no sign-off rests on, so a `review_opened` torn by a
       # crash is simply gone, and `open?(path) == false` means only that no
       # readable claim says otherwise. A torn sign-off in the same directory

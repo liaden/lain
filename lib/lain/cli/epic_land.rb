@@ -169,13 +169,13 @@ module Lain
       def submit = EpicSubmit.new(root: @root, paths: @paths, config: @config, epics: @epics)
 
       # FRESH per invocation, never memoized, for {CLI::EpicSubmit#journals}'
-      # reason: {SessionJournals} caches its own walk.
+      # reason: {Journal::SessionJournals} caches its own walk.
       def journals
-        SessionJournals.of(@paths, @root, types: [Lain::Epic::SignoffQueue::JOURNAL_TYPE])
+        Journal::SessionJournals.of(@paths, @root, types: [Lain::Epic::SignoffQueue::JOURNAL_TYPE])
       end
 
       def landings
-        SessionJournals.of(@paths, @root, types: [Lain::Forge::LocalLanding::LANDED])
+        Journal::SessionJournals.of(@paths, @root, types: [Lain::Forge::LocalLanding::LANDED])
       end
 
       def named!(value)

@@ -344,7 +344,7 @@ RSpec.describe Lain::CLI::EpicLand, :seam do
       before = tip
 
       expect { command.land("a", "demo") }
-        .to raise_error(Lain::CLI::SessionJournals::Unreadable, /fixture\.ndjson.*line 2/)
+        .to raise_error(Lain::Journal::SessionJournals::Unreadable, /fixture\.ndjson.*line 2/)
       expect(tip).to eq(before)
       expect(contains?(sha)).to be(false)
     end

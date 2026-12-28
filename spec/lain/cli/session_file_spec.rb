@@ -8,7 +8,7 @@ require "tmpdir"
 # file does this selector name?" -- and each answered it with its own
 # byte-identical `resolve`/`dir`/`SessionNotFound` triple, so three copies of a
 # user-facing contract (which shorthands work, and what the refusal says) could
-# drift with nothing failing. {Lain::CLI::SessionJournals} owns the other half:
+# drift with nothing failing. {Lain::Journal::SessionJournals} owns the other half:
 # EVERY journal in the directory, for a fold that must not miss one.
 RSpec.describe Lain::CLI::SessionFile do
   subject(:resolved) { described_class.resolve(selector, paths:, project:) }

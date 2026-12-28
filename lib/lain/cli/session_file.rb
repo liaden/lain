@@ -19,7 +19,7 @@ module Lain
     # were in, reporting reads the file you named, and a report that guessed
     # between two candidates would attribute one session's friction to another.
     #
-    # SessionJournals stays separate for the same kind of reason: it folds
+    # Journal::SessionJournals stays separate for the same kind of reason: it folds
     # EVERY journal in a directory and may never miss one, where this picks the
     # SINGLE file a selector names, which means deliberately skipping
     # candidates. Opposite invariants.
