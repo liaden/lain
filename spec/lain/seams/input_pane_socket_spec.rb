@@ -65,7 +65,7 @@ module InputPaneSocket
       exit 3
     end
     conductor = Lain::CLI::Conductor.new(tty:, chronicle: Lain::CLI::Chronicle::Null.new,
-                                         signals: Lain::CLI::Signals.new, rail:, grace: 30,
+                                         signals: Lain::Frontend::Signals.new, rail:, grace: 30,
                                          countdown: Lain::CLI::Conductor::RailCountdown.new(rail:), tick: 0.05)
 
     lines = lambda do |_task|

@@ -118,7 +118,7 @@ module Lain
       # @param notes [#take?] offered each such line before it is put back as
       #   typeahead
       # @param cycle_key [String] the key that cycles approval, as {LineEditor.bind} names it
-      def initialize(rail:, screen:, input: $stdin, listening: true, notes: CLI::HumanNotes::Null,
+      def initialize(rail:, screen:, input: $stdin, listening: true, notes: UnplacedNotes,
                      cycle_key: CYCLE_KEY)
         @rail = rail
         @cycle_key = cycle_key

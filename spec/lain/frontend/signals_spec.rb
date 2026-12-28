@@ -4,13 +4,13 @@ require "timeout"
 
 # The OS-signal installer that drives a Shutdown coordinator. INT/TERM/QUIT
 # traps whose bodies are PUSH-ONLY -- each does exactly one `sink.signal(symbol)`,
-# the single async-signal-safe pipe write Shutdown::Ingress documents. The sink is
+# the single async-signal-safe pipe write Frontend::Ingress documents. The sink is
 # swappable (a fresh coordinator per ask), and prior handlers are restored on
 # teardown. Real signals are delivered to self, exactly as the shutdown spec's
 # SIGUSR2 example does -- safe because OUR trap is installed for the delivery's
 # whole duration, so the default action (which would kill the runner for
 # TERM/QUIT) never runs.
-RSpec.describe Lain::CLI::Signals do
+RSpec.describe Lain::Frontend::Signals do
   # Records the symbols routed to it -- the coordinator's #signal duck, but with
   # no pipe behind it so an example needs no reactor.
   let(:sink) do
@@ -164,7 +164,7 @@ RSpec.describe Lain::CLI::Signals do
     def each_step(method)
       steps = 0
       TracePoint.new(:line, :call, :c_call, :c_return, :return) do |point|
-        yield(steps += 1) if point.path.end_with?("lain/cli/signals.rb")
+        yield(steps += 1) if point.path.end_with?("lain/frontend/signals.rb")
       end.enable(target_thread: Thread.current, &method)
       steps
     end
@@ -284,7 +284,7 @@ RSpec.describe Lain::CLI::Signals do
     def each_step(method)
       steps = 0
       TracePoint.new(:line, :call, :c_call, :c_return, :return) do |point|
-        yield(steps += 1) if point.path.end_with?("lain/cli/signals.rb")
+        yield(steps += 1) if point.path.end_with?("lain/frontend/signals.rb")
       end.enable(target_thread: Thread.current, &method)
       steps
     end

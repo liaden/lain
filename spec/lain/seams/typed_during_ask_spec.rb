@@ -26,7 +26,7 @@ module TypedDuringAsk
     env = Struct.new(:approvals).new(Lain::CLI::Command::Env::NoApprovals)
     bound = Lain::CLI::Command::Registry.new([approve]).bind(env)
     human = Struct.new(:unused) { def history_for(_tty) = Lain::Frontend::Intake::Unrecorded }.new
-    rail = Lain::CLI::Wiring::IntakeBuild.rail(tty:, human:, notes: Lain::CLI::HumanNotes::Null, on_cycle: -> {},
+    rail = Lain::CLI::Wiring::IntakeBuild.rail(tty:, human:, notes: Lain::Frontend::UnplacedNotes, on_cycle: -> {},
                                                surface: -> { Struct.new(:commands).new(bound) })
     producer = Lain::Frontend::StdinPump.new(rail:, screen: tty)
     chronicle = Lain::CLI::Chronicle.new(
@@ -39,7 +39,7 @@ module TypedDuringAsk
                                                           policy: "child", harness: "child").to_header
     )
     chronicle.start(context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 64), toolset:, sections:)
-    conductor = Lain::CLI::Conductor.new(tty:, chronicle:, signals: Lain::CLI::Signals.new, rail:, grace: 30,
+    conductor = Lain::CLI::Conductor.new(tty:, chronicle:, signals: Lain::Frontend::Signals.new, rail:, grace: 30,
                                          countdown: Lain::CLI::Conductor::RailCountdown.new(rail:))
 
     ask = if shape.start_with?("looping")

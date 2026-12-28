@@ -8,7 +8,7 @@ RSpec.describe Lain::CLI::ChatLaunch, "closing a crashed chat", :seam do
   let(:journal_io) { StringIO.new }
   let(:chronicle) { Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io: journal_io)) }
   let(:conductor) do
-    Lain::CLI::Conductor.new(tty: instance_spy(Lain::Frontend::TTY), chronicle:, signals: instance_spy(Lain::CLI::Signals))
+    Lain::CLI::Conductor.new(tty: instance_spy(Lain::Frontend::TTY), chronicle:, signals: instance_spy(Lain::Frontend::Signals))
   end
   let(:wiring) { instance_double(Lain::CLI::Wiring, stop_boundary: nil, conductor:) }
 

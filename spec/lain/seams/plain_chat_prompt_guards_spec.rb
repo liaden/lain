@@ -67,7 +67,7 @@ module PlainChatPromptGuards
       Lain::CLI::Chronicle::Null.new
     end
     conductor = Lain::CLI::Conductor.new(tty:, chronicle:, supervisor:,
-                                         signals: Lain::CLI::Signals.new, rail:,
+                                         signals: Lain::Frontend::Signals.new, rail:,
                                          grace: Float(grace))
     pump = Lain::Frontend::StdinPump.new(rail:, screen: tty)
     askers = Lain::CLI::Wiring::Askers.new(human: Lain::CLI::Human.new(kind: :terminal),

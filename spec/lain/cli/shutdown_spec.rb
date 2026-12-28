@@ -615,24 +615,6 @@ RSpec.describe Lain::CLI::Shutdown do
     end
   end
 
-  describe "the self-pipe byte protocol" do
-    it "maps every accepted input to a distinct, frozen, single byte that round-trips" do
-      bytes = described_class::BYTES
-
-      expect(bytes.keys).to match_array(%i[sigint sigterm sigquit cancel extend wait_responses promote stop])
-      expect(bytes.values).to all(satisfy { |byte| byte.bytesize == 1 && byte.frozen? })
-      expect(bytes.values.uniq.size).to eq(bytes.size)
-      expect(described_class::DECODE).to eq(bytes.invert)
-    end
-
-    it "signal writes without blocking or raising on a writable pipe (trap-safe)" do
-      shutdown = described_class.new(run_task: Object.new, closer:)
-
-      expect { 100.times { shutdown.signal(:sigint) } }.not_to raise_error
-      shutdown.dispose
-    end
-  end
-
   # The whole point of the self-pipe: a body running in a REAL signal trap may do
   # nothing but one async-signal-safe write, and it still drives the coordinator.
   # SIGUSR2 is saved/restored so the process is left as found. Deterministic --

@@ -54,7 +54,7 @@ module Lain
                      supervisor: Lain::Supervisor::Null,
                      middleware: Lain::Middleware::Stack.new, secret_surface: nil,
                      goal_driver: Lain::CLI::GoalDriver::Null, attended: true, input: Lain::Frontend::StdinPump::Idle,
-                     echo_input: false, notes: HumanNotes::Null,
+                     echo_input: false, notes: Frontend::UnplacedNotes,
                      idle: IdleCompaction::Never, notices: Lain::AgentStates::Notices::Never,
                      heard: Lain::Approval::Judge::Unheard, registration: ::Lain::Daemon::Registration::Null.new)
         @agent = agent
@@ -357,7 +357,7 @@ module Lain
       # THE WHOLE PHASE IS SUPERVISED, not only the model turn inside it. A
       # middleware that answers without a turn can run for minutes -- a
       # critique spawns a child per chunk -- and outside {Conductor#supervise}
-      # every signal routes to `Signals::NULL`, so the human's Ctrl-C reached
+      # every signal routes to `Frontend::Signals::NULL`, so the human's Ctrl-C reached
       # nothing. One supervision per line, so a pass-through line's turn is
       # supervised by it and {#respond} opens no second one.
       #

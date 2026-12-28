@@ -429,7 +429,7 @@ RSpec.describe "a critique of a held review", :seam do
   # `Conductor#supervise`, so they reach it exactly as they reach a model turn.
   describe "a human stopping a running critique" do
     around do |example|
-      saved = Lain::CLI::Signals::MAP.keys.to_h { |name| [name, Signal.trap(name, "DEFAULT")] }
+      saved = Lain::Frontend::Signals::MAP.keys.to_h { |name| [name, Signal.trap(name, "DEFAULT")] }
       example.run
     ensure
       saved.each { |name, handler| Signal.trap(name, handler) }
@@ -478,7 +478,7 @@ RSpec.describe "a critique of a held review", :seam do
   # as the line the repl was handed, inside the same supervision a typed `/critique` gets.
   describe "a critique that /review asked for, through the production chat wiring" do
     around do |example|
-      saved = Lain::CLI::Signals::MAP.keys.to_h { |name| [name, Signal.trap(name, "DEFAULT")] }
+      saved = Lain::Frontend::Signals::MAP.keys.to_h { |name| [name, Signal.trap(name, "DEFAULT")] }
       example.run
     ensure
       saved.each { |name, handler| Signal.trap(name, handler) }

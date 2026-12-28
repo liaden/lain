@@ -104,22 +104,6 @@ module Lain
         end
       end
 
-      # The frame codec. Nothing here knows what a frame MEANS -- that is the
-      # server's half and the pane's -- so both ends share one spelling of the
-      # wire.
-      module Codec
-        def self.dump(frame) = "#{JSON.generate(frame)}\n"
-
-        # @return [Hash, nil] nil for a line that is not a frame, which a stream
-        #   half-written by a killed peer can be
-        def self.load(line)
-          parsed = JSON.parse(line.to_s)
-          parsed if parsed.is_a?(Hash)
-        rescue JSON::ParserError
-          nil
-        end
-      end
-
       # @param option [String, nil] the `--input` value
       # @return [String, nil] the socket's name, or nil when no socket was asked for
       def self.named(option)
@@ -219,7 +203,7 @@ module Lain
       def discard_draft = nil
 
       # Text typed at an offer, put back in every pane's `you>` line unsent.
-      def keep(text) = broadcast(Codec.dump({ "v" => "draft", "text" => text }))
+      def keep(text) = broadcast(Frontend::InputCodec.dump({ "v" => "draft", "text" => text }))
 
       # Words for the human, drawn by the pane that owns the prompt. A pane from an older lain ignores a `note`
       # frame, so its note is lost: there is no handshake to tell the chat to say it itself.
@@ -228,7 +212,7 @@ module Lain
       # @param kind [String] how the pane says it: `note`, `held` or `human`
       # @return [Integer] how many panes took it; none means the caller says it on the chat's screen
       def note(text, kind: "note")
-        frame = Codec.dump({ "v" => "note", "kind" => kind, "text" => text })
+        frame = Frontend::InputCodec.dump({ "v" => "note", "kind" => kind, "text" => text })
         connected.count { |client| deliver(client, frame) }
       end
 
@@ -242,7 +226,7 @@ module Lain
       #   path, so the pane keeps waiting for it instead of exiting
       def stop(goodbye: true)
         @attending.stop
-        broadcast(Codec.dump({ "v" => "closed" })) if goodbye
+        broadcast(Frontend::InputCodec.dump({ "v" => "closed" })) if goodbye
         @rail.detach(self)
         @lock.synchronize { @threads.dup }.each(&:kill)
         connected.each { |client| drop(client) }
@@ -343,7 +327,7 @@ module Lain
           @clients << client
           @sent = nil
         end
-        deliver(client, Codec.dump({ "v" => "context", "commands" => asked(@commands, []).map(&:to_s) }))
+        deliver(client, Frontend::InputCodec.dump({ "v" => "context", "commands" => asked(@commands, []).map(&:to_s) }))
         spawn { receiving(client) }
         nudge
       end
@@ -374,7 +358,7 @@ module Lain
       def heard(client, line)
         return @notice.call(format(OVER_LIMIT, bytes: Client::FRAME_LIMIT)) if line.equal?(Client::OVERLONG)
 
-        receive(client, Codec.load(line))
+        receive(client, Frontend::InputCodec.load(line))
       end
 
       # A frame the pane sent, as the rail value it names. An unknown frame is
@@ -410,7 +394,7 @@ module Lain
       def published
         return if @lock.synchronize { @clients.empty? }
 
-        frame = Codec.dump(drawn)
+        frame = Frontend::InputCodec.dump(drawn)
         fresh?(frame) ? broadcast(frame) : flush_pending
       end
 

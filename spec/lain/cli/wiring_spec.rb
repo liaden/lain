@@ -3827,7 +3827,7 @@ RSpec.describe Lain::CLI::Wiring do
 
         expect(yielded.size).to eq(1)
         expect(built.first[:hangups]).to be(yielded.first)
-        expect(yielded.first).to be_a(Lain::CLI::Signals)
+        expect(yielded.first).to be_a(Lain::Frontend::Signals)
       end
     end
 

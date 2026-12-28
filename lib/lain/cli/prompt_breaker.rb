@@ -8,8 +8,8 @@ module Lain
     # signal there must instead break the readline out, and it must do so without
     # any work in the trap body.
     #
-    # PromptBreaker reuses {Shutdown::Ingress}: {#signal} is the SAME single
-    # async-signal-safe pipe write the coordinator's is (so {Signals} can route
+    # PromptBreaker reuses {Frontend::Ingress}: {#signal} is the SAME single
+    # async-signal-safe pipe write the coordinator's is (so {Frontend::Signals} can route
     # prompt-time traps straight here), and a side thread parked on the pipe's read
     # end turns the byte into a {Break} raised into the prompt thread. The raise
     # runs OFF the trap -- on the watcher thread, at a plain scheduler point -- so
@@ -34,7 +34,7 @@ module Lain
       # @param main [Thread] the thread parked in the prompt's blocking read
       def initialize(main: Thread.current)
         @main = main
-        @ingress = Shutdown::Ingress.new
+        @ingress = Frontend::Ingress.new
         @thread = Thread.new { watch }
       end
 
@@ -53,7 +53,7 @@ module Lain
       private
 
       # One byte is all the prompt breakout needs: the first signal breaks the
-      # readline, after which {Signals} re-routes the next one to the run's
+      # readline, after which {Frontend::Signals} re-routes the next one to the run's
       # coordinator (or a fresh breaker). A closed ingress reads `:retired` -- the
       # {#dispose} path -- and the thread ends without touching the prompt thread.
       def watch

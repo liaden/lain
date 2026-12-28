@@ -1,14 +1,14 @@
 # frozen_string_literal: true
 
 module Lain
-  module CLI
-    # Installs the OS signal handlers that drive a {Shutdown} coordinator, and
+  module Frontend
+    # Installs the OS signal handlers that drive a {CLI::Shutdown} coordinator, and
     # restores whatever was installed before on teardown.
     #
     # The trap bodies are PUSH-ONLY. Each does one `sink.signal(symbol)`, HUP's
     # also keeping the symbol in an ivar when no sink is routed, and the sink is a
-    # {Shutdown} (or another object satisfying its `#signal` duck) whose body is a
-    # single async-signal-safe `write(2)` -- see {Shutdown::Ingress} for why that
+    # {CLI::Shutdown} (or another object satisfying its `#signal` duck) whose body is a
+    # single async-signal-safe `write(2)` -- see {Frontend::Ingress} for why that
     # one write, and nothing else, is the only thing a deferred trap may safely
     # do. No locks, no `Thread::Queue`, no fiber operations run in the trap:
     # reading the current sink is a plain ivar read, and the sink's `#signal` is
@@ -21,7 +21,7 @@ module Lain
     # human who sent it can send it again. A hangup cannot be sent again, so one
     # that meets no sink is kept for the next.
     class Signals
-      # OS signal name -> the {Shutdown} input symbol it maps to. INT and TERM
+      # OS signal name -> the {CLI::Shutdown} input symbol it maps to. INT and TERM
       # open a grace window (or promote a second time); QUIT skips the countdown
       # and interrupts at once. HUP is a closed terminal and ends like QUIT:
       # nobody is left to answer a countdown, and left at its default it kills
@@ -114,7 +114,7 @@ module Lain
 
       # Restore the handlers that were in force before {#install}. The teardown
       # order removes traps FIRST, then disposes the coordinator's pipe -- see
-      # {Shutdown::Ingress#signal}'s ordering asterisk.
+      # {Frontend::Ingress#signal}'s ordering asterisk.
       def uninstall
         @previous.each { |name, handler| Signal.trap(name, handler) }
         @previous = {}

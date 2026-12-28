@@ -263,7 +263,7 @@ RSpec.describe Lain::CLI::Command::Registry do
       shipped = described_class.new([Lain::CLI::Command::Deny.new(prompt: nil)])
       bound = shipped.bind(build_command_env(approvals:))
 
-      disposition = Lain::Frontend::Intake::Disposition.of("/deny x", notes: Lain::CLI::HumanNotes::Null,
+      disposition = Lain::Frontend::Intake::Disposition.of("/deny x", notes: Lain::Frontend::UnplacedNotes,
                                                                       commands: bound)
 
       expect(disposition.to_h).to eq(kind: :refuse, said: "no pending approvals")

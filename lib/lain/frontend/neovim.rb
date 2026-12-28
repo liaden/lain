@@ -127,7 +127,7 @@ module Lain
       # @param epic_docs [#for] the chat's epic homes, which a written document is
       #   read back through for its `lain://epic/...` buffer
       # @param forks [#call] the scan of the project's session files lain://tree draws fork lines from
-      # @param hangups [#listening] told of a hangup while the attach waits, see {CLI::Signals#listening}
+      # @param hangups [#listening] told of a hangup while the attach waits, see {Frontend::Signals#listening}
       def initialize(channel:, socket_path:, forks:, version: Lain::VERSION, protocol: nil,
                      store: Buffers::DetachedStore.instance, session: Session::Null.instance,
                      journal: Channel::Null.instance, resend_bridge: Unbridged, epic: StatusView::Unmounted,

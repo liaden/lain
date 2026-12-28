@@ -1629,7 +1629,7 @@ the Thor flag declarations and the `Lain::Error` to `Thor::Error` mapping.
   a built `Agent` and exposes the `ask_human` and `questions` seams `Repl` needs.
 - `Repl` owns one conversation. It reads `you>` prompts through `CLI::Conductor`
   (`lib/lain/cli/conductor.rb`, the shutdown and signal bracket; see `lib/lain/cli/shutdown.rb`
-  and `lib/lain/cli/signals.rb`), routes each line through the repl-phase `Middleware::Stack`
+  and `lib/lain/frontend/signals.rb`), routes each line through the repl-phase `Middleware::Stack`
   (`CLI::ReplMiddleware.build`, `lib/lain/cli/repl_middleware.rb`), and runs the ask itself
   (`Agent#ask`) inside an `Async` `Sync` block alongside the approval-watch and human-reply
   fibers. It hosts the `Supervisor`'s reactor task for the conversation's life (an

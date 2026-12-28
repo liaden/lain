@@ -1435,7 +1435,7 @@ RSpec.describe Lain::Review::Docent do
       Sync do |task|
         supervisor = Lain::Supervisor.new.run(task)
         conductor = Lain::CLI::Conductor.new(tty:, chronicle: closer.new(journal),
-                                             signals: Lain::CLI::Signals.new, supervisor:)
+                                             signals: Lain::Frontend::Signals.new, supervisor:)
         subject = described_class.for(changeset:, surface: surface_with_pane(view), spawn:, journal:, supervisor:)
         subject.open(anchor)
         subject.ask("a-42", "why this way?")

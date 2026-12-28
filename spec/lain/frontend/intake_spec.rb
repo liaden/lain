@@ -30,7 +30,7 @@ RSpec.describe Lain::Frontend::Intake do
   def line(text, generation) = described_class::Line.new(text:, generation:)
 
   # The routed sink's whole duck: where a signal lands, and whether a stop put
-  # there would reach an ask at all ({Lain::CLI::Signals}).
+  # there would reach an ask at all ({Lain::Frontend::Signals}).
   def sink_over(received, ask_in_flight:)
     Struct.new(:received, :flight) do
       def signal(name) = received << name
@@ -1206,7 +1206,7 @@ RSpec.describe Lain::Frontend::Intake do
     let(:human) { Struct.new(:unused) { def history_for(_tty) = Lain::Frontend::Intake::Unrecorded }.new }
     let(:bound) { [nil] }
     let(:chat) do
-      Lain::CLI::Wiring::IntakeBuild.rail(tty: screen, human:, notes: Lain::CLI::HumanNotes::Null, on_cycle: -> {},
+      Lain::CLI::Wiring::IntakeBuild.rail(tty: screen, human:, notes: Lain::Frontend::UnplacedNotes, on_cycle: -> {},
                                           surface: -> { Struct.new(:commands).new(bound.first) })
     end
 

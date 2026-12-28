@@ -4,7 +4,7 @@ require "async"
 
 module Lain
   module CLI
-    # The per-ask supervision glue between {Signals}, {Shutdown}, and the TTY's
+    # The per-ask supervision glue between {Frontend::Signals}, {Shutdown}, and the TTY's
     # countdown: the exe wires collaborators; this object owns the ask's shutdown
     # lifecycle.
     #
@@ -15,8 +15,8 @@ module Lain
     # stopped from its own reactor thread, so the coordinator that stops the run
     # must live on the run's reactor, never a signal-handling side thread.
     #
-    # For the ask's duration OS signals are {Signals#route}d to the coordinator;
-    # between asks they route back to {Signals::NULL}, because a signal with no
+    # For the ask's duration OS signals are {Frontend::Signals#route}d to the coordinator;
+    # between asks they route back to {Frontend::Signals::NULL}, because a signal with no
     # run in flight has nothing to interrupt. A signal a producer puts on the
     # {Frontend::Intake} goes wherever an OS signal would.
     #
@@ -99,7 +99,7 @@ module Lain
       # landed in the very read being stopped, where the stop absorbed it -- a
       # Ctrl-C that did nothing at all. The trap does what a trap can do: one
       # read of the rail's published generation and one nonblocking write of a
-      # byte ({Shutdown::Ingress}, whose class comment holds the trap-safety
+      # byte ({Frontend::Ingress}, whose class comment holds the trap-safety
       # rules). A live fiber then routes each recorded signal against whatever
       # is drawn when it is handled.
       class IdleSignals
@@ -109,7 +109,7 @@ module Lain
 
         def initialize(rail:)
           @rail = rail
-          @ingress = Shutdown::Ingress.new
+          @ingress = Frontend::Ingress.new
           @generation = 0
         end
 
@@ -161,12 +161,12 @@ module Lain
         end
       end
 
-      # A conductor over a fresh {Signals} installer it also owns, so the exe
+      # A conductor over a fresh {Frontend::Signals} installer it also owns, so the exe
       # carries neither the installer nor its lifecycle (see {#guard}).
       def self.open(tty:, chronicle:, rail:, grace: Shutdown::GRACE_DEFAULT, supervisor: Supervisor::Null,
                     run_clock: RunClock.new, countdown: RailCountdown::Unoffered, stops: NoStops,
                     attended: true)
-        new(tty:, chronicle:, signals: Signals.new(map: Hangup::MAP), rail:, grace:, supervisor:, run_clock:,
+        new(tty:, chronicle:, signals: Frontend::Signals.new(map: Hangup::MAP), rail:, grace:, supervisor:, run_clock:,
             countdown:, stops:, attended:)
       end
 
@@ -390,10 +390,10 @@ module Lain
       # the two rescues cannot double-close, and this is the outermost place that
       # still knows what a Break means.
       #
-      # Delegates to {Signals#guarding} on the ALREADY-INJECTED @signals rather
-      # than the {Signals.guarding} class method, which would construct a fresh
+      # Delegates to {Frontend::Signals#guarding} on the ALREADY-INJECTED @signals rather
+      # than the {Frontend::Signals.guarding} class method, which would construct a fresh
       # instance and discard this one's routing state -- {#start_shutdown} and
-      # {#teardown} both call {Signals#route} on THIS @signals across the ask.
+      # {#teardown} both call {Frontend::Signals#route} on THIS @signals across the ask.
       def guard(&block)
         @signals.guarding(&block)
       rescue PromptBreaker::Break
@@ -495,7 +495,7 @@ module Lain
         breaker = PromptBreaker.new(main: Thread.current)
         Sync { |task| read_you(task, text, breaker) }
       ensure
-        route(Signals::NULL)
+        route(Frontend::Signals::NULL)
         breaker.dispose
       end
 
@@ -644,7 +644,7 @@ module Lain
       # -- the per-ask analogue of "restore traps before dispose".
       def teardown(shutdown, coordinator, ticker_task)
         @shutdown = Unsupervised
-        route(Signals::NULL)
+        route(Frontend::Signals::NULL)
         @countdown.withdraw
         ticker_task&.stop
         @ticker.stop
@@ -667,12 +667,12 @@ module Lain
       # any other signal again, and {MAP} is what tells it from a QUIT.
       class Hangup
         INPUT = :sighup
-        MAP = Signals::MAP.merge("HUP" => INPUT).freeze
+        MAP = Frontend::Signals::MAP.merge("HUP" => INPUT).freeze
 
-        # @param signals [Signals] the traps, whose HUP sends {INPUT}
+        # @param signals [Frontend::Signals] the traps, whose HUP sends {INPUT}
         def initialize(signals)
           @signals = signals
-          @sink = Signals::NULL
+          @sink = Frontend::Signals::NULL
           @told = nil
         end
 
@@ -690,7 +690,7 @@ module Lain
         def ask_in_flight? = @sink.ask_in_flight?
 
         # Whether a hangup is waiting with no coordinator to hear it. Routing
-        # this takes one {Signals} kept from before anything was routed.
+        # this takes one {Frontend::Signals} kept from before anything was routed.
         def between_asks?
           return false unless resting?
 
@@ -700,11 +700,11 @@ module Lain
 
         private
 
-        def resting? = @sink.equal?(Signals::NULL)
+        def resting? = @sink.equal?(Frontend::Signals::NULL)
 
         def tell(sink)
           @told = sink
-          sink.signal(Signals::MAP.fetch("HUP"))
+          sink.signal(Frontend::Signals::MAP.fetch("HUP"))
         end
       end
 

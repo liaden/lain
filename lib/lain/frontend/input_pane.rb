@@ -58,7 +58,7 @@ module Lain
 
       # A hangup closes the pane's own terminal, so it ends the pane as TERM
       # does rather than reaching the chat as the chat's own hangup would.
-      SIGNALS = CLI::Signals::MAP.merge("HUP" => :sigterm).freeze
+      SIGNALS = Signals::MAP.merge("HUP" => :sigterm).freeze
 
       # The pane that has said nothing yet about what it is drawing.
       NOTHING_DRAWN = { "generation" => 0 }.freeze
@@ -123,7 +123,7 @@ module Lain
       #
       # @return [Integer] the process's exit status
       def run
-        CLI::Signals.new(sink: @relay, map: SIGNALS).guarding do
+        Signals.new(sink: @relay, map: SIGNALS).guarding do
           Sync do |task|
             relaying = task.async { @reseat.watching(task) { @relay.each { |name| signal(task, name) } } }
             # The screen is claimed only once there is something to draw on it:
@@ -264,7 +264,7 @@ module Lain
       def frames(client)
         Enumerator.produce { client.gets }.lazy
                   .take_while { |line| !line.nil? }
-                  .filter_map { |line| CLI::InputSocket::Codec.load(line) }
+                  .filter_map { |line| InputCodec.load(line) }
       end
 
       # A frame kind this pane does not know is dropped: an older pane against a
@@ -554,7 +554,7 @@ module Lain
       def emit(client, frame)
         return nil if client.nil?
 
-        client.write(CLI::InputSocket::Codec.dump(frame))
+        client.write(InputCodec.dump(frame))
         client.flush
       rescue IOError, SystemCallError
         nil
@@ -571,13 +571,13 @@ module Lain
       # Reopened rather than nested, tty.rb's idiom.
 
       # Where a signal is RECORDED, so that what a trap does here is the one
-      # nonblocking pipe write {CLI::Shutdown::Ingress} exists to be -- a socket
+      # nonblocking pipe write {Frontend::Ingress} exists to be -- a socket
       # write in trap context is exactly what that class's rules forbid. A live
       # fiber reads each recorded signal back out and sends it to the chat, the
       # same "record in the trap, route from a fiber" shape a plain chat's idle
       # `you>` uses.
       class Relay
-        def initialize = @ingress = CLI::Shutdown::Ingress.new
+        def initialize = @ingress = Ingress.new
 
         # Trap context: one `write(2)`.
         def signal(name) = @ingress.signal(name)

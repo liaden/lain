@@ -53,13 +53,4 @@ RSpec.describe Lain::CLI::HumanNotes do
   it "hands its mailbox to whoever builds the agent" do
     expect(notes.mailbox).to be(mailbox)
   end
-
-  describe "Null" do
-    subject(:null) { described_class::Null }
-
-    it "declines every line, has nothing pending, and lends the agent no inbox" do
-      expect([null.take?("prefer Syncthing"), null.pending?(timeline), null.mailbox])
-        .to eq([false, false, Lain::Context::Mailbox::Null])
-    end
-  end
 end

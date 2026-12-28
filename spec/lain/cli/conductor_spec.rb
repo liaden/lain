@@ -63,7 +63,7 @@ RSpec.describe Lain::CLI::Conductor do
   let(:rail) { Lain::Frontend::Intake.new }
 
   around do |example|
-    saved = Lain::CLI::Signals::MAP.keys.to_h { |name| [name, Signal.trap(name, "DEFAULT")] }
+    saved = Lain::Frontend::Signals::MAP.keys.to_h { |name| [name, Signal.trap(name, "DEFAULT")] }
     example.run
   ensure
     saved.each { |name, handler| Signal.trap(name, handler) }
@@ -157,7 +157,7 @@ RSpec.describe Lain::CLI::Conductor do
       release = Async::Queue.new
       agent = build_agent(entered:, release:, responses: [text_response])
       # arm reads 1000 -> deadline 1060; the next poll reads 1061 -> expired at once.
-      signals = Lain::CLI::Signals.new.install
+      signals = Lain::Frontend::Signals.new.install
       conductor = build_conductor(grace: 60, clock: clock_returning(1000.0, 1061.0), signals:)
 
       outcome = supervise_and_signal(agent:, conductor:, entered:, os_name: "TERM")
@@ -178,7 +178,7 @@ RSpec.describe Lain::CLI::Conductor do
       entered = Async::Queue.new
       release = Async::Queue.new
       agent = build_agent(entered:, release:, responses: [text_response])
-      signals = Lain::CLI::Signals.new.install
+      signals = Lain::Frontend::Signals.new.install
       conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals:, attended: false)
 
       outcome = supervise_and_signal(agent:, conductor:, entered:, os_name: "TERM")
@@ -197,7 +197,7 @@ RSpec.describe Lain::CLI::Conductor do
       queue = Lain::Approval::Parked::Queue.new(journal: Lain::Journal.new(io: journal_io), timeout: 30,
                                                 silence: Lain::Approval::Silence::HOLD)
       call = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input: { "command" => "make deploy" })
-      signals = Lain::CLI::Signals.new.install
+      signals = Lain::Frontend::Signals.new.install
       conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals:, attended: false)
       agent = build_agent(entered: Async::Queue.new, release: Async::Queue.new, responses: [])
       approved = :never_returned
@@ -224,7 +224,7 @@ RSpec.describe Lain::CLI::Conductor do
       entered = Async::Queue.new
       release = Async::Queue.new
       agent = build_agent(entered:, release:, responses: [text_response])
-      signals = Lain::CLI::Signals.new.install
+      signals = Lain::Frontend::Signals.new.install
       conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals:)
 
       outcome = supervise_and_signal(agent:, conductor:, entered:, os_name: "QUIT")
@@ -243,7 +243,7 @@ RSpec.describe Lain::CLI::Conductor do
       entered = Async::Queue.new
       release = Async::Queue.new
       agent = build_agent(entered:, release:, responses: [text_response])
-      signals = Lain::CLI::Signals.new.install
+      signals = Lain::Frontend::Signals.new.install
       # A constant clock: the window never expires on its own, so the SECOND
       # sigint (buffered in the pipe behind the first) is provably what promotes.
       conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals:)
@@ -272,7 +272,7 @@ RSpec.describe Lain::CLI::Conductor do
       entered = Async::Queue.new
       release = Async::Queue.new
       agent = build_agent(entered:, release:, responses: [text_response])
-      conductor = build_conductor(grace: 60, clock: -> { 1000.0 }, signals: Lain::CLI::Signals.new)
+      conductor = build_conductor(grace: 60, clock: -> { 1000.0 }, signals: Lain::Frontend::Signals.new)
       armed = nil
 
       Sync do |task|
@@ -302,7 +302,8 @@ RSpec.describe Lain::CLI::Conductor do
       release = Async::Queue.new
       agent = build_agent(entered:, release:, responses: [text_response])
       railed = described_class::RailCountdown.new(rail:, clock: -> { 1030.0 }, tick: 0.005)
-      conductor = build_conductor(grace: 60, clock: -> { 1000.0 }, signals: Lain::CLI::Signals.new, countdown: railed)
+      conductor = build_conductor(grace: 60, clock: -> { 1000.0 }, countdown: railed,
+                                  signals: Lain::Frontend::Signals.new)
       offered = nil
 
       Sync do |task|
@@ -334,7 +335,7 @@ RSpec.describe Lain::CLI::Conductor do
       entered = Async::Queue.new
       release = Async::Queue.new
       agent = build_agent(entered:, release:, responses: [text_response])
-      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::CLI::Signals.new)
+      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::Frontend::Signals.new)
       outcome = nil
 
       Sync do |task|
@@ -358,7 +359,7 @@ RSpec.describe Lain::CLI::Conductor do
       entered = Async::Queue.new
       release = Async::Queue.new
       agent = build_agent(entered:, release:, responses: [text_response])
-      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::CLI::Signals.new)
+      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::Frontend::Signals.new)
 
       Sync do |task|
         driver = task.async do
@@ -377,7 +378,7 @@ RSpec.describe Lain::CLI::Conductor do
   # reaches the idle routing has nothing to stop and must not break the prompt.
   describe "a stop with nothing running" do
     it "says no ask is running and leaves the prompt reading" do
-      signals = Lain::CLI::Signals.new
+      signals = Lain::Frontend::Signals.new
       conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals:)
       typist = Thread.new do
         sleep(0.002) until rail.published.generation.positive?
@@ -399,7 +400,7 @@ RSpec.describe Lain::CLI::Conductor do
   # then die of NoMethodError, wedging the prompt.
   describe "the idle prompt's closer" do
     it "answers the coordinator's whole duck, and a stop there cancels nothing" do
-      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::CLI::Signals.new)
+      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::Frontend::Signals.new)
       idle = described_class::IdleClose.new(conductor)
       answers = nil
 
@@ -433,7 +434,7 @@ RSpec.describe Lain::CLI::Conductor do
       entered = Async::Queue.new
       release = Async::Queue.new
       agent = build_agent(entered:, release:, responses: [text_response])
-      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::CLI::Signals.new)
+      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::Frontend::Signals.new)
       inside = nil
 
       Sync do |task|
@@ -456,7 +457,7 @@ RSpec.describe Lain::CLI::Conductor do
   # line the human was told about, and it still is.
   describe "/stop at a prompt no supervision owns" do
     it "answers the prompt rather than disappearing into a coordinator that is not there" do
-      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::CLI::Signals.new)
+      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::Frontend::Signals.new)
 
       answer = Sync do |task|
         reading = task.async { conductor.read_reply("[y/N] run bash? ") }
@@ -473,7 +474,7 @@ RSpec.describe Lain::CLI::Conductor do
       entered = Async::Queue.new
       release = Async::Queue.new
       agent = build_agent(entered:, release:, responses: [text_response])
-      signals = Lain::CLI::Signals.new.install
+      signals = Lain::Frontend::Signals.new.install
       conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals:)
       outcome = nil
 
@@ -501,7 +502,7 @@ RSpec.describe Lain::CLI::Conductor do
       entered = Async::Queue.new
       release = Async::Queue.new
       agent = build_agent(entered:, release:, responses: [text_response])
-      signals = Lain::CLI::Signals.new.install
+      signals = Lain::Frontend::Signals.new.install
       # A real, long window so it never expires mid-example; the run finishing is
       # what ends the ask, and the ticker renders throughout.
       conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals:)
@@ -541,7 +542,7 @@ RSpec.describe Lain::CLI::Conductor do
 
   describe "read_prompt at an idle prompt" do
     it "breaks the prompt out on a signal and closes the session :exit, returning nil" do
-      signals = Lain::CLI::Signals.new.install
+      signals = Lain::Frontend::Signals.new.install
       conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals:)
       # Nothing feeds the rail, so the read waits as it would on a human who
       # types nothing; the breaker raises the reader out of that wait.
@@ -557,7 +558,7 @@ RSpec.describe Lain::CLI::Conductor do
     end
 
     it "returns the typed line and leaves the session open when no signal arrives" do
-      signals = Lain::CLI::Signals.new
+      signals = Lain::Frontend::Signals.new
       conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals:)
       human_typing("hello")
 
@@ -574,7 +575,7 @@ RSpec.describe Lain::CLI::Conductor do
       breaker = instance_double(Lain::CLI::PromptBreaker, signal: nil)
       allow(breaker).to receive(:dispose).and_raise(Lain::CLI::PromptBreaker::Break.new(:sigterm))
       allow(Lain::CLI::PromptBreaker).to receive(:new).and_return(breaker)
-      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::CLI::Signals.new)
+      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::Frontend::Signals.new)
       human_typing("hi")
       line = :unset
 
@@ -601,7 +602,7 @@ RSpec.describe Lain::CLI::Conductor do
 
         def withdraw = nil
       end.new
-      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::CLI::Signals.new,
+      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::Frontend::Signals.new,
                                   countdown: broken_mid_offer)
       line = :unset
       # Inside a chat-wide reactor, as the repl reads it: that reactor returns
@@ -619,7 +620,7 @@ RSpec.describe Lain::CLI::Conductor do
   # is the run clock's one write site -- a signal-ended (Break) or EOF (nil)
   # prompt is NOT user input and must not record.
   describe "the run clock's one write site" do
-    def build_with_run_clock(run_clock:, signals: Lain::CLI::Signals.new)
+    def build_with_run_clock(run_clock:, signals: Lain::Frontend::Signals.new)
       build_conductor(grace: 60, clock: clock_returning(1000.0), signals:, run_clock:)
     end
 
@@ -645,7 +646,7 @@ RSpec.describe Lain::CLI::Conductor do
 
     it "does not record when the prompt breaks on a signal (PromptBreaker::Break)" do
       run_clock = instance_double(Lain::RunClock, record_input: nil)
-      signals = Lain::CLI::Signals.new.install
+      signals = Lain::Frontend::Signals.new.install
       conductor = build_with_run_clock(run_clock:, signals:)
 
       while_terming_at_prompt { conductor.read_prompt("you> ") }
@@ -697,7 +698,7 @@ RSpec.describe Lain::CLI::Conductor do
     it "installs traps for the block and restores the prior handlers after, even when the block raises" do
       sentinel = ->(_signo) {}
       Signal.trap("INT", sentinel)
-      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::CLI::Signals.new)
+      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::Frontend::Signals.new)
 
       expect { conductor.guard { raise "boom" } }.to raise_error("boom")
 
@@ -708,7 +709,7 @@ RSpec.describe Lain::CLI::Conductor do
     end
 
     it "routes a real signal to the injected Signals instance while the block runs" do
-      signals = Lain::CLI::Signals.new
+      signals = Lain::Frontend::Signals.new
       conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals:)
       sink = Class.new do
         def initialize = @received = []
@@ -739,7 +740,7 @@ RSpec.describe Lain::CLI::Conductor do
     # means "the human interrupted an idle prompt". Where it lands is a
     # scheduler detail that has already changed once.
     it "closes cleanly on a Break that surfaced above #read_prompt, rather than propagating" do
-      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::CLI::Signals.new)
+      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::Frontend::Signals.new)
       answer = :unset
 
       expect { answer = conductor.guard { raise Lain::CLI::PromptBreaker::Break, :sigint } }.not_to raise_error
@@ -752,7 +753,7 @@ RSpec.describe Lain::CLI::Conductor do
     # The two rescues cannot double-close, which is what makes rescuing in both
     # places safe rather than merely redundant.
     it "does not write a second session_closed when #read_prompt already closed" do
-      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::CLI::Signals.new)
+      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::Frontend::Signals.new)
       conductor.close(reason: :exit)
 
       conductor.guard { raise Lain::CLI::PromptBreaker::Break, :sigint }
@@ -766,7 +767,7 @@ RSpec.describe Lain::CLI::Conductor do
       entered = Async::Queue.new
       release = Async::Queue.new
       agent = build_agent(entered:, release:, responses: [text_response])
-      signals = Lain::CLI::Signals.new.install
+      signals = Lain::Frontend::Signals.new.install
       conductor = build_conductor(grace: 60, clock: clock_returning(1000.0, 1061.0), signals:)
 
       supervise_and_signal(agent:, conductor:, entered:, os_name: "TERM")
@@ -779,7 +780,7 @@ RSpec.describe Lain::CLI::Conductor do
     end
 
     it "on a plain exit (no ask ever supervised) closes without catch_up or interrupted" do
-      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::CLI::Signals.new)
+      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::Frontend::Signals.new)
 
       conductor.close(reason: :exit)
 
@@ -806,7 +807,7 @@ RSpec.describe Lain::CLI::Conductor do
 
     # With the turns already caught up, the close's first write is the interrupt, or the fleet's farewell.
     def failed_conductor(caught_up:)
-      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::CLI::Signals.new,
+      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::Frontend::Signals.new,
                                   supervisor:)
       Sync { |task| conductor.supervise(task, -> { timeline }) { :answered } }
       chronicle.catch_up(timeline) if caught_up
@@ -876,7 +877,7 @@ RSpec.describe Lain::CLI::Conductor do
     it "writes the fleet's lease release before the record closes, and leaves no supervisor task running" do
       entered = Async::Queue.new
       agent = build_agent(entered:, release: Async::Queue.new, responses: [text_response])
-      signals = Lain::CLI::Signals.new.install
+      signals = Lain::Frontend::Signals.new.install
       conductor = described_class.new(tty:, chronicle:, signals:, grace: 60, clock: clock_returning(1000.0),
                                       tick: 0.005, supervisor:)
       unwound = nil
@@ -902,7 +903,7 @@ RSpec.describe Lain::CLI::Conductor do
     it "still closes the record when stopping the fleet raises, and lets the raise through" do
       refusing = Object.new
       refusing.define_singleton_method(:stop) { raise Lain::Error, "git worktree remove refused" }
-      conductor = described_class.new(tty:, chronicle:, signals: Lain::CLI::Signals.new, grace: 60,
+      conductor = described_class.new(tty:, chronicle:, signals: Lain::Frontend::Signals.new, grace: 60,
                                       clock: clock_returning(1000.0), supervisor: refusing)
 
       expect { conductor.close(reason: :exit) }.to raise_error(Lain::Error, /refused/)
@@ -915,7 +916,7 @@ RSpec.describe Lain::CLI::Conductor do
       order = []
       fleet = Object.new.tap { |stub| stub.define_singleton_method(:stop) { order << :fleet } }
       stops = Object.new.tap { |stub| stub.define_singleton_method(:close) { order << :stops } }
-      conductor = described_class.new(tty:, chronicle:, signals: Lain::CLI::Signals.new, grace: 60,
+      conductor = described_class.new(tty:, chronicle:, signals: Lain::Frontend::Signals.new, grace: 60,
                                       clock: clock_returning(1000.0), supervisor: fleet, stops:)
 
       conductor.close(reason: :exit)
@@ -929,7 +930,7 @@ RSpec.describe Lain::CLI::Conductor do
       closed = []
       refusing = Object.new.tap { |stub| stub.define_singleton_method(:stop) { raise Lain::Error, "refused" } }
       stops = Object.new.tap { |stub| stub.define_singleton_method(:close) { closed << :stops } }
-      conductor = described_class.new(tty:, chronicle:, signals: Lain::CLI::Signals.new, grace: 60,
+      conductor = described_class.new(tty:, chronicle:, signals: Lain::Frontend::Signals.new, grace: 60,
                                       clock: clock_returning(1000.0), supervisor: refusing, stops:)
 
       expect { conductor.close(reason: :exit) }.to raise_error(Lain::Error, /refused/)
@@ -1070,7 +1071,7 @@ RSpec.describe Lain::CLI::Conductor do
       entered = Async::Queue.new
       release = Async::Queue.new
       agent = build_agent(entered:, release:, responses: [text_response])
-      signals = Lain::CLI::Signals.new.install
+      signals = Lain::Frontend::Signals.new.install
       conductor = build_conductor(grace: 60, clock: -> { 1000.0 }, signals:)
       answer = withdrawn = nil
 
@@ -1101,7 +1102,7 @@ RSpec.describe Lain::CLI::Conductor do
       entered = Async::Queue.new
       release = Async::Queue.new
       agent = build_agent(entered:, release:, responses: [text_response])
-      signals = Lain::CLI::Signals.new.install
+      signals = Lain::Frontend::Signals.new.install
       conductor = build_conductor(grace: 60, clock: -> { 1000.0 }, signals:)
       line = withdrawn = nil
 
@@ -1135,7 +1136,7 @@ RSpec.describe Lain::CLI::Conductor do
   # broken and the chat closed. At `you>` itself it still breaks the prompt.
   describe "a signal while an answer stands in front of an idle you>" do
     it "opens the countdown, and a cancel gives the answer's prompt back" do
-      signals = Lain::CLI::Signals.new.install
+      signals = Lain::Frontend::Signals.new.install
       conductor = build_conductor(grace: 60, clock: -> { 1000.0 }, signals:)
       rail.attach(Struct.new(:none) do
         def sweep = nil
@@ -1181,7 +1182,7 @@ RSpec.describe Lain::CLI::Conductor do
         def dispose = nil
       end.new(absorbed)
       allow(Lain::CLI::PromptBreaker).to receive(:new).and_return(inert)
-      conductor = build_conductor(grace: 60, clock: -> { 1000.0 }, signals: Lain::CLI::Signals.new)
+      conductor = build_conductor(grace: 60, clock: -> { 1000.0 }, signals: Lain::Frontend::Signals.new)
 
       Sync do |task|
         you = task.async { conductor.read_prompt("you> ") }
@@ -1226,7 +1227,7 @@ RSpec.describe Lain::CLI::Conductor do
 
     def conductor_over(typed:)
       rail.attach(editor(typed:))
-      described_class.new(tty:, chronicle:, signals: Lain::CLI::Signals.new, rail:)
+      described_class.new(tty:, chronicle:, signals: Lain::Frontend::Signals.new, rail:)
     end
 
     it "clears a typed line and draws you> again, and the chat lives" do
@@ -1254,7 +1255,7 @@ RSpec.describe Lain::CLI::Conductor do
   # screen the chat has finished with, and nobody is left to answer it.
   describe "a read once the session has closed" do
     it "draws no prompt, and waits to be stopped with the surface it belongs to" do
-      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::CLI::Signals.new)
+      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::Frontend::Signals.new)
       conductor.close(reason: :exit)
 
       Sync do |task|
@@ -1277,7 +1278,7 @@ RSpec.describe Lain::CLI::Conductor do
         def stop_countdown = nil
       end.new
 
-      expect { described_class.new(tty: mute, chronicle:, signals: Lain::CLI::Signals.new) }
+      expect { described_class.new(tty: mute, chronicle:, signals: Lain::Frontend::Signals.new) }
         .to raise_error(ArgumentError, /prompt_drawn\?/)
     end
   end
@@ -1286,7 +1287,7 @@ RSpec.describe Lain::CLI::Conductor do
   # `command>` asks, since a command can be typed at `you>` itself.
   describe "#prompting?" do
     it "is true only while you> is being read" do
-      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::CLI::Signals.new)
+      conductor = build_conductor(grace: 60, clock: clock_returning(1000.0), signals: Lain::Frontend::Signals.new)
       during = nil
       watcher = Thread.new do
         sleep(0.002) until rail.published.kind == :you
@@ -1307,7 +1308,7 @@ RSpec.describe Lain::CLI::Conductor do
   # the countdown's way rather than swallow its keys.
   describe "#counting_down?" do
     it "is false with no ask supervised" do
-      expect(build_conductor(grace: 60, clock: -> { 1000.0 }, signals: Lain::CLI::Signals.new))
+      expect(build_conductor(grace: 60, clock: -> { 1000.0 }, signals: Lain::Frontend::Signals.new))
         .not_to be_counting_down
     end
 
@@ -1315,7 +1316,7 @@ RSpec.describe Lain::CLI::Conductor do
       entered = Async::Queue.new
       release = Async::Queue.new
       agent = build_agent(entered:, release:, responses: [text_response])
-      signals = Lain::CLI::Signals.new.install
+      signals = Lain::Frontend::Signals.new.install
       conductor = build_conductor(grace: 60, clock: -> { 1000.0 }, signals:)
       before_signal = during_grace = nil
 
@@ -1345,7 +1346,7 @@ RSpec.describe Lain::CLI::Conductor do
       entered = Async::Queue.new
       release = Async::Queue.new
       agent = build_agent(entered:, release:, responses: [text_response])
-      signals = Lain::CLI::Signals.new.install
+      signals = Lain::Frontend::Signals.new.install
       conductor = build_conductor(grace: 60, clock: -> { 1000.0 }, signals:)
       outcome = nil
 
@@ -1366,7 +1367,7 @@ RSpec.describe Lain::CLI::Conductor do
     end
 
     it "leaves the session open when the cancel is still queued as the ask ends" do
-      signals = Lain::CLI::Signals.new.install
+      signals = Lain::Frontend::Signals.new.install
       conductor = build_conductor(grace: 60, clock: -> { 1000.0 }, signals:)
       outcome = nil
 
@@ -1389,7 +1390,7 @@ RSpec.describe Lain::CLI::Conductor do
       entered = Async::Queue.new
       release = Async::Queue.new
       agent = build_agent(entered:, release:, responses: [text_response])
-      signals = Lain::CLI::Signals.new.install
+      signals = Lain::Frontend::Signals.new.install
       conductor = build_conductor(grace: 60, clock: -> { 1000.0 }, signals:)
       outcome = nil
 
@@ -1422,7 +1423,7 @@ RSpec.describe Lain::CLI::Conductor do
       entered = Async::Queue.new
       release = Async::Queue.new
       agent = build_agent(entered:, release:, responses: [text_response])
-      signals = Lain::CLI::Signals.new.install
+      signals = Lain::Frontend::Signals.new.install
       conductor = build_conductor(grace: 60, clock: clock_returning(1000.0, 1061.0), signals:)
       outcome = nil
 
@@ -1462,7 +1463,7 @@ RSpec.describe Lain::CLI::Conductor do
     let(:rail) { Lain::Frontend::Intake.new(screen:, commands:) }
 
     it "is refused through the rail, not held for you>" do
-      conductor = build_conductor(grace: 1, clock: -> { 0.0 }, signals: Lain::CLI::Signals.new)
+      conductor = build_conductor(grace: 1, clock: -> { 0.0 }, signals: Lain::Frontend::Signals.new)
       conductor.hold("/approve")
 
       expect([noted, conductor.take_held]).to eq([["no pending approvals"], nil])
@@ -1722,7 +1723,7 @@ RSpec.describe Lain::CLI::Conductor do
   end
 
   describe "the hangup" do
-    let(:signals) { Lain::CLI::Signals.new(map: described_class::Hangup::MAP) }
+    let(:signals) { Lain::Frontend::Signals.new(map: described_class::Hangup::MAP) }
 
     def sink(heard) = Struct.new(:heard) { def signal(name) = heard << name }.new(heard)
 
@@ -1743,7 +1744,7 @@ RSpec.describe Lain::CLI::Conductor do
       Process.kill("HUP", Process.pid)
       heard.each do |received|
         hangup.route(sink(received))
-        hangup.route(Lain::CLI::Signals::NULL)
+        hangup.route(Lain::Frontend::Signals::NULL)
       end
 
       expect(heard).to eq([[:sigquit]] * 3)
@@ -1760,11 +1761,11 @@ RSpec.describe Lain::CLI::Conductor do
       routing = -> { hangup.route(to || sink(received)) }
       steps = each_step(routing) { |at| Process.kill("HUP", Process.pid) if at == step }
       hangup.route(sink(received)) if to
-      hangup.route(Lain::CLI::Signals::NULL)
+      hangup.route(Lain::Frontend::Signals::NULL)
       [steps >= step, received]
     end
 
-    { "the next sink" => nil, "nothing" => Lain::CLI::Signals::NULL }.each do |what, to|
+    { "the next sink" => nil, "nothing" => Lain::Frontend::Signals::NULL }.each do |what, to|
       it "is told once to the sink routed next, at whichever step of routing #{what} it lands" do
         heard = heard_at_each_step(to)
 

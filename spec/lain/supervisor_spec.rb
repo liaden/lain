@@ -380,7 +380,7 @@ RSpec.describe Lain::Supervisor do
 
   describe "Conductor wiring" do
     around do |example|
-      saved = Lain::CLI::Signals::MAP.keys.to_h { |name| [name, Signal.trap(name, "DEFAULT")] }
+      saved = Lain::Frontend::Signals::MAP.keys.to_h { |name| [name, Signal.trap(name, "DEFAULT")] }
       example.run
     ensure
       saved.each { |name, handler| Signal.trap(name, handler) }
@@ -450,7 +450,7 @@ RSpec.describe Lain::Supervisor do
       # The close stops the fleet before the record shuts, so the duck owes that too.
       supervisor.define_singleton_method(:stop) { self }
       conductor = Lain::CLI::Conductor.new(
-        tty:, chronicle:, signals: Lain::CLI::Signals.new.install,
+        tty:, chronicle:, signals: Lain::Frontend::Signals.new.install,
         grace: 60, clock: -> { 1000.0 }, tick: 0.005, supervisor:
       )
       entered = Async::Queue.new

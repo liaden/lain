@@ -251,7 +251,7 @@ RSpec.describe Lain::CLI::InputSocket do
             Lain::Frontend::Intake::Unrecorded
           end
         end.new,
-        notes: Lain::CLI::HumanNotes::Null, on_cycle: -> {}, surface: -> { surface }
+        notes: Lain::Frontend::UnplacedNotes, on_cycle: -> {}, surface: -> { surface }
       )
     end
     let(:surface) do
@@ -687,9 +687,9 @@ RSpec.describe Lain::CLI::InputSocket::Client do
   end
 
   def wide_frame
-    Lain::CLI::InputSocket::Codec.dump({ "v" => "prompt", "kind" => "you", "text" => "you> ",
-                                         "header" => "#{"\u{1f525} fleet:2 inbox:1 ctx:42% " * 900}end",
-                                         "keys" => {}, "layers" => [], "generation" => 7 })
+    Lain::Frontend::InputCodec.dump({ "v" => "prompt", "kind" => "you", "text" => "you> ",
+                                      "header" => "#{"\u{1f525} fleet:2 inbox:1 ctx:42% " * 900}end",
+                                      "keys" => {}, "layers" => [], "generation" => 7 })
   end
 
   # Read and poke by turns: only a write moves what a short one left behind.

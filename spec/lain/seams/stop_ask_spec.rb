@@ -45,7 +45,7 @@ module StopAsk
                                                           policy: "child", harness: "child").to_header
     )
     chronicle.start(context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 64), toolset:, sections:)
-    conductor = Lain::CLI::Conductor.new(tty:, chronicle:, signals: Lain::CLI::Signals.new, rail:, grace: 30,
+    conductor = Lain::CLI::Conductor.new(tty:, chronicle:, signals: Lain::Frontend::Signals.new, rail:, grace: 30,
                                          countdown: Lain::CLI::Conductor::RailCountdown.new(rail:))
 
     runaway = -> { Enumerator.produce { Async::Task.current.sleep(0.05) }.each { |tick| tick } }

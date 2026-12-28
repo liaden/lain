@@ -1313,7 +1313,7 @@ RSpec.describe Lain::Frontend::InputPane do
   # typo'd --socket and a chat that failed to start look exactly like it.
   describe "a pane with no chat to talk to" do
     around do |example|
-      saved = Lain::CLI::Signals::MAP.keys.to_h { |name| [name, Signal.trap(name) { nil }] }
+      saved = Lain::Frontend::Signals::MAP.keys.to_h { |name| [name, Signal.trap(name) { nil }] }
       example.run
     ensure
       saved.each { |name, handler| Signal.trap(name, handler) }
@@ -1340,7 +1340,7 @@ RSpec.describe Lain::Frontend::InputPane do
     # and restore the runner's around them, independent of the code under test,
     # so a bug in the pane can never leave the suite without an INT handler.
     around do |example|
-      saved = Lain::CLI::Signals::MAP.keys.to_h { |name| [name, Signal.trap(name) { nil }] }
+      saved = Lain::Frontend::Signals::MAP.keys.to_h { |name| [name, Signal.trap(name) { nil }] }
       example.run
     ensure
       saved.each { |name, handler| Signal.trap(name, handler) }
@@ -1557,7 +1557,7 @@ RSpec.describe Lain::Frontend::InputPane do
 
   describe "a signal that closes the pane" do
     around do |example|
-      saved = Lain::CLI::Signals::MAP.keys.to_h { |name| [name, Signal.trap(name) { nil }] }
+      saved = Lain::Frontend::Signals::MAP.keys.to_h { |name| [name, Signal.trap(name) { nil }] }
       example.run
     ensure
       saved.each { |name, handler| Signal.trap(name, handler) }

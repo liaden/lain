@@ -967,7 +967,7 @@ RSpec.describe Lain::Frontend::ApprovalPolicy do
 
     def policy
       conductor = Lain::CLI::Conductor.new(tty:, chronicle: Lain::CLI::Chronicle::Null.new,
-                                           signals: Lain::CLI::Signals.new, rail:)
+                                           signals: Lain::Frontend::Signals.new, rail:)
       described_class.new(pastel: Pastel.new(enabled: false), reader: ->(prompt) { conductor.read_reply(prompt) })
     end
 

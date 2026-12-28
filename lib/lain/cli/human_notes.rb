@@ -11,13 +11,6 @@ module Lain
     # at a parked `human>` or `[y/N]` is that prompt's to answer, and the tool
     # that parked it is running the whole time.
     class HumanNotes
-      # The chat that takes no notes: every line is held or answers a prompt.
-      module Null
-        def self.mailbox = Context::Mailbox::Null
-        def self.take?(_line) = false
-        def self.pending?(_timeline) = false
-      end
-
       COMMAND = "/"
 
       # @return [Context::Mailbox::Live] the inbox the agent folds notes from

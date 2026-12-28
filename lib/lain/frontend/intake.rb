@@ -173,7 +173,7 @@ module Lain
       # @param held [HeldLines] the lines kept for `you>`
       # @param commands [#disposition, #run_now] asked about each line that arrives with nothing published;
       #   `run_now` answers nil when it could not run the line, which is then held
-      def initialize(screen: Unseen, history: Unrecorded, notes: CLI::HumanNotes::Null, on_cycle: UNCYCLED,
+      def initialize(screen: Unseen, history: Unrecorded, notes: UnplacedNotes, on_cycle: UNCYCLED,
                      commands: NoCommands, held: HeldLines.new)
         @screen = screen
         @history = history
@@ -187,7 +187,7 @@ module Lain
         @producers = {}
         @published = Unpublished
         @generation = 0
-        @sink = CLI::Signals::NULL
+        @sink = Signals::NULL
         @offered = nil
         @offers_ended = false
       end
@@ -219,7 +219,7 @@ module Lain
         nil
       end
 
-      # Where a signal from a producer lands -- {CLI::Signals}' sink duck, routed
+      # Where a signal from a producer lands -- {Signals}' sink duck, routed
       # alongside the OS traps.
       def route(sink)
         @sink = sink
@@ -243,7 +243,7 @@ module Lain
       # the question is what the human is looking at, and a `/stop` typed
       # anywhere but `you>` was typed while an ask held the terminal ({STOP}).
       # The sink is asked too, because a line lifted with no ask behind it
-      # lands in {CLI::Signals::Null} and is gone -- neither the answer, nor
+      # lands in {Signals::Null} and is gone -- neither the answer, nor
       # held, nor said -- which is worse than any prompt's refusal of it.
       #
       # Every read here is lock-free ({#glimpse}, not {#published}), so a real
@@ -279,7 +279,7 @@ module Lain
       # `you>` returns what it would act on is gone; a note is not, since a line
       # held here was refused by a prompt and is not an aside to the agent.
       def hold(text)
-        placed?(text, CLI::HumanNotes::Null) || keep(text)
+        placed?(text, UnplacedNotes) || keep(text)
       end
 
       # The held lines in the order typed, left held.
@@ -535,7 +535,7 @@ module Lain
         return value.generation == prompt.generation ? STEPPED_ASIDE : STILL_DRAWN if value.is_a?(Preempt)
         return Heard.new(text: value.answer) if answers?(prompt, text, value)
 
-        unless placed?(value.text, CLI::HumanNotes::Null)
+        unless placed?(value.text, UnplacedNotes)
           refused(text, value.text, answering: prompt.answer? && value.generation == prompt.generation)
         end
         stale?(prompt, value) ? STILL_DRAWN : REDRAWN

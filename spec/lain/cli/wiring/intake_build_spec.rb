@@ -29,7 +29,7 @@ RSpec.describe Lain::CLI::Wiring::IntakeBuild do
   let(:surface) { [nil] }
   let(:human) { Struct.new(:unused) { def history_for(_tty) = Lain::Frontend::Intake::Unrecorded }.new }
   let(:rail) do
-    described_class.rail(tty: screen, human:, notes: Lain::CLI::HumanNotes::Null,
+    described_class.rail(tty: screen, human:, notes: Lain::Frontend::UnplacedNotes,
                          on_cycle: -> {}, surface: -> { surface.first && Struct.new(:commands).new(surface.first) })
   end
 

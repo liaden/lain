@@ -132,7 +132,7 @@ class ReplGoalTerminal
                                   history_path: File.join(dir, "history"), state_path: File.join(dir, "state.json"))
     rail = Lain::Frontend::Intake.new(screen: tty)
     conductor = Lain::CLI::Conductor.new(tty:, chronicle: Lain::CLI::Chronicle::Null.new,
-                                         signals: Lain::CLI::Signals.new, rail:, grace: 5)
+                                         signals: Lain::Frontend::Signals.new, rail:, grace: 5)
     askers = Lain::CLI::Wiring::Askers.new(human: Lain::CLI::Human.new(kind: :terminal),
                                            observer: Lain::EventLog::ChainWriter::Null.new)
     replies = Lain::CLI::HumanReplies.new(tty:, conductor:, ask_human: askers.directory, questions: askers.questions)
@@ -765,7 +765,7 @@ RSpec.describe Lain::CLI::Repl do
       end
       let(:notes) { Lain::CLI::HumanNotes.new(mailbox:, in_flight: -> { false }) }
       let(:conductor) do
-        Lain::CLI::Conductor.new(tty:, chronicle: Lain::CLI::Chronicle::Null.new, signals: Lain::CLI::Signals.new,
+        Lain::CLI::Conductor.new(tty:, chronicle: Lain::CLI::Chronicle::Null.new, signals: Lain::Frontend::Signals.new,
                                  rail: Lain::Frontend::Intake.new(screen: tty, notes:), grace: 5)
       end
       let(:refusing_first) do
@@ -1997,8 +1997,8 @@ RSpec.describe Lain::CLI::Repl do
     # A real Conductor -- `supervise` is the subject -- that answers one prompt
     # and then EOF, so the conversation is exactly one ask long.
     def one_line_conductor(tty)
-      @one_line_conductor ||= Lain::CLI::Conductor.new(tty:, chronicle: Lain::CLI::Chronicle::Null.new,
-                                                       signals: Lain::CLI::Signals.new, grace: 5).tap do |conductor|
+      @one_line_conductor ||= Lain::CLI::Conductor.new(tty:, chronicle: Lain::CLI::Chronicle::Null.new, grace: 5,
+                                                       signals: Lain::Frontend::Signals.new).tap do |conductor|
         asks = ["tell me"]
         conductor.define_singleton_method(:read_prompt) { |*| asks.shift }
       end
@@ -2333,7 +2333,7 @@ RSpec.describe Lain::CLI::Repl do
   # parked middleware, so it provably arrives while that middleware runs.
   describe "a middleware turn under the conductor's supervision" do
     around do |example|
-      saved = Lain::CLI::Signals::MAP.keys.to_h { |name| [name, Signal.trap(name, "DEFAULT")] }
+      saved = Lain::Frontend::Signals::MAP.keys.to_h { |name| [name, Signal.trap(name, "DEFAULT")] }
       Dir.mktmpdir("lain-repl-supervised") do |dir|
         @dir = dir
         example.run
@@ -2376,7 +2376,7 @@ RSpec.describe Lain::CLI::Repl do
     # Answers each line once, then EOF, so the conversation is exactly as long
     # as the lines given. `supervisions` counts the real #supervise calls.
     def conductor_over(lines, clock: -> { 1000.0 }, rail: Lain::Frontend::Intake.new)
-      @signals = Lain::CLI::Signals.new.install
+      @signals = Lain::Frontend::Signals.new.install
       Lain::CLI::Conductor.new(tty:, chronicle:, signals: @signals, grace: 60, clock:, tick: 0.01,
                                rail:).tap do |conductor|
         conductor.define_singleton_method(:read_prompt) { |*| lines.shift }
@@ -2665,7 +2665,7 @@ RSpec.describe Lain::CLI::Repl do
     let(:notes) { Lain::CLI::HumanNotes.new(mailbox:, in_flight: -> { @agent&.working? }) }
     let(:rail) { Lain::Frontend::Intake.new(screen: tty, notes:) }
     let(:conductor) do
-      Lain::CLI::Conductor.new(tty:, chronicle: Lain::CLI::Chronicle::Null.new, signals: Lain::CLI::Signals.new,
+      Lain::CLI::Conductor.new(tty:, chronicle: Lain::CLI::Chronicle::Null.new, signals: Lain::Frontend::Signals.new,
                                rail:, grace: 5)
     end
 
@@ -2895,7 +2895,7 @@ RSpec.describe Lain::CLI::Repl do
                               history_path: File.join(Dir.tmpdir, "lain-repl-ceiling-history-#{Process.pid}"))
     end
     let(:conductor) do
-      Lain::CLI::Conductor.new(tty:, chronicle: Lain::CLI::Chronicle::Null.new, signals: Lain::CLI::Signals.new,
+      Lain::CLI::Conductor.new(tty:, chronicle: Lain::CLI::Chronicle::Null.new, signals: Lain::Frontend::Signals.new,
                                grace: 5)
     end
     let(:rooms) { [] }
