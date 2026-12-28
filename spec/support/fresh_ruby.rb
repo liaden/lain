@@ -7,8 +7,11 @@ require "rbconfig"
 module FreshRuby
   LIB = File.expand_path("../../lib", __dir__)
 
+  # Lain loads in -e, not -r: a command-line -r runs before RUBYOPT's, so it would resolve gems
+  # ahead of the runner's locked load path and pick up whatever newer version is installed.
   def self.run(script, stdin: "")
-    stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-I", LIB, "-r", "lain", "-e", script, stdin_data: stdin)
+    stdout, stderr, status = Open3.capture3(RbConfig.ruby, "-I", LIB, "-e", "require \"lain\"\n#{script}",
+                                            stdin_data: stdin)
     raise "subprocess failed: #{stderr}" unless status.success?
 
     stdout

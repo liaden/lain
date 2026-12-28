@@ -221,8 +221,8 @@ module VmProviderKeySpec
     # The guest's login shell is a lain that builds its provider, as `lain` would at launch.
     LOGIN = <<~SH
       #!/bin/sh
-      exec "$SPEC_RUBY" -I "$SPEC_LIB" -r "$SPEC_BOOTSNAP" -r lain \
-        -e 'print Lain::CLI::Backend.new({ provider: "anthropic" }, root: Dir.pwd).provider.class'
+      exec "$SPEC_RUBY" -I "$SPEC_LIB" -r "$SPEC_BOOTSNAP" \
+        -e 'require "lain"; print Lain::CLI::Backend.new({ provider: "anthropic" }, root: Dir.pwd).provider.class'
     SH
 
     # @param base [String] a directory this run owns

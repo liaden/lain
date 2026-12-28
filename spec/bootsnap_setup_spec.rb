@@ -74,6 +74,61 @@ RSpec.describe "spec/bootsnap_setup.rb" do
     FileUtils.remove_entry(sibling, true)
   end
 
+  describe "beside gems newer than the lockfile" do
+    let(:locked) do
+      Bundler::LockfileParser.new(File.read(File.join(repo, "Gemfile.lock"))).specs
+                             .to_h { [_1.name, _1.version.to_s] }.slice("bootsnap", "msgpack")
+    end
+
+    # msgpack's stub stays inside bootsnap's requirement and is the real gem under a newer number,
+    # because bootsnap writes its load-path store with it at exit.
+    def newer_gems
+      File.join(scratch, "newer").tap do |home|
+        stub_gem(home, "bootsnap", "99.0.0") do |dir|
+          FileUtils.mkdir_p("#{dir}/lib") && File.write("#{dir}/lib/bootsnap.rb", "")
+        end
+        stub_gem(home, "msgpack", "1.99.0") do |dir|
+          FileUtils.ln_s(Gem.loaded_specs.fetch("msgpack").full_gem_path, dir)
+        end
+      end
+    end
+
+    def stub_gem(home, name, version)
+      FileUtils.mkdir_p([File.join(home, "gems"), File.join(home, "specifications")])
+      yield File.join(home, "gems/#{name}-#{version}")
+      File.write(File.join(home, "specifications/#{name}-#{version}.gemspec"), <<~RUBY)
+        Gem::Specification.new { |s| s.name = #{name.dump}; s.version = #{version.dump}; s.summary = "stub" }
+      RUBY
+    end
+
+    def bare_ruby(script)
+      bare = %w[RUBYOPT RUBYLIB BUNDLE_GEMFILE BUNDLER_SETUP BUNDLER_VERSION BUNDLE_BIN_PATH].to_h { [_1, nil] }
+      env = bare.merge("LAIN_BOOTSNAP_CACHE" => cache, "GEM_PATH" => [newer_gems, *Gem.path].join(File::PATH_SEPARATOR))
+      Open3.capture2e(env, RbConfig.ruby, "-e", script, chdir: scratch)
+    end
+
+    it "activates the locked bootsnap and msgpack, from a cwd with no Gemfile, exporting nothing" do
+      out, status = bare_ruby(<<~RUBY)
+        require #{File.join(repo, "spec/bootsnap_setup.rb").dump}
+        p [Gem.loaded_specs.slice("bootsnap", "msgpack").transform_values { _1.version.to_s },
+           ENV.key?("BUNDLE_GEMFILE"), defined?(::Bundler)]
+      RUBY
+
+      expect([status.success?, out.strip]).to eq([true, [locked, false, nil].inspect])
+    end
+
+    it "keeps a msgpack the process activated before it" do
+      out, status = bare_ruby(<<~RUBY)
+        gem "msgpack"
+        require #{File.join(repo, "spec/bootsnap_setup.rb").dump}
+        p Gem.loaded_specs.slice("bootsnap", "msgpack").transform_values { _1.version.to_s }
+      RUBY
+
+      kept = { "bootsnap" => locked["bootsnap"], "msgpack" => "1.99.0" }
+      expect([status.success?, out.strip]).to eq([true, kept.inspect])
+    end
+  end
+
   it "compiles a source under the repo's tmp without a cache entry" do
     Dir.mktmpdir("lain-bootsnap-spec-", File.join(repo, "tmp")) do |dir|
       boot_requiring(write_source(dir))

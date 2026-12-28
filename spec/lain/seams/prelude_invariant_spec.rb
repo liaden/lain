@@ -52,8 +52,7 @@ RSpec.describe "the byte-identical prelude invariant across processes", :seam do
     stdout, stderr, status = Open3.capture3(
       RbConfig.ruby, "-I", lib,
       "-r", File.expand_path("../../bootsnap_setup", __dir__),
-      "-r", "lain",
-      "-e", render_script, path
+      "-e", "require \"lain\"\n#{render_script}", path
     )
     raise "subprocess failed (status #{status.exitstatus}): #{stderr}" unless status.success?
 
