@@ -477,6 +477,14 @@ RSpec.describe Lain::CLI::Chronicle do
       expect(of_type("session").first).not_to have_key("arms")
     end
 
+    it "refuses a 2nd #start, and writes no 2nd header" do
+      chronicle.start(context:, toolset:, sections: SessionSections.complete)
+
+      expect { chronicle.start(context:, toolset:, sections: SessionSections.complete) }
+        .to raise_error(described_class::AlreadyStarted)
+      expect(of_type("session").size).to eq(1)
+    end
+
     # Loud, not lossy: an event arriving before the scribe exists must raise,
     # never silently vanish -- pre-start is wiring time, when no event can flow.
     it "raises NotStarted from the observer (and catch_up) before #start" do

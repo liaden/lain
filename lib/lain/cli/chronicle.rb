@@ -13,6 +13,7 @@ module Lain
     # be record loss.
     class Chronicle
       class NotStarted < Error; end
+      class AlreadyStarted < Error; end
 
       # The same duck with no record behind it (--no-journal), so the exe carries
       # no nil-checks. The `(**)` signatures accept the real methods' keywords
@@ -343,6 +344,8 @@ module Lain
       # is what the run resolved for the header; see {SessionRecord::Sections}.
       # @see SessionRecord::Scribe#initialize
       def start(context:, toolset:, sections:, workspace: Workspace.empty, resumed: nil)
+        raise AlreadyStarted, "the chronicle has already started: a 2nd header would split the record" if @scribe
+
         @scribe = SessionRecord::Scribe.new(journal: @journal, context:, toolset:, workspace:, **resume_fields(resumed),
                                             message_journal: @tee, live: @live, sections:, root: @root)
         self

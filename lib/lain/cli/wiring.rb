@@ -40,6 +40,8 @@ module Lain
     # own assembly steps, so an object holding it would have to be handed this
     # one, which is a god-object handle.
     class Wiring
+      class AlreadyWired < Error; end
+
       # The capability policy every chat runs under -- see {#journal_degradation}
       # for why `:strict`, the only other member of {Capability::Policy::NAMES},
       # cannot be the value here.
@@ -341,6 +343,9 @@ module Lain
       def chat_env = Lain::WorkerEnv.default.with(cwd: project.cwd)
 
       def wire_agent(recorder:, session:, backend:, channel: self.channel, resumed: nil, views: nil, notice: nil)
+        # A 2nd call would retarget the 1st agent's thunks: it would answer with the 2nd's Timeline and tokens.
+        raise AlreadyWired, "#{self.class} has already wired its agent; 1 wiring builds 1 agent" unless @agent.nil?
+
         # The run's ONE display Channel, in a slot because #run hands the same
         # one to the TTY after this returns. It is not a journal: the TTY skips
         # every record it does not render, so collaborators that record are
@@ -352,34 +357,20 @@ module Lain
         @observers = register_observers(resumed)
         toolset = build_toolset(recorder, backend:, parent:, ask_human: @ask_human, session:, notice:,
                                           stops: resumed&.stops || [])
-        # Resolved BEFORE the record opens, and the statement order IS the
-        # guarantee -- see #switchboard for what can refuse here and why a
-        # refusal must land ahead of the header.
-        switchboard(backend, toolset)
-        chronicle.start(toolset:, resumed:, **Header.new(project, @paths, @epic_mount).fields(backend, toolset, arms))
-        @toolset_build.record_opened
-        @switchboard.journal_launch
-        # ASSIGNED to an ivar, not merely returned: the `parent` thunk above and
-        # the usage thunk #build_toolset passes both read this slot at CALL time.
-        # Left as a bare return expression it stays nil forever -- the caller's
-        # local is a different scope -- so the first ask_human question, the
-        # first subagent spawn and the first session_usage call all raise
-        # NoMethodError on nil.
-        #
-        # ONE agent per Wiring, and the slot is why that must stay true. Calling
-        # #wire_agent twice on the same instance RETARGETS the first agent's
-        # thunks at the second, so agent one answers with agent two's Timeline
-        # and tokens: not a crash, a silently wrong number -- the exact failure
-        # `session_usage` exists to remove. The `agent = nil` local this replaced
-        # kept two calls apart by accident of scoping; the slot does not, and no
-        # caller relies on it. The guard is one `raise unless @agent.nil?` here,
-        # which holds ClassLength but puts this method over Metrics/AbcSize, so
-        # it is owed together with the extraction this class asks for -- whoever
-        # pays that debt must bring the guard with it.
+        open_record(backend, toolset, resumed)
+        # An ivar, not just the return value: the `parent` and usage thunks read it when called.
         @agent = build_agent(toolset:, channel: judging.watching(channel), session:, backend:, resumed:, views:)
       end
 
       private
+
+      # The statement order is load-bearing: see #switchboard.
+      def open_record(backend, toolset, resumed)
+        switchboard(backend, toolset)
+        chronicle.start(toolset:, resumed:, **Header.new(project, @paths, @epic_mount).fields(backend, toolset, arms))
+        @toolset_build.record_opened
+        @switchboard.journal_launch
+      end
 
       def register_observers(resumed)
         Observers.register(chronicle:, paths:, project:, resumed:, arms:, say: told, build: method(:toolset_build))
@@ -914,10 +905,10 @@ module Lain
 
       # The board owns Gate's policy behind the ONE PolicySwitch, writing it
       # itself as the derived consequence of a `/mode` flip; Gate stays
-      # construction-fixed. Memoized because #wire_agent resolves it and
+      # construction-fixed. Memoized because #open_record resolves it and
       # {#agent_over} is handed what came back.
       #
-      # #wire_agent calls this BEFORE `chronicle.start`, and that ordering is a
+      # #open_record calls this BEFORE `chronicle.start`, and that ordering is a
       # requirement, not a reading order: everything below can REFUSE
       # ({BoardBuild} reads this root's approval table and compiles its
       # sensitivity one), while `#start` writes the session

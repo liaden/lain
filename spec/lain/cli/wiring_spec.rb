@@ -442,6 +442,18 @@ RSpec.describe Lain::CLI::Wiring do
     end
   end
 
+  describe "a chat whose approval board refuses" do
+    let(:journal_io) { StringIO.new }
+    let(:chronicle) { Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io: journal_io), journal_path: "no.ndjson") }
+
+    it "writes no session header" do
+      allow(Lain::CLI::Wiring::BoardBuild).to receive(:for).and_raise(Lain::Error, "board refused")
+
+      expect { wire_agent }.to raise_error(Lain::Error, "board refused")
+      expect(journal_records(journal_io, "session")).to be_empty
+    end
+  end
+
   describe "the bench arms" do
     include LadderWiring
 
@@ -1463,6 +1475,20 @@ RSpec.describe Lain::CLI::Wiring do
 
       expect(agent.ask("ping").text).to eq("settled")
       expect(File).not_to exist(witness)
+    end
+  end
+
+  describe "a 2nd #wire_agent on one wiring" do
+    let(:journal_io) { StringIO.new }
+    let(:chronicle) { Lain::CLI::Chronicle.new(journal: Lain::Journal.new(io: journal_io), journal_path: "twice.ndjson") }
+
+    it "raises naming the wiring, before a 2nd header is written" do
+      recorder, session = wiring.run_state(nil)
+      wiring.wire_agent(channel:, recorder:, session:, backend:)
+
+      expect { wiring.wire_agent(channel:, recorder:, session:, backend: fresh_backend) }
+        .to raise_error(described_class::AlreadyWired, /Lain::CLI::Wiring/)
+      expect(journal_records(journal_io, "session").size).to eq(1)
     end
   end
 
