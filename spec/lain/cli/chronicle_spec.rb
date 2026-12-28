@@ -246,6 +246,35 @@ RSpec.describe Lain::CLI::Chronicle do
     end
   end
 
+  describe "a chat whose spool holds nothing" do
+    def chat(opened)
+      opened.start(context:, toolset:, sections: SessionSections.complete)
+      opened.catch_up(timeline)
+      opened.turn_landed
+      opened.sync
+    end
+
+    it "closes a chronicle with no journal path over a null spool" do
+      expect(chronicle.spool).to be_a(Lain::Provider::Spool::Null)
+      chat(chronicle)
+
+      expect { chronicle.close }.not_to raise_error
+    end
+
+    it "creates no response log across a sync, a promotion and a close" do
+      in_tmpdir do |dir|
+        paths = Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => dir }))
+        opened = described_class.for(enabled: true, btw: true, paths:, root: Dir.pwd)
+        chat(opened)
+        opened.promote!
+        opened.turn_landed
+        opened.close
+
+        expect(Dir.glob(File.join(dir, "lain", "sessions", "**", "*.wal*"))).to be_empty
+      end
+    end
+  end
+
   describe "#close retiring the response log" do
     let(:paths_for) { ->(dir) { Lain::Paths.new(env: SpecHome.env({ "XDG_STATE_HOME" => dir })) } }
 

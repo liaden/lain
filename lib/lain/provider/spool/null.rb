@@ -7,7 +7,8 @@ module Lain
     # `append(bytes)` and `close(complete:)`, and the 4 messages the chronicle sends
     # about the turns those frames answered: `recorded(fiber)` when a turn is written,
     # `marks` and `durable(upto:)` around the sync that makes it durable, and `landed`
-    # to empty the file once nothing is held. {ResponseWal} is the real implementation;
+    # to empty the file once nothing is held. At the end of the run it sends `close`,
+    # and `retire` after a clean one. {ResponseWal} is the real implementation;
     # this namespace holds the Null Object.
     module Spool
       # The default spool: opening a frame yields one that discards every byte,
@@ -34,6 +35,8 @@ module Lain
         def recorded(_fiber) = nil
         def marks = 0
         def durable(**) = nil
+        def close = nil
+        def retire = nil
       end
     end
   end

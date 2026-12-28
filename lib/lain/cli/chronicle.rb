@@ -241,7 +241,7 @@ module Lain
           return Null.new(root:, paths:) unless enabled
 
           # Computed here, not left to Journal.open's own default, so THIS path
-          # is the one #spool derives the sibling `.wal` from -- the journal and
+          # is the one the spool's sibling `.wal` derives from -- the journal and
           # the spool must never be able to name different sessions.
           path = File.join(paths.filing_dir(root:), Journal.stem)
           path = Paths.ephemeral_for(path) if btw
@@ -280,6 +280,7 @@ module Lain
         @tee = nil
         @live = Channel::Null.instance
         @journal_path = journal_path
+        @spool = journal_path ? RelocatableSpool.new(wal_path) : Provider::Spool::Null.new
         @recorder = nil
         @transition_listener = Agent::TransitionListener::Null
         @landing = nil
@@ -305,10 +306,10 @@ module Lain
         @journal
       end
 
-      # The response WAL beside this session's NDJSON, lazily opened so a run
-      # that never completes a round trip never creates the file. Memoized so
-      # every provider this run builds -- the main Agent's and each subagent's --
-      # spools into the SAME file.
+      # The response WAL beside this session's NDJSON, which creates no file
+      # until a frame is written, so a run that opens no frame leaves none. One
+      # object, so every provider this run builds -- the main Agent's and each
+      # subagent's -- spools into the SAME file.
       #
       # A subagent's frames have no matching `request_sent` digest in the record,
       # because {Middleware::JournalRequests} is wired only into the main Agent's
@@ -317,10 +318,9 @@ module Lain
       # every frame in the file is matchable.
       #
       # A {RelocatableSpool}, so {#promote!} can retarget a not-yet-created wal
-      # without changing the duck providers were constructed with.
-      def spool
-        @spool ||= RelocatableSpool.new(wal_path)
-      end
+      # without changing the duck providers were constructed with, and a
+      # {Provider::Spool::Null} when there is no journal path.
+      attr_reader :spool
 
       # {Paths::Ephemeral} renames (WAL first), then this object's OWN paths
       # retarget, because it is the live holder of both: the journal fd survives
@@ -332,7 +332,7 @@ module Lain
         raise ArgumentError, "no journal path to promote (an injected-io chronicle has no file)" if @journal_path.nil?
 
         @journal_path = Paths::Ephemeral.new(@journal_path).promote!
-        @spool&.relocate(wal_path)
+        @spool.relocate(wal_path)
         @journal_path
       end
 
@@ -446,7 +446,7 @@ module Lain
       # @return [self]
       def sync
         landing = @landing
-        marks = @spool&.marks
+        marks = @spool.marks
         @journal.sync
         release_response_log(landing, marks)
         self
@@ -458,7 +458,7 @@ module Lain
       # @return [self]
       def turn_landed(by: Fiber.current)
         @landing = by
-        @spool&.recorded(by)
+        @spool.recorded(by)
         self
       end
 
@@ -502,8 +502,7 @@ module Lain
       # Skips the session_closed record when nothing started: chat's ensure runs
       # even when wiring raised before the header was written, and a closer with
       # no header would be an orphan record, while raising here would mask the
-      # original error. `@spool&.close` and not `spool.close`, because calling
-      # {#spool} would force the lazy open a never-spooled run must not create.
+      # original error.
       # A record that already failed to become durable takes no closer, and
       # that failure was raised where it happened, so it is not raised again;
       # the spool and the journal close either way.
@@ -511,7 +510,7 @@ module Lain
         closer(reason:, **detail)
         self
       ensure
-        @spool&.close
+        @spool.close
         @journal.close
         settle_spool if reason == :exit
       end
@@ -520,17 +519,15 @@ module Lain
 
       # A child's turn is written by the time its event is told, in its own fiber.
       def turn_recorded(event)
-        @spool&.recorded(Fiber.current) if event.kind == :turn
+        @spool.recorded(Fiber.current) if event.kind == :turn
       end
 
-      # `@spool&.landed` and not `spool.landed`, so a run with nothing spooled
-      # still creates no wal.
       def release_response_log(landing, marks)
-        @spool&.durable(upto: marks) if marks
+        @spool.durable(upto: marks)
         return unless landing
 
         @landing = nil if @landing.equal?(landing)
-        @spool&.landed
+        @spool.landed
       end
 
       def closer(**fields)
@@ -543,7 +540,7 @@ module Lain
       def settle_spool
         return reap_ephemeral if @journal_path && Paths.ephemeral?(@journal_path)
 
-        @spool&.retire
+        @spool.retire
       end
 
       # An UNPROMOTED ephemeral reaps on the one clean close: a promoted
