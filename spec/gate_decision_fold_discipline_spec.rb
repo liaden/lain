@@ -52,7 +52,7 @@ module GateDecisionFoldDiscipline
                                        "the verdict it names is Signoff's",
     "lain/frontend/neovim/planning_view.rb" => "takes the newest gate record per issue for its stage and " \
                                                "digest; the state shown is the sign-off queue's",
-    "lain/cli/epic.rb" => "collects records for the sign-off queue",
+    "lain/epic/standing.rb" => "collects records for the sign-off queue",
     "lain/cli/epic_land.rb" => "collects records for the Signoff fold landing reads its views from",
     "lain/cli/epic_finish.rb" => "collects records for the Signoff fold; what still waits is " \
                                  "each GateView's",

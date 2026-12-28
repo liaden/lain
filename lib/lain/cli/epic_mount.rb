@@ -3,7 +3,7 @@
 module Lain
   module CLI
     # Which epic a chat is in, the ONE ownership baton over it, and the
-    # {Lain::Tools::RequestReview} hung off that baton. {ToolsetBuild} is handed
+    # {Lain::Tools::RequestReview} hung off that baton. {Lain::CLI::Wiring::ToolsetBuild} is handed
     # this rather than working it out: `(home:, review:, notes:)` always travel
     # together AND carry an invariant between them.
     #
@@ -205,8 +205,8 @@ module Lain
 
       # Every session journal in this project, not merely this chat's: the claim
       # a restart has to rebuild was written by the session that died.
-      # {CLI::Epic::Journals} is not reused because its type filter is the
-      # progress tier's and would materialize none of these.
+      # {Lain::Epic::Standing#journals} is not reused because its type filter is
+      # the progress tier's and would materialize none of these.
       #
       # == What it costs, measured rather than guessed
       #
@@ -227,8 +227,8 @@ module Lain
       # every session back at 1. What is left is the genuinely concurrent case,
       # which a generation carrying a session id would close.
       #
-      # The root's directory, as {CLI::Epic::Journals#walk}: a chat files its
-      # claims under the root.
+      # The root's directory, as {Lain::Epic::Standing#journals} reads it: a chat
+      # files its claims under the root.
       #
       # @param paths [Paths] the state home the sessions directory resolves under
       # @param root [String] the project root
@@ -266,7 +266,7 @@ module Lain
       # @param slug [String] the epic this chat is mounted into, already resolved
       #   by `Epic#resolve_slug`
       # @param journal [#<<] where the epic records land -- the chat's own
-      #   session journal, which is what {CLI::Epic::Journals} reads back
+      #   session journal, which is what {Lain::Epic::Standing#journals} reads back
       # @param root [String] the project root the epic's home is resolved under
       # @param paths [Paths] the XDG/project path authority
       # @param config [Config] `.lain/config.rb`, loaded -- carries what its
@@ -304,7 +304,7 @@ module Lain
         @review = rebuilt_review
       end
 
-      # A collection rather than a tool-or-nil, so {ToolsetBuild} appends
+      # A collection rather than a tool-or-nil, so {Lain::CLI::Wiring::ToolsetBuild} appends
       # whatever the epic tier offers with no nil check -- {NoEpic} answers the
       # same message without request_review.
       #

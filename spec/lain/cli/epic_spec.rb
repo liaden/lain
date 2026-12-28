@@ -56,7 +56,7 @@ RSpec.describe Lain::CLI::Epic do
     Lain::Epic::Home.resolve(config: config(home), paths:, root:, slug:).write_epic(graph)
   end
 
-  # The root's directory, which {Lain::CLI::Epic::Journals} folds; `paths` is injected on a
+  # The root's directory, which {Lain::Epic::Standing#journals} folds; `paths` is injected on a
   # throwaway XDG state home inside the fixture's tmpdir.
   def sessions_dir = paths.filing_dir(root:)
 
@@ -216,6 +216,24 @@ RSpec.describe Lain::CLI::Epic do
       expect(command.status).to include("ready:\n  [ ] `c` the c issue")
     end
 
+    it "renders one done issue of two, byte for byte" do
+      write_epic("alpha", graph_of(issue("a", blocks: ["b"]), issue("b")))
+      session("one.ndjson", transition("a"))
+
+      expect(command.status).to eq(<<~STATUS.chomp)
+        epic `alpha` — stage research — 1/2 done, 0 in flight, 0 gates parked
+        home: #{File.join(container, "alpha")}
+        sessions: #{sessions_dir}
+
+        ready:
+          [ ] `b` the b issue
+
+        remaining, by wave:
+          wave 2
+            [ ] `b` the b issue
+      STATUS
+    end
+
     it "says so plainly when nothing is ready" do
       write_epic("alpha", graph_of(issue("a", status: "in_flight")))
 
@@ -224,8 +242,8 @@ RSpec.describe Lain::CLI::Epic do
   end
 
   # `#progress` is the public seam a second renderer (the `--mermaid` flag
-  # here, a live status buffer later) reads instead of re-walking Home and
-  # Journals itself, so a diagram and the text report above can never
+  # here, a live status buffer later) reads instead of re-walking Home and the
+  # journals itself, so a diagram and the text report above can never
   # disagree about which issue is ready.
   describe "#progress" do
     it "returns the same folded state the text report renders from" do
