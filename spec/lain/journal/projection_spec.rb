@@ -198,5 +198,33 @@ RSpec.describe Lain::Journal::Projection do
       sizes = [counts, reads].map { |projection| described_class.from(projection:, population:).to_h.size }
       expect(sizes).to eq([4, 2])
     end
+
+    # Counted rather than random, so whether the first 4 draws hold a long list is never left to chance.
+    def long_only_after(short_draws)
+      calls = 0
+      PropCheck::Generator.new do
+        calls += 1
+        PropCheck::LazyTree.wrap(calls > short_draws ? %i[first second] : %i[only])
+      end
+    end
+
+    it "holds a draw of more than 1 record when the sampled draws are all shorter" do
+      draws = described_class.from({ projection: counts, generator: long_only_after(500) }).draws
+
+      expect(draws.map(&:size)).to eq([1, 1, 1, 2])
+    end
+
+    it "keeps the sampled draws when one already has more than 1 record" do
+      draws = described_class.from({ projection: counts, generator: long_only_after(3) }).draws
+
+      expect(draws.map(&:size)).to eq([1, 1, 1, 2])
+    end
+
+    it "raises over a generator that can never make more than 1 record" do
+      generator = g.array(g.constant(:only), min: 0, max: 1)
+
+      expect { described_class.from({ projection: counts, generator: }) }
+        .to raise_error(PropCheck::Errors::GeneratorExhaustedError)
+    end
   end
 end

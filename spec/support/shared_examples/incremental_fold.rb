@@ -20,7 +20,8 @@ require "stringio"
 #   projection  [Class]                   answers `.unit` and `.over(records)`; its values `#step`
 #   population  [#call -> Array<Array>]   record lists, typed as Telemetry.read answers them
 #   generator   [PropCheck::Generator]    instead of a population: sampled
-#   samples     [Integer]                 draws taken from the generator; defaults to 4
+#   samples     [Integer]                 draws taken from the generator; defaults to 4, at least 1 of
+#                                         them with more than 1 record
 #   equal       [#call(a, b) -> bool]     over two projections; defaults to `==`
 #   tail        [#call -> #<<]            a fresh byte buffer; defaults to Lain::Journal::Tail
 #
@@ -36,7 +37,18 @@ module AlgebraLaws
     def self.drawn(config)
       return config.fetch(:population).call if config.key?(:population)
 
-      config.fetch(:generator).sample(config.fetch(:samples, 4))
+      generator = config.fetch(:generator)
+      with_a_long_draw(generator, generator.sample(config.fetch(:samples, 4)))
+    end
+
+    # Every sampled draw can be shorter than 2 records by chance, and prop_check takes no seed to replay
+    # it. The long draw replaces a short one so the laws cost the same. The attempts are bounded so a
+    # generator that cannot make one raises, and high enough that a rare one is still found.
+    def self.with_a_long_draw(generator, draws)
+      return draws if draws.any? { |records| records.size > 1 }
+
+      long = generator.where { |records| records.size > 1 }.call(max_consecutive_attempts: 1000)
+      [*draws.drop(1), long]
     end
 
     def to_h
