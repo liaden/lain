@@ -61,7 +61,7 @@ module Lain
               partition = Lain::Epic::SignoffQueue::Partition.new(epic_slug: slug, stage:)
               standing = signoff.standing(partition)
               current = digests.digest_now(partition, standing) if standing
-              said = Lain::CLI::Epic.unsubmitted_note(stage, signoff.view(partition, current:))
+              said = Lain::Epic::Submission.unsubmitted_note(stage, signoff.view(partition, current:))
               Note.new(line: said) if said
             end
           end

@@ -230,6 +230,24 @@ RSpec.describe Lain::Epic::Submission do
     end
   end
 
+  describe ".unsubmitted_note" do
+    def note(phase)
+      described_class.unsubmitted_note("research", instance_double(Lain::Epic::GateView, phase:))
+    end
+
+    it "asks for a new submission of a stage approved at other bytes" do
+      expect(note(:edited)).to eq("research was approved at other bytes and must be submitted again")
+    end
+
+    it "asks for the file back where an approved stage's file is gone" do
+      expect(note(:gone)).to eq("research was approved but its file is gone; restore it, then submit it again")
+    end
+
+    it "says nothing where the approval still covers the artifact, or there is none" do
+      expect(%i[approved open denied held parked].map { note(_1) }).to all(be_nil)
+    end
+  end
+
   describe "research sources" do
     let(:journal_io) { StringIO.new }
     let(:gate) { Lain::Epic::Gate.new(journal: Lain::Journal.new(io: journal_io)) }

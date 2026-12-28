@@ -276,6 +276,19 @@ module Lain
     Submission = Data.define(:stage, :slug, :content_digest, :fact, :issue_id, :criteria_digest, :changeset,
                              :review, :manual_commands, :procedure, :reviewer_reads, :diffstat, :outside_scope,
                              :review_drift) do
+      # The one sentence a stage approved at bytes it no longer holds is reported in, so no two readers of a
+      # gate can word it two ways.
+      #
+      # @param stage [#to_s] how the sentence names what was approved
+      # @param view [Lain::Epic::GateView] its gate against the artifact's digest now
+      # @return [String, nil] nil where the approval still covers the artifact, or there is none
+      def self.unsubmitted_note(stage, view)
+        case view.phase
+        when :edited then "#{stage} was approved at other bytes and must be submitted again"
+        when :gone then "#{stage} was approved but its file is gone; restore it, then submit it again"
+        end
+      end
+
       # `sources` maps each source name to its text, so an approval of the
       # research is an approval of the facts it cites. With none the digest is
       # the text's alone, as it was before sources existed.

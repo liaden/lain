@@ -83,10 +83,6 @@ module Lain
       # strings that can drift apart.
       REMEDY = "name one: %<remedy>s"
 
-      # The remedy for a caller that is not necessarily a command line: the epic
-      # tools read status and shows through this class too.
-      BY_SLUG = "pass its slug"
-
       # The container exists but cannot be listed. Its own class for
       # {Epic::Home::UnreadableArtifact}'s reason: an unreadable directory is not
       # "no epics yet", and the empty-home message would report a permissions
@@ -169,19 +165,6 @@ module Lain
         end
       end
 
-      # The one sentence a stage approved at bytes it no longer holds is reported in, so `lain epic status` and
-      # the planning view cannot word it two ways.
-      #
-      # @param stage [#to_s] an epic-wide stage
-      # @param view [Lain::Epic::GateView] its gate against the artifact's digest now
-      # @return [String, nil] nil where the approval still covers the artifact, or there is none
-      def self.unsubmitted_note(stage, view)
-        case view.phase
-        when :edited then "#{stage} was approved at other bytes and must be submitted again"
-        when :gone then "#{stage} was approved but its file is gone; restore it, then submit it again"
-        end
-      end
-
       # `root:` defaults to the RESOLVED project's, not to `Dir.pwd`. A
       # `lain chat` mounts its epic under {Project::Resolver.default_project}'s
       # root, and this command must ask the same object or the two go blind to
@@ -227,7 +210,7 @@ module Lain
         slugs = slugs_in(container)
         return unstarted(container) if slugs.empty?
 
-        resolved = chosen(slug, slugs, container, remedy: BY_SLUG)
+        resolved = chosen(slug, slugs, container, remedy: Lain::Epic::BY_SLUG)
         mermaid ? Lain::Epic::Mermaid.render(progress(resolved)) : report(resolved)
       end
 
@@ -242,7 +225,7 @@ module Lain
       #   unwritable id
       def show(doc = "research", slug = nil)
         slugs = slugs_in(container)
-        resolved = chosen(slug, slugs, container, remedy: BY_SLUG)
+        resolved = chosen(slug, slugs, container, remedy: Lain::Epic::BY_SLUG)
         document(home_for(resolved), doc)
       end
 
@@ -461,7 +444,7 @@ module Lain
       def unsubmitted_notes(slug, records)
         signoff = Lain::Epic::Signoff.from_journal(records)
         (Lain::Epic::STAGES - Lain::Epic::ISSUE_STAGES).filter_map do |stage|
-          self.class.unsubmitted_note(stage, gate_view(signoff, slug, stage, nil))
+          Lain::Epic::Submission.unsubmitted_note(stage, gate_view(signoff, slug, stage, nil))
         end
       end
 

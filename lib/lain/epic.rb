@@ -26,6 +26,10 @@ module Lain
     # documents and stay epic-wide.
     ISSUE_STAGES = %w[issue_plan implementation].freeze
 
+    # How an ambiguity refusal says to choose an epic where the caller may be a
+    # model rather than someone at a command line.
+    BY_SLUG = "pass its slug"
+
     # The statuses an issue may CARRY. `ready` is deliberately not a member: it
     # is a predicate the graph derives (pending with every blocker done), and a
     # closed set holding a value no author may write is a special case waiting

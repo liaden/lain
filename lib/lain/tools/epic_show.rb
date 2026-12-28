@@ -56,7 +56,7 @@ module Lain
       # Relative to the project root so read_file follows it; a home outside the
       # root has no such path and is named absolutely.
       def issue_path(input)
-        slug = @homes.epics.resolve_slug(input.slug, remedy: CLI::Epic::BY_SLUG)
+        slug = @homes.epics.resolve_slug(input.slug, remedy: Epic::BY_SLUG)
         path = Pathname(@homes.for(slug).issue(input.id).path)
         path.to_s.start_with?("#{@homes.root}/") ? path.relative_path_from(@homes.root).to_s : path.to_s
       end

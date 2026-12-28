@@ -57,6 +57,12 @@ RSpec.describe Lain::Tools::EpicShow do
     expect(run(id: "store-crate").content).not_to include("lain epic")
   end
 
+  it "tells the model to pass a slug when the epic is ambiguous" do
+    home("other").epic.write(epic_md)
+
+    expect(run(id: "store-crate").content).to end_with("name one: #{Lain::Epic::BY_SLUG}")
+  end
+
   it "names the issue file, relative to the project root, in the notice of a cut view" do
     home.issue("store-crate").write("x" * 40_000)
 

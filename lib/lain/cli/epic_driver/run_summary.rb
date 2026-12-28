@@ -37,7 +37,7 @@ module Lain
             when :denied then denied(view, slug, issue_id, sha)
             when :open then undecided(slug, issue_id, sha)
             when :approved then format(GATE_APPROVED_LATE, sha:, remedy: Lain::Epic::Remedy.land(issue_id, slug))
-            else format(GATE_STALE, sha:, note: Lain::CLI::Epic.unsubmitted_note("its implementation", view))
+            else format(GATE_STALE, sha:, note: Lain::Epic::Submission.unsubmitted_note("its implementation", view))
             end
           end
 
