@@ -7,7 +7,7 @@ RSpec.describe Lain::Epic::Reopen do
   let(:journal) { Lain::Journal.new(io:) }
   let(:current) { { "a" => "blake3:new" } }
   let(:digests) do
-    instance_double(Lain::CLI::EpicSubmit::Digests).tap do |double|
+    instance_double(Lain::Epic::Digests).tap do |double|
       allow(double).to receive(:digest) { |_slug, _stage, id| current[id] }
     end
   end
@@ -160,7 +160,7 @@ RSpec.describe Lain::Epic::Reopen do
   describe ".stale" do
     it "lists the issues whose approval stands over other bytes than they hold now" do
       queue = Lain::Epic::SignoffQueue.from_journal([decided("blake3:old")])
-      source = instance_double(Lain::CLI::EpicSubmit::Digests)
+      source = instance_double(Lain::Epic::Digests)
       allow(source).to receive(:digest) { |_slug, _stage, id| { "a" => "blake3:new" }[id] }
 
       expect(described_class.stale(queue, source, epic_slug: "alpha", issue_ids: %w[a b])).to eq(["a"])

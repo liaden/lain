@@ -250,7 +250,7 @@ RSpec.describe Lain::CLI::EpicDriver::Factory, :seam do
   # example halves `fixture.ndjson`.
   def approve_epic(slug = "demo")
     home(slug).research.write("the research for #{slug}\n")
-    digests = Lain::CLI::EpicSubmit::Digests.new(config:, paths:, root: repo)
+    digests = Lain::Epic::Digests.new(config:, paths:, root: repo)
     File.open(File.join(paths.filing_dir(root: repo), "epic-approved.ndjson"), "a") do |io|
       journal = Lain::Journal.new(io:, clock: -> { "2026-01-01T00:00:00Z" })
       %w[research epic_plan].each do |stage|

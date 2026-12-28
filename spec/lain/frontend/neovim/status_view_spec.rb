@@ -174,7 +174,7 @@ RSpec.describe Lain::Frontend::Neovim::StatusView do
     it "folds the records the injected handle answers for the mounted slug" do
       write_demo
       Lain::Epic::Home.resolve(config:, paths:, root:, slug: "demo").issue("a").write("")
-      current = Lain::CLI::EpicSubmit::Digests.new(config:, paths:, root:).digest("demo", "issue_plan", "a")
+      current = Lain::Epic::Digests.new(config:, paths:, root:).digest("demo", "issue_plan", "a")
       asked = []
       handle = lambda do |slug|
         asked << slug
@@ -193,7 +193,7 @@ RSpec.describe Lain::Frontend::Neovim::StatusView do
       write_demo
       home = Lain::Epic::Home.resolve(config:, paths:, root:, slug: "demo")
       home.research.write("first findings")
-      digest = Lain::CLI::EpicSubmit::Digests.new(config:, paths:, root:).digest("demo", "research", nil)
+      digest = Lain::Epic::Digests.new(config:, paths:, root:).digest("demo", "research", nil)
       approval = Lain::Epic::GateDecision.new(artifact_digest: digest, epic_slug: "demo", stage: "research",
                                               verdict: Lain::Approval::Verdict::Approve.new, answered_by: "cli",
                                               policy: "interactive", latency: 1)

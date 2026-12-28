@@ -694,7 +694,7 @@ module Lain
       # @param issue_id [String, nil] the issue, for an issue-scoped stage
       # @return [String, nil] the artifact's digest as it stands now; nil where it is gone
       def artifact_digest(slug, stage, issue_id)
-        EpicSubmit::Digests.new(config: @config, paths: @paths, root: @root).digest(slug, stage, issue_id)
+        Lain::Epic::Digests.new(config: @config, paths: @paths, root: @root).digest(slug, stage, issue_id)
       end
 
       def gate_view(signoff, slug, stage, issue_id)

@@ -542,7 +542,7 @@ RSpec.describe Lain::CLI::Epic do
                                    policy: "interactive", latency: 1.0)
     end
 
-    def digest_now(stage) = Lain::CLI::EpicSubmit::Digests.new(config:, paths:, root:).digest("alpha", stage, nil)
+    def digest_now(stage) = Lain::Epic::Digests.new(config:, paths:, root:).digest("alpha", stage, nil)
 
     def home = Lain::Epic::Home.resolve(config:, paths:, root:, slug: "alpha")
 
@@ -1117,7 +1117,7 @@ RSpec.describe Lain::CLI::Epic do
     # An approval of the issue's plan at the bytes the issue holds now, which is what a real submit records.
     def approved_plan(id, stage: "issue_plan")
       epic_home.issue(id).write("")
-      current = Lain::CLI::EpicSubmit::Digests.new(config:, paths:, root:).digest("alpha", stage, id)
+      current = Lain::Epic::Digests.new(config:, paths:, root:).digest("alpha", stage, id)
       gate_decision(stage:, issue_id: id, approved: true, digest: current)
     end
 

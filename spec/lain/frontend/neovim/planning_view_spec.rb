@@ -307,7 +307,7 @@ RSpec.describe Lain::Frontend::Neovim::PlanningView do
       config = Lain::Config.new(epics: Lain::Config::Epics.new(home: :xdg))
       Lain::Epic::Home.resolve(config:, paths:, root:, slug: "demo").write_epic(graph_of(issue("a"), issue("b")))
       FileUtils.mkdir_p(paths.filing_dir(root:))
-      digest = Lain::CLI::EpicSubmit::Digests.new(config:, paths:, root:).digest("demo", "epic_plan", nil)
+      digest = Lain::Epic::Digests.new(config:, paths:, root:).digest("demo", "epic_plan", nil)
       approval = Lain::Epic::GateDecision.new(artifact_digest: digest, epic_slug: "demo", stage: "epic_plan",
                                               verdict: Lain::Approval::Verdict::Approve.new, answered_by: "cli",
                                               policy: "interactive", latency: 1)

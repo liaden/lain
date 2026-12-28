@@ -58,7 +58,7 @@ RSpec.describe Lain::CLI::EpicQueue do
     end
   end
 
-  def digests = Lain::CLI::EpicSubmit::Digests.new(config:, paths:, root:)
+  def digests = Lain::Epic::Digests.new(config:, paths:, root:)
 
   def evidence(digest:, at:, question:, slug: "alpha", stage: "research", text: "the spike found two answers")
     gated = { artifact_digest: digest, epic_slug: slug, stage:, question: }

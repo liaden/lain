@@ -191,213 +191,6 @@ module Lain
         end
       end
 
-      # WHICH artifact each stage submits. Two of the four are the epic's own
-      # documents; the other two are about ONE issue, so they take what only the
-      # caller can know and refuse BY NAME when it is missing -- rather than
-      # letting {Epic::Submission} refuse in its own vocabulary, one frame away
-      # from the flag to pass.
-      class Artifacts
-        # `reviews` answers the session records a reviewer's reads are found in, read only when an
-        # implementation is submitted.
-        def initialize(home:, root:, issue: nil, digest: nil, tests: nil, reviews: -> { [] })
-          @home = home
-          @root = root
-          @issue = issue
-          @digest = digest
-          @tests = tests
-          @reviews = reviews
-        end
-
-        # An `else` that RAISES: {Epic::STAGES}' closure is enforced over there,
-        # not here, so a fifth stage added to the pipeline would otherwise be
-        # absorbed by whichever branch happened to be last and gated as somebody
-        # else's artifact.
-        def submission(stage)
-          case stage.name
-          when "research"
-            Lain::Epic::Submission.research(text: @home.research.read, slug: @home.slug, sources: @home.sources)
-          when "epic_plan" then Lain::Epic::Submission.epic_plan(graph: @home.read_epic, slug: @home.slug)
-          when "issue_plan" then issue_plan(stage)
-          when "implementation" then implementation(stage)
-          else raise Lain::Epic::UnknownStage, unnamed_artifact(stage)
-          end
-        end
-
-        # What must already be approved before this stage's gate may open: an
-        # implementation needs its issue's plan, rebuilt from the files as they
-        # stand now, so an edited plan or criterion is caught here.
-        def required(stage) = stage.name == "implementation" ? [plan_for(issue!(stage))] : []
-
-        # What the stage boundary reads an earlier stage's approval against.
-        #
-        # @param stage [#to_s] an earlier stage than the one opening
-        # @return [String, nil] the artifact's digest as it stands now; nil when the
-        #   artifact is gone, or when an issue-scoped stage was asked with no issue,
-        #   so the boundary reads either as not approved
-        def digest(stage)
-          stage = Lain::Epic::Stage.new(stage)
-          return if stage.issue_scoped? && @issue.to_s.strip.empty?
-
-          submission(stage).digest
-        rescue Lain::Epic::Home::MissingArtifact
-          nil
-        end
-
-        private
-
-        def unnamed_artifact(stage)
-          "the #{stage} stage is in the pipeline but `lain epic submit` knows no artifact for it -- " \
-            "the stages it can submit are #{Lain::Epic::STAGES.join(", ")}"
-        end
-
-        def issue_plan(stage) = plan_for(issue!(stage))
-
-        # The view refuses an issue the epic does not hold -- before anything
-        # is decided.
-        def plan_for(id)
-          Lain::Epic::Submission.issue_plan(view: Lain::Epic::IssueView.read(@home, id), slug: @home.slug,
-                                            issue_id: id)
-        end
-
-        def implementation(stage)
-          id = issue!(stage)
-          digest = implemented!(id, stage)
-          view = Lain::Epic::IssueView.read(@home, id)
-          split!(view, digest)
-          review = newest_review(id)
-          scenarios = view.criteria.scenarios
-          commands = Lain::Epic::Acceptance.of(view.issue.level, scenarios:).manual_commands
-          Lain::Epic::Submission.implementation(slug: @home.slug, issue_id: id, digest:, tests: @tests,
-                                                manual_commands: commands,
-                                                procedure: commands && Lain::Epic::Acceptance.procedure(scenarios),
-                                                reviewer_reads: review, review_drift: review_drift(review, digest),
-                                                **changes(digest, view))
-        end
-
-        # Only a spike's split lands, so a gate over the whole tip would approve what can never land.
-        def split!(view, digest)
-          return unless view.kind == Lain::Epic::SpikeSplit::KIND
-
-          splits = Lain::Epic::SpikeSplit.anchored(checkout, slug: @home.slug, issue_id: view.issue.id)
-          return if splits.any? { |sha, _| sha == digest }
-
-          raise Error, "issue #{view.issue.id} is a spike, and #{digest} is not a split of it: only a spike's " \
-                       "allowed paths land, so the epic driver splits its tip into a commit holding only them " \
-                       "before the gate -- #{unsplit_remedy(splits)}"
-        end
-
-        def unsplit_remedy(splits)
-          return "run the issue through the epic driver, which splits it" if splits.empty?
-
-          "submit a split instead: #{splits.map { |sha, ref| "#{ref} at #{sha}" }.join("; ")}"
-        end
-
-        # Read through the landing's own placement, so the gate lists what the landing will judge.
-        def changes(digest, view)
-          placement = Lain::Forge::LocalLanding::Placement.new(
-            repo_root: @root, layout: Lain::TestLayout::None, base: epic_branch,
-            shell_out_factory: Shell::Out.public_method(:new)
-          )
-          { diffstat: placement.diffstat(digest),
-            outside_scope: placement.outside_scope(digest, allowed: view.allowed_paths, admitted: []) }
-        end
-
-        # Nil when no review was recorded.
-        def review_drift(review, digest)
-          return if review.nil?
-
-          shell = checkout.run("diff", "--name-only", "--no-renames", "--end-of-options", "#{review.sha}..#{digest}",
-                               env: { "LC_ALL" => "C" })
-          Shell::Out.ok?(shell) ? shell.stdout.lines(chomp: true) : :unreachable
-        end
-
-        def epic_branch
-          name = Lain::Isolation::WorkingBranch.epic_name(@home.slug)
-          Lain::Isolation::WorkingBranch.new(name, repo_root: @root, git: checkout)
-        end
-
-        # The newest, not the one at the gate's commit: the reviewer read the tip it was cut from, and the
-        # handback the gate is asked about can be a later commit. A line that will not rebuild reads back
-        # untyped, and is passed over rather than failing the gate.
-        def newest_review(id)
-          Journal.records(@reviews.call, type: REVIEWER_READS, typed: true).grep(Telemetry::ReviewerReads)
-                 .select { _1.epic_slug == @home.slug && _1.issue_id == id }.to_a.last
-        end
-
-        # The red step's commit passes every gate a real changeset does, so an
-        # approval of it would land failing tests as the issue's implementation.
-        def implemented!(id, stage)
-          digest = digest!(stage)
-          red = Lain::Epic::RedCommit.new(git: checkout, base: "refs/heads/epic/#{@home.slug}")
-          return digest unless red.only?(digest)
-
-          raise Error, "that commit holds only #{id}'s failing tests; re-run the issue"
-        end
-
-        def issue!(stage)
-          return @issue unless @issue.to_s.strip.empty?
-
-          # Said apart from "the artifact is missing", because the remedies
-          # differ: this one names no issue at all.
-          raise Error, "the #{stage} stage gates one issue's work, and nothing named the issue -- " \
-                       "#{Lain::Epic::Remedy.submit(stage, @home.slug, issue: "ISSUE_ID")}"
-        end
-
-        def commit!(digest)
-          raise Error, not_a_commit(digest) unless digest.match?(/\A\h{4,64}\z/)
-
-          found = verify(digest)
-          return found.stdout.strip if Shell::Out.ok?(found)
-
-          raise Error, "the implementation digest #{digest} is ambiguous in #{@root}; give more of the sha" if
-            found.stderr.include?("ambiguous")
-
-          raise Error, not_a_commit(digest)
-        end
-
-        def not_a_commit(digest) = "the implementation digest #{digest} is not a commit in #{@root}"
-
-        # LC_ALL=C because "ambiguous" is read back from git's own stderr.
-        def verify(digest)
-          checkout.run("rev-parse", "--verify", "--end-of-options", "#{digest}^{commit}", env: { "LC_ALL" => "C" })
-        end
-
-        def checkout = Lain::Isolation::WalkedCheckout.of(@root)
-
-        def digest!(stage)
-          return commit!(@digest) unless @digest.to_s.strip.empty?
-
-          # The implementation stage gates a CHANGESET, and no artifact in the epic
-          # home addresses one. Nothing here re-hashes a working tree to invent it:
-          # something else already computed that address, and a second opinion on the
-          # same content is how two records of one thing start disagreeing.
-          raise Error, "the #{stage} stage gates a changeset, and no artifact in the epic home addresses " \
-                       "one -- #{Lain::Epic::Remedy.submit(stage, @home.slug, issue: "ISSUE_ID", digest: "ADDRESS")}"
-        end
-      end
-
-      # Each epic's artifacts as they stand now, by slug: the digest source every
-      # stage boundary of this project reads, whichever command asks it.
-      class Digests
-        # @param config [Config] says where the epics live
-        # @param paths [Paths] the state home an XDG epic home resolves under
-        # @param root [String] the project root
-        def initialize(config:, paths:, root:)
-          @config = config
-          @paths = paths
-          @root = root
-        end
-
-        # @param epic_slug [String] the epic
-        # @param stage [#to_s] an earlier stage than the one opening
-        # @param issue_id [String, nil] the issue, for an issue-scoped stage
-        # @return [String, nil] see {Artifacts#digest}
-        def digest(epic_slug, stage, issue_id)
-          home = Lain::Epic::Home.resolve(config: @config, paths: @paths, root: @root, slug: epic_slug)
-          Artifacts.new(home:, root: @root, issue: issue_id).digest(stage)
-        end
-      end
-
       # The decisions are folded per call, so an approval another chat gave is seen by an edit made here.
       #
       # @param journal [#record] where a reopen lands: the chat's own session record
@@ -408,7 +201,7 @@ module Lain
       def self.reopen(journal:, root:, paths:, config:)
         Lain::Epic::Reopen.new(
           journals: -> { Journal::SessionJournals.of(paths, root, types: [Lain::Epic::SignoffQueue::JOURNAL_TYPE]) },
-          digests: Digests.new(config:, paths:, root:), journal:
+          digests: Lain::Epic::Digests.new(config:, paths:, root:), journal:
         )
       end
 
@@ -490,9 +283,6 @@ module Lain
       end
 
       HELD_NOTE_BYTES = 300
-
-      # Read off the record itself, so the type the gate looks for cannot drift from the one written.
-      REVIEWER_READS = Telemetry::ReviewerReads.allocate.journal_type
 
       # Nothing outside the chat answers a held gate yet, so the user decides when it is asked again.
       KEPT = "It is held: tell the user, and call epic_submit again only when they ask."
@@ -945,8 +735,9 @@ module Lain
         epic_home = home(slug)
         return decide_wave(staged, epic_home, wave_of(staged, epic_home, wave, issue).with(review:)) if wave
 
-        decide(staged, epic_home, Artifacts.new(home: epic_home, root: @root, issue:, digest:, tests:,
-                                                reviews: -> { journals }), review:)
+        artifacts = Lain::Epic::Artifacts.new(home: epic_home, root: @root, issue:, digest:, tests:,
+                                              reviews: -> { journals })
+        decide(staged, epic_home, artifacts, review:)
       end
 
       # The question an issue's launch asks before any work starts: is this
@@ -959,7 +750,8 @@ module Lain
       # @return [String] the approved issue_plan digest
       # @raise [PlanNotApproved] naming the plan digest that carries no approval
       def ensure_plan_approved!(issue, slug = nil)
-        plan = Artifacts.new(home: home(slug), root: @root, issue:).submission(Lain::Epic::Stage.new("issue_plan"))
+        artifacts = Lain::Epic::Artifacts.new(home: home(slug), root: @root, issue:)
+        plan = artifacts.submission(Lain::Epic::Stage.new("issue_plan"))
         ensure_approved!(Lain::Epic::SignoffQueue.from_journal(journals.to_a), plan)
       end
 
@@ -1078,7 +870,7 @@ module Lain
                                                                     issue_id: submission.issue_id)
       end
 
-      def digests = Digests.new(config: @config, paths: @paths, root: @root)
+      def digests = Lain::Epic::Digests.new(config: @config, paths: @paths, root: @root)
 
       # The ASKER says its own window ({Prompt#window}), never a type check
       # here: a chat's own asker also answers through the `interactive`
@@ -1160,7 +952,8 @@ module Lain
       # same artifact twice, journaled two verdicts, and advanced the stage twice.
       # One object per process is a property of the executable, not of this class.
       def journals
-        Journal::SessionJournals.of(@paths, @root, types: [Lain::Epic::SignoffQueue::JOURNAL_TYPE, REVIEWER_READS])
+        types = [Lain::Epic::SignoffQueue::JOURNAL_TYPE, Lain::Epic::Artifacts::REVIEWER_READS]
+        Journal::SessionJournals.of(@paths, @root, types:)
       end
 
       # A second verdict over the partition's standing approval of these bytes
@@ -1329,8 +1122,8 @@ module Lain
 
           def about(artifact) = artifact.issue_id ? " for issue #{artifact.issue_id}" : ""
 
-          # An `else` that RAISES, for {Artifacts#submission}'s reason: a fifth
-          # stage must not be briefed as somebody else's artifact.
+          # An `else` that RAISES, for {Lain::Epic::Artifacts#submission}'s
+          # reason: a fifth stage must not be briefed as somebody else's artifact.
           def sources(artifact)
             home = Lain::Epic::Home.resolve(config: @config, paths: @paths, root: @root, slug: artifact.slug)
             case artifact.stage

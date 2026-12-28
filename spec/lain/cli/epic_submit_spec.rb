@@ -149,7 +149,7 @@ RSpec.describe Lain::CLI::EpicSubmit do
   end
 
   def current_digest(slug, stage)
-    Lain::CLI::EpicSubmit::Digests.new(config:, paths:, root:).digest(slug, stage, nil) || "blake3:#{stage}-gone"
+    Lain::Epic::Digests.new(config:, paths:, root:).digest(slug, stage, nil) || "blake3:#{stage}-gone"
   end
 
   # The research and plan approvals an epic past its plan carries. Research is

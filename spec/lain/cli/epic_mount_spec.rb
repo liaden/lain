@@ -549,7 +549,7 @@ RSpec.describe Lain::CLI::EpicMount do
 
     describe "an issue plan approved at its wave gate, then rewritten" do
       def issue_digest(slug)
-        Lain::CLI::EpicSubmit::Digests.new(config:, paths:, root: @dir).digest(slug, "issue_plan", "a1")
+        Lain::Epic::Digests.new(config:, paths:, root: @dir).digest(slug, "issue_plan", "a1")
       end
 
       def approve_in_another_session(slug)
