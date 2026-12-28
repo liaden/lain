@@ -78,8 +78,8 @@ module Lain
 
       def settled_session
         dir = sessions_dir
-        Paths.session_names(dir).reverse.find do |name|
-          !Paths.ephemeral?(name) && @clock.call - File.mtime(Paths.session_file(name, dir:)) >= SETTLED
+        Paths.durable_session_names(dir).reverse.find do |name|
+          @clock.call - File.mtime(Paths.session_file(name, dir:)) >= SETTLED
         end
       end
 

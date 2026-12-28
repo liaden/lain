@@ -340,6 +340,10 @@ module Lain
     # @return [Array<String>] the basename of every session file in it, oldest first
     def self.session_names(dir) = ndjson_in(dir).map { |path| File.basename(path) }.sort
 
+    # @param dir [String] the session directory
+    # @return [Array<String>] the {.session_names} that are not ephemeral, oldest first
+    def self.durable_session_names(dir) = session_names(dir).reject { |name| ephemeral?(name) }
+
     # `Dir.children`, never a glob: a directory name carrying glob
     # metacharacters is a name, not a pattern.
     #

@@ -85,8 +85,8 @@ module Lain
         # run set aside as failed, which `lain sessions` still lists: it holds
         # no chat to continue. The EXACT filename stays selectable above:
         # salvaging a crashed --btw session is deliberate.
-        def durable_names
-          session_names.reject { |name| Paths.ephemeral?(name) || Bench::CLI::RunRecorder.failed?(name) }
+        def chat_names
+          Paths.durable_session_names(@dir).reject { |name| Bench::CLI::RunRecorder.failed?(name) }
         end
 
         # The files a pick may answer with: durable, and loadable. Every skipped
@@ -106,10 +106,10 @@ module Lain
 
         # Grouped once, because the refusal has to NAME what it skipped. Keys
         # are the reason constants, {PICKABLE} the good-case arm; insertion
-        # order within a group is {#durable_names}' sort, so names come out
+        # order within a group is {#chat_names}' sort, so names come out
         # oldest first.
         def unloadable
-          @unloadable ||= durable_names.group_by { |name| unloadable_reason(path_of(name)) }
+          @unloadable ||= chat_names.group_by { |name| unloadable_reason(path_of(name)) }
         end
 
         # Empty is asked FIRST so a zero-byte file keeps the more specific
@@ -138,7 +138,7 @@ module Lain
           # in a provider's words.
           return stamped(with_records(selector)) if session_names.include?(selector)
 
-          stamped(loadable(with_records(matched(durable_names, selector))))
+          stamped(loadable(with_records(matched(chat_names, selector))))
         end
 
         def stamped(name)
@@ -223,7 +223,7 @@ module Lain
         end
 
         def ephemeral_phrase
-          count = session_names.size - durable_names.size
+          count = session_names.size - chat_names.size
           "#{count} #{EPHEMERAL}" if count.positive?
         end
 

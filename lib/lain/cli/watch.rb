@@ -180,8 +180,8 @@ module Lain
       # that stops the tail is never coming.
       def skipped(dir)
         counts = { "empty (nothing is writing them, so they can never close)" =>
-                     durable_names(dir).size - watchable(dir).size,
-                   "ephemeral (--btw)" => Paths.session_names(dir).size - durable_names(dir).size }
+                     Paths.durable_session_names(dir).size - watchable(dir).size,
+                   "ephemeral (--btw)" => Paths.session_names(dir).size - Paths.durable_session_names(dir).size }
         named = counts.filter_map { |label, count| "#{count} #{label}" if count.positive? }
         named.empty? ? "" : ": skipped #{named.join(" and ")}"
       end
@@ -192,10 +192,8 @@ module Lain
       # FINISH. A zero-byte file is the sharpest case: it is what
       # {Journal.open} leaves when a chat dies before its header, nobody is
       # writing it, and a choice that lands on it chose nothing to watch.
-      def durable_names(dir) = Paths.session_names(dir).reject { |name| Paths.ephemeral?(name) }
-
       def watchable(dir)
-        durable_names(dir).reject { |name| Journal.empty?(Paths.session_file(name, dir:)) }.sort
+        Paths.durable_session_names(dir).reject { |name| Journal.empty?(Paths.session_file(name, dir:)) }
       end
 
       Notes = Data.define(:say) do

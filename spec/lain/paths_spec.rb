@@ -693,6 +693,14 @@ RSpec.describe Lain::Paths do
       expect(described_class.session_names(dir)).to eq(%w[1.ndjson 2.ndjson])
     end
 
+    it "lists only the durable session names, oldest first" do
+      dir = File.join(@state, "a")
+      FileUtils.mkdir_p(dir)
+      %w[2.ndjson 1.ndjson 3.btw.ndjson 4.ndjson.tmp].each { |name| File.write(File.join(dir, name), "") }
+
+      expect(described_class.durable_session_names(dir)).to eq(%w[1.ndjson 2.ndjson])
+    end
+
     it "finds a chain's file in a sibling project directory when the given one lacks it" do
       listed = store.filing_dir(root: "/")
       sibling = store.sessions_dir(project: store.project_hash("/tmp"))
