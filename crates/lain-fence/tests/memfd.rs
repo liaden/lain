@@ -7,7 +7,7 @@
 
 pub mod common;
 
-use common::{FENCE, cannot_run, refused_with, skipped, status, text};
+use common::{FENCE, PYTHON, cannot_run, refused_with, skipped, status, text};
 use std::process::{Command, Output};
 
 const MFD_CLOEXEC: u32 = 0x1;
@@ -55,7 +55,7 @@ const GRANTS: [&str; 7] = [
 
 fn probe(fenced: bool, flags: u32, route: &str, then: &str) -> Output {
     let flags = flags.to_string();
-    let python = ["python3", "-I", "-c", PROBE, &flags, route, then];
+    let python = [PYTHON, "-I", "-c", PROBE, &flags, route, then];
     let mut command = if fenced {
         let mut command = Command::new(FENCE);
         command.args(GRANTS).args(python);

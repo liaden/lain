@@ -11,7 +11,7 @@ pub mod common;
 
 #[cfg(target_arch = "x86_64")]
 use common::skipped;
-use common::{FENCE, cannot_run, refused_with};
+use common::{FENCE, PYTHON, cannot_run, refused_with};
 use nix::libc::SYS_sendmmsg;
 use std::io::ErrorKind;
 use std::net::{TcpListener, UdpSocket};
@@ -132,7 +132,7 @@ print("created")
 
 fn probe(fenced: bool, kind: &str, arg: &str) -> Output {
     let sendmmsg = SYS_sendmmsg.to_string();
-    let python = ["python3", "-I", "-c", PROBE, kind, arg, &sendmmsg];
+    let python = [PYTHON, "-I", "-c", PROBE, kind, arg, &sendmmsg];
     let mut command = Command::new("timeout");
     command.arg("20");
     if fenced {
@@ -356,7 +356,7 @@ fn a_new_unix_socket_is_refused_under_no_unix_sockets() {
         .args(["20", "sh", "-c", "exec \"$@\" 3>&1 1>&2", "sh", FENCE])
         .args(["--status-fd", "3", "--no-unix-sockets"])
         .args(GRANTS)
-        .args(["python3", "-I", "-c", PROBE, "unix", "0", &sendmmsg])
+        .args([PYTHON, "-I", "-c", PROBE, "unix", "0", &sendmmsg])
         .env("LC_ALL", "C")
         .output()
         .expect("spawn probe");

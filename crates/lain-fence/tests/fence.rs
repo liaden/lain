@@ -7,7 +7,7 @@
 
 pub mod common;
 
-use common::{FENCE, fence, status, text};
+use common::{FENCE, PYTHON, fence, status, text};
 use std::fs;
 use std::io::Write;
 use std::net::TcpListener;
@@ -264,7 +264,7 @@ fn an_abstract_socket_outside_cannot_be_reached() {
         .expect("bind abstract socket");
     let client =
         "import socket, sys; socket.socket(socket.AF_UNIX).connect(b'\\0' + sys.argv[1].encode())";
-    let Ok(unfenced) = Command::new("python3").args(["-c", client, &name]).output() else {
+    let Ok(unfenced) = Command::new(PYTHON).args(["-c", client, &name]).output() else {
         eprintln!("skipped: abstract socket scoping needs python3 as its client");
         return;
     };
@@ -275,7 +275,7 @@ fn an_abstract_socket_outside_cannot_be_reached() {
         "--read-dir",
         "/usr",
         "--",
-        "python3",
+        PYTHON,
         "-c",
         client,
         &name,
@@ -318,7 +318,7 @@ fn with_no_port_granted_tcp_is_refused_both_ways() {
         "--read-dir",
         "/usr",
         "--",
-        "python3",
+        PYTHON,
         "-c",
         "import socket; socket.socket().bind(('127.0.0.1', 0))",
     ]);
@@ -470,11 +470,11 @@ fn a_unix_socket_is_reachable_only_beneath_a_write_dir() {
     let path = path.to_str().unwrap();
     let grants = ["--exec-dir", "/usr", "--read-dir", "/usr"];
 
-    let refused = fence(&[&grants[..], &["--", "python3", "-c", client, path]].concat());
+    let refused = fence(&[&grants[..], &["--", PYTHON, "-c", client, path]].concat());
     let granted = fence(
         &[
             &grants[..],
-            &["--write-dir", dir_path, "--", "python3", "-c", client, path],
+            &["--write-dir", dir_path, "--", PYTHON, "-c", client, path],
         ]
         .concat(),
     );

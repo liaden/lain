@@ -6,7 +6,7 @@
 
 pub mod common;
 
-use common::{FENCE, skipped, text};
+use common::{FENCE, PYTHON, skipped, text};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Seek, Write};
 use std::os::unix::net::UnixListener;
@@ -289,7 +289,7 @@ fn the_command_cannot_wait_on_the_forwarder() {
     let any_child = forwarded(
         &server.socket,
         &[
-            "python3",
+            PYTHON,
             "-I",
             "-c",
             "import os\ntry:\n    os.wait()\nexcept ChildProcessError:\n    print('no child')",
@@ -386,7 +386,7 @@ fn the_relay_still_reaches_its_socket_under_no_unix_sockets() {
     let out = Bounded::spawn(forwarded_command(
         &["--no-unix-sockets"],
         &server.socket,
-        &["python3", "-I", "-c", THROUGH_THE_RELAY],
+        &[PYTHON, "-I", "-c", THROUGH_THE_RELAY],
     ))
     .finish(DEADLINE);
 

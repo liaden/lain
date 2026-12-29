@@ -4,6 +4,10 @@ use std::process::{Command, Output};
 
 pub const FENCE: &str = env!("CARGO_BIN_EXE_lain-fence");
 
+/// The fence grants `/usr` and not a home directory, so the interpreter is named there: PATH can
+/// find a python3, or a version manager's shim for one, that the fence cannot read.
+pub const PYTHON: &str = "/usr/bin/python3";
+
 pub fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
@@ -24,8 +28,8 @@ pub fn cannot_run(what: &str) -> bool {
             "Landlock is not an active LSM, so the fence refuses to run anything",
         );
     }
-    if Command::new("python3").arg("-c").arg("1").output().is_err() {
-        return skipped(what, "python3 is not on PATH");
+    if Command::new(PYTHON).arg("-c").arg("1").output().is_err() {
+        return skipped(what, "there is no /usr/bin/python3");
     }
     false
 }

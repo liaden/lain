@@ -5,7 +5,7 @@
 
 pub mod common;
 
-use common::{FENCE, refused_with, skipped, text};
+use common::{FENCE, PYTHON, refused_with, skipped, text};
 use std::fs;
 use std::process::{Command, Output};
 
@@ -77,7 +77,7 @@ fn fenced_in_private_netns(fence_flags: &[&str], kind: &str) -> Output {
         .arg(FENCE)
         .args(fence_flags)
         .args(GRANTS)
-        .args(["--", "python3", "-I", "-c", PROBE, kind])
+        .args(["--", PYTHON, "-I", "-c", PROBE, kind])
         .env("LC_ALL", "C")
         .output()
         .expect("spawn bwrap")
