@@ -635,6 +635,29 @@ aren't kept twice.
 - `Chores::Queue` has a move besides claim and finish, for example releasing a stale claim. Read `chores/queue.rb`
   in full before declaring the table.
 
+### F1: Wait for the chat's stderr before the never-binds stall is asserted          [risk: low]
+
+**Depends on:** none (added during the run: a repeat flake in T4's landing hook)
+**Files:** `spec/lain/seams/input_pane_socket_spec.rb`, `docs/devs/toolchain-traps.md` (retire the name)
+**Shared-file wiring:** none
+**Reachable from:** the spec suite.
+
+"a chat fed by an input pane fails a chat that never binds with the stage it was in and the chat's stderr, not the
+watchdog" gives the chat 0.5 s, then expects the `Stalled` message to carry the chat's stderr. Under suite load the chat
+has not yet written "no socket yet" when the 0.5 s ends, so the message holds an empty stderr. It went red in a CLI
+placement landing hook (recorded 2026-12-28) and again in T4's, at seed 4096, green alone each time.
+
+```gherkin
+Scenario: the stall is asserted only once the chat has said why
+  Given a chat that writes "no socket yet" to stderr and never binds
+  When the spec waits until the chat's stderr holds that line, then awaits the bound stage briefly
+  Then it raises Stalled naming "bound" and carrying "no socket yet", whatever the load
+```
+Spec file: `spec/lain/seams/input_pane_socket_spec.rb`
+
+No wall-clock threshold is loosened: the wait that can lose the race becomes a wait on the chat's own output. The
+example moves from the known-flake list to the retired list in `docs/devs/toolchain-traps.md`, with the fix.
+
 ## Integration checks
 
 - `bundle exec rake pspec` under the suite lock, with the example count compared against the count before T1.
@@ -667,3 +690,47 @@ aren't kept twice.
 - No path needs user approval.
 
 ### Events
+- 08:03 | T1 | started | cut at 9bdf8511e (opus)
+- 08:10 | T1 | implemented (load-error red / 12 green, ratchets 1267 green); doc wiring applied; review started (opus, high)
+- 08:15 | T1 | review APPROVE-WITH-FIXES (DSL drops dup events, if:, hooks silently -> ruled refuse; 5 mutants survive; error classes; gemspec reason); fix round 1 sent
+- 08:18 | T1 | fix round 1 done (28 ex, 13 red -> 0); doc wiring revised; second review started
+- 08:20 | T1 | second review APPROVE-WITH-FIXES, mechanical only (state meta, event option allowlist, scope-reset pin, event_for pin, nested state, doc list); fix round 2 sent
+- 08:25 | T1 | fix round 2 verified by main (R7 and M7 mutants now red, 11 and 1); landing
+- 08:28 | T1 | landed | e241fa2b5
+- 08:29 | T1 | landed e241fa2b5 (suite green)
+- 08:29 | T2 | started | cut at e241fa2b5
+- 08:29 | T7 | started | cut at e241fa2b5
+- 08:29 | T8 | started | cut at e241fa2b5
+- 08:32 | T8 | implemented (queue_spec 36 red 2, item_moves load error / 1440 green, e2e 3 green); doc wiring applied; review started (medium)
+- 08:35 | T7 | implemented (scribe_spec 16 red 1, issue_moves load error / 4143 green); doc wiring applied; review started (opus, high)
+- 08:36 | T8 | review APPROVE (departure to found.state ruled correct); nits 1-3 sent; nit 4 (IllegalMove names nil event as an edge check, T1 file) deferred
+- 08:38 | T8 | fix round verified by main (live? and initial mutants red); landing
+- 08:40 | T2 | implemented (spawn_moves load error, spawn_lifecycle 31 red 1 / 2170 green; box replay 327/26/1, 0 illegal); doc wiring applied; review held until T8 landing ends
+- 08:48 | T8 | landed | a3237abf7
+- 08:48 | T8 | landed a3237abf7 (suite green)
+- 08:48 | T2 | review started (opus, high)
+- 08:49 | T7 | review APPROVE-WITH-FIXES (QaGate in-flight release is the land edge, comment it; real-scribe QaGate example added to qa_gate_spec, scope addition ruled by main); fix round sent
+- 08:54 | T7 | fix round 1 done (qa_gate example red under no-land mutant 22/1); doc line wired at landing; landing
+- 08:59 | T7 | landed | 44db2b016
+- 08:59 | T7 | landed 44db2b016 (suite green)
+- 09:02 | T2 | review APPROVE-WITH-FIXES (one_shot swallows writer errors, kind guard unpinned, WHAT comments, note shape, BY_MARK name); stop 2 ruled: no edge, T6 uses rev_pause_race after_landing as its red; finding 5 (double event_of) deferred to T4; fix round sent
+- 09:06 | T2 | fix round 1 done (3 new examples red then green, 2173 green); landing with main-side doc wiring
+- 09:10 | T2 | landed | 8507486b9
+- 09:10 | T2 | landed 8507486b9 (suite green)
+- 09:10 | T3 | started | cut at 8507486b9
+- 09:10 | T4 | started | cut at 8507486b9
+- 09:10 | T6 | started | cut at 8507486b9
+- 09:18 | T3 | implemented (law red under stubbed helper 5/1, reader mutant 5/2; 1287 green); review started (medium)
+- 09:19 | T4 | implemented (4 specs 132 red 7 / 2297 green; box 12 files 0 illegal; appended pair raises with path); review started (opus, high)
+- 09:20 | T6 | implemented (actor_spec 45 red 2: ceiling launched,stopped; pause race stopped,paused / 3386 green); review started (opus, high)
+- 09:22 | T3 | review APPROVE-WITH-FIXES (SHAPES name inverted, 2 WHAT comments, written/stopped names); 17 reader mutants all red; no red-before-code possible for a spec-only card, ruled acceptable; fix round sent
+- 09:23 | T3 | fix round verified (renames, 5 green); landing
+- 09:30 | T3 | landed | 6cd470776
+- 09:30 | T3 | landed 6cd470776 (suite green)
+- 09:37 | T6 | review APPROVE-WITH-FIXES; ruled: stop re-writes an unlanded failed mark (no table move), actor internals private; turn-after-stop ordering pinned; comments; fix round 1 sent (second review owed)
+- 09:38 | T4 | review APPROVE (11 mutants killed; real CLI exits 1 naming the file; box 0 illegal); ruled: drop seen for owners, derive ENDED, rename helper; strict kept; fix round sent
+- 09:40 | T4 | fix round verified (seen dropped, ENDED derived; mutants red 21/1 and 21/3); landing
+- 09:48 | T4 | landing hook red: input_pane_socket_spec 'fails a chat that never binds...' (seed 4096; 47466 ex, 1 failure); repeat of the known flake (toolchain-traps.md); green alone at seed; F1 queued (0.5s wall-clock wait, against the no-wall-clock ruling); re-landing
+- 09:56 | T4 | 2nd landing hook red: 62_approval_spec 'does not let the first empty's clock close the window...' (seed 32448); green alone; 3/3 green on base and on card tree; new name, recorded; re-landing
+- 09:59 | T4 | landed | a20d6090f
+- 09:59 | T4 | landed a20d6090f (suite green)
