@@ -2088,6 +2088,23 @@ free and byte-diffable), `live_replay.rb` (re-run against the API), `variance.rb
 identity over a shared Store, so N branches start from the same immutable node and it is the
 divergence, not the fork, that costs anything.
 
+## Lifecycle tables
+
+A lifecycle whose legal moves used to live in hand-written guards is declared with the `workflow` gem's DSL and
+run as a `Lain::TransitionTable` (`lib/lain/transition_table.rb`). `TransitionTable.declare(initial:)` reads the
+gem's `Workflow::Specification` once and keeps only a frozen hash of each state's events and targets, so the
+table is Ractor-shareable and `move(state, event)` is a pure lookup. An illegal move or a missing edge raises
+`TransitionTable::IllegalMove`, naming the subject, the state, the event or target, and where it was read.
+
+A table carries no guards, effects or callbacks, and the gem keeps or drops several shapes without a word, so
+declaring refuses each of these with an `ArgumentError` naming what was refused: no block; an `initial:` that is
+not declared; a state declared twice; a state declared inside another state's block; a state given meta, either
+the positional hash or `meta:`; an event declared outside a state; the same event twice in 1 state; an event
+whose target is an undeclared state; an event without exactly 1 of `transitions_to:` or `transition_to:`; an
+event with any other option, `if:`, `meta:` and unknown keys alike; an event with a block; and `on_entry`,
+`on_exit`, `before_transition`, `after_transition`, `on_transition` and `on_error`. `Agent` stays on
+`state_machines`.
+
 ## The algebra: laws as architecture
 
 The bench's whole premise is "swap a strategy, run both, compare". Swapping is only meaningful

@@ -119,6 +119,12 @@ Gem::Specification.new do |spec|
   spec.add_dependency "tty-color", "~> 0.6"
   spec.add_dependency "tty-cursor", "~> 0.7"
   spec.add_dependency "tty-screen", "~> 0.8"
+  # Declares the lifecycle tables TransitionTable freezes. Not state_machines: it
+  # silently reads an unknown option such as effects: as extra states. Pinned to a
+  # patch series because TransitionTable builds Workflow::Specification standalone,
+  # which the gem does not document, and spec/lain/transition_table_spec.rb fails if
+  # a release changes it.
+  spec.add_dependency "workflow", "~> 3.1.1"
   # The code loader. Already in the bundle transitively -- ActiveSupport is
   # built on it -- and declared for the same reason msgpack is: lib/lain.rb
   # requires it directly, and a transitive dependency is one upstream refactor
