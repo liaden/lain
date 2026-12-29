@@ -246,6 +246,16 @@ RSpec.describe Lain::StatusFeed::SpawnLifecycle do
     end
   end
 
+  describe "#mark" do
+    it "answers each known mark as a Symbol, and nil for none or an unknown one" do
+      bodies = [*described_class::MARKS.map { { "lifecycle" => _1 } }, { "text" => "hi" },
+                { "lifecycle" => "meandering" }]
+
+      expect(bodies.map { |body| described_class.from_body(body).mark })
+        .to eq([:launched, :settled, :paused, :stopped, :failed, nil, nil])
+    end
+  end
+
   describe ".from_body" do
     it "reads a raw body Hash" do
       lifecycle = described_class.from_body({ "lifecycle" => "failed" })

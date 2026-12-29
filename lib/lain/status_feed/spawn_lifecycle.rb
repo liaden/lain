@@ -70,6 +70,9 @@ module Lain
         freeze
       end
 
+      # @return [Symbol, nil] the record's mark, nil for none or one outside {MARKS}
+      def mark = @mark&.to_sym
+
       # `"settled"` is deliberately excluded: an actor writes it on EVERY
       # turn it answers back to its parent, not only its last, so treating it
       # as terminal would retire a long-lived actor on its first reply -- the

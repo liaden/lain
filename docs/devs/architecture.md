@@ -2105,6 +2105,10 @@ event with any other option, `if:`, `meta:` and unknown keys alike; an event wit
 `on_exit`, `before_transition`, `after_transition`, `on_transition` and `on_error`. `Agent` stays on
 `state_machines`.
 
+The spawn's table is `Tools::Subagent::SpawnMoves::TABLE` (`lib/lain/tools/subagent/spawn_moves.rb`): a `:spawn`
+starts at `launched`, and each lifecycle `:message` citing it among its `causal_parents` is 1 move (`settled`,
+`answered`, `stopped`, `limited`, `raised`); an `ending_not_recorded` moves nothing.
+
 `Epic::IssueMoves::TABLE` (`lib/lain/epic/issue_moves.rb`) holds an issue's 4 moves: `Epic::Scribe#issue_moved` asks
 it before writing, and `Epic::Progress.fold` does not. The QA gate releases a checkpoint from either live status, so
 its in-flight release is the `land` edge, and only the from and to pair is journaled.
