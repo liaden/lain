@@ -126,14 +126,14 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
 
     context "when the lease reads what its journal carried" do
       let(:journal) do
-        Lain::Journal.new(io: StringIO.new).tap { _1.observe(Lain::CLI::ToolGuard::LEASES) }
+        Lain::Journal.new(io: StringIO.new).tap { _1.observe(Lain::Approval::ToolGuard::LEASES) }
       end
       let(:lease) { Lain::WorkerEnv.new(cwd: checkout, env: {}, checkout:) }
 
       def ruling(command)
-        fresh = Lain::CLI::ToolGuard::LEASES.for(lease)
+        fresh = Lain::Approval::ToolGuard::LEASES.for(lease)
         confined = Lain::Sensitivity::Policy::Null.instance.confined(Lain::Sensitivity::Bounds.of(writes: [checkout]))
-        policy = Lain::CLI::ToolGuard::LeasedPolicy.new(
+        policy = Lain::Approval::ToolGuard::LeasedPolicy.new(
           sensitivity: confined, lease: checkout, fresh:,
           resolver: Lain::Shell::Executable::Resolver.new(root: checkout, fresh:)
         )
@@ -143,7 +143,7 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       end
 
       it "lets git run over a config the box made and vetted, and refuses it as a script" do
-        Lain::CLI::ToolGuard::LEASES.for(lease)
+        Lain::Approval::ToolGuard::LEASES.for(lease)
         run(plant)
 
         expect([ruling("git -C sub status"), ruling("sh sub/.git/config")])

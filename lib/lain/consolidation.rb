@@ -17,7 +17,7 @@ module Lain
   # recorder unguarded -- and a memory, once indexed, replays into every future
   # context with no un-indexing it. This class therefore builds the clerk's OWN
   # dispatch chain over the stack a run with no chat builds for itself
-  # ({CLI::ToolGuard.detached}, as {CLI::Improve} does): the write refusal, and a
+  # ({Approval::ToolGuard.detached}, as {CLI::Improve} does): the write refusal, and a
   # credential region in a file the clerk reads left masked because nobody is at
   # a surface to release it. A refusal is contained -- the clerk's loop continues
   # on the error result, and so does the pass onto the next lineage.
@@ -189,9 +189,9 @@ module Lain
     # guard holds the Null filter, matching the gate it has -- none.
     def guard_stack = detached_guard.call(WorkerEnv.default)
 
-    # {CLI::ToolGuard.detached} builds a BOARD, and says it is built ONCE: a pass
+    # {Approval::ToolGuard.detached} builds a BOARD, and says it is built ONCE: a pass
     # over N lineages is one run, however many clerks it spawns.
-    def detached_guard = @detached_guard ||= CLI::ToolGuard.detached(journal: @journal)
+    def detached_guard = @detached_guard ||= Approval::ToolGuard.detached(journal: @journal)
 
     # The union the role attenuates FROM: it must hold every tool the clerk's
     # `only`-set names, or {Toolset#only} fails loudly. Both memory tools share the
@@ -250,7 +250,7 @@ module Lain
       # A release put real bytes on the record for the model of the session
       # that asked for it. This pass is a SECOND reader, out of chat, and
       # nobody is at a surface to release anything to it -- so every region the
-      # detector finds is withheld, the answer {CLI::ToolGuard::Unreleased}
+      # detector finds is withheld, the answer {Approval::ToolGuard::Unreleased}
       # already gives the clerk's own tool phase.
       #
       # Only the record's own bytes go through it. The frame around them is

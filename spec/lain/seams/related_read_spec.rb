@@ -48,7 +48,7 @@ RSpec.describe "A read under a related directory", :seam do
     ).bind_session(session)
   end
 
-  def stack = Lain::CLI::ToolGuard.stack(chronicle, board).to_a
+  def stack = Lain::Approval::ToolGuard.stack(chronicle, board).to_a
 
   def note(under) = File.join(@home, "dev", under, "notes.md").tap { File.write(_1, "API_KEY=#{api_key}\n") }
 

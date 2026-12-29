@@ -592,7 +592,7 @@ module Lain
         # a frozen `Data` built ONCE, here, while the run's {Switchboard} does
         # not exist yet: the board requires the base `toolset:` that {#build}
         # RETURNS, so asking for it here is a construction cycle. The tool guard
-        # ({CLI::ToolGuard::Spawned}) reads it once per child, as the child is
+        # ({Approval::ToolGuard::Spawned}) reads it once per child, as the child is
         # built, gate included -- so a `/mode` flip reaches the child's next
         # gated call through the policy switch it already holds.
         #
@@ -626,7 +626,7 @@ module Lain
                                           attachments: @attachments, middleware:,
                                           twins: Lain::Tools::Subagent::Lineage::Twins.new,
                                           supervisor:, observer: chronicle.observer, askers:,
-                                          scope: CLI::ToolGuard::BoardScope.new(board: switchboard),
+                                          scope: Approval::ToolGuard::BoardScope.new(board: switchboard),
                                           isolation: spawn_leases_over(isolation, handback),
                                           before_effect: Lain::Agent::SnapshotSlot.before_effect(
                                             -> { switchboard.call.snapshots }
@@ -635,7 +635,7 @@ module Lain
 
         def spawn_leases_over(isolation, handback)
           @spawn_leases = Isolation::Leases.new(backend: isolation, handoff: handback.handoff, sync: handback.sync,
-                                                units: @units, before_restore: ToolGuard::LEASES.method(:start))
+                                                units: @units, before_restore: Approval::ToolGuard::LEASES.method(:start))
         end
 
         # The stack {Wiring#backing} mounts in the parent's tool phase, built again
@@ -651,7 +651,7 @@ module Lain
         # do. It cannot be, because the child's gate comes from the builder that
         # makes the parent's, over the same board.
         def guard(chronicle, switchboard)
-          ToolGuard::Spawned.new(chronicle:, board: switchboard)
+          Approval::ToolGuard::Spawned.new(chronicle:, board: switchboard)
         end
 
         # One seam serves every role: role, policy and persona are chosen PER
@@ -724,7 +724,7 @@ module Lain
         end
 
         # Its kept lease names a checkout, so its own stack holds it there
-        # ({ToolGuard.child_stack}): outside plan the board confines nothing.
+        # ({Approval::ToolGuard.child_stack}): outside plan the board confines nothing.
         # Related directories are read off the board when a child is spawned,
         # since the board is built after this toolset.
         def research_leases
@@ -809,7 +809,7 @@ module Lain
         # lane, and a self-sync onto the issue's branch, which is the base the
         # children are cut from.
         def issue_leases(isolation, handoff, lane)
-          Lain::Isolation::Leases.new(backend: isolation, handoff:, before_restore: ToolGuard::LEASES.method(:start),
+          Lain::Isolation::Leases.new(backend: isolation, handoff:, before_restore: Approval::ToolGuard::LEASES.method(:start),
                                       sync: Lain::Isolation::SelfSync.new(base: isolation.base),
                                       lane: Lain::Isolation::Leases::Lane.named(lane), units: @units)
         end

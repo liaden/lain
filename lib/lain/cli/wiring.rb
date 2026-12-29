@@ -121,7 +121,7 @@ module Lain
         #   reached. The two postures that DO reach the tool are exactly the
         #   two that skip the ladder: `/mode bypass`, whose gate policy is
         #   {Middleware::Gate::ApproveAll}, and a child of a run with no chat,
-        #   whose gate {CLI::ToolGuard.detached} builds over the same class.
+        #   whose gate {Approval::ToolGuard.detached} builds over the same class.
         #
         #   NOT a defect this card may fix: what a deny should MEAN at the tool
         #   -- refuse outright, or run as a term anyway -- is a design question
@@ -636,11 +636,11 @@ module Lain
       # hands over is memoized in {Backend}, which is loud about a differing
       # rebind ({Backend::Rebound}); the mount is a pure assembler over those,
       # so a memo here would only add a second place for a stale collaborator
-      # to hide. `board:` reaches {ToolGuard}, which builds the whole tool stack
+      # to hide. `board:` reaches {Approval::ToolGuard}, which builds the whole tool stack
       # over the board's one set of inputs -- so this agent releases into the
       # run's one region ledger, and its gate asks the run's one policy, rather
       # than a second nobody reads. The stack's order is a security posture,
-      # and {ToolGuard} is where it is stated.
+      # and {Approval::ToolGuard} is where it is stated.
       def backing(backend, channel, timeline, board:)
         provider = spooled_provider(backend, channel:)
         journal_degradation(backend.context, provider, journal: chronicle.record_journal)
@@ -659,7 +659,7 @@ module Lain
         # `turn_landed` is the chat agent's alone, because a child shares the response log its provider spools into.
         { provider:, context_window: window, turn_landed: -> { chronicle.turn_landed },
           accounting: books(telemetry, backend),
-          instrumentation: telemetry.with(tool_middleware: ToolGuard.stack(chronicle, board),
+          instrumentation: telemetry.with(tool_middleware: Approval::ToolGuard.stack(chronicle, board),
                                           turn_middleware: turn_phase(timeline, window, backend.middleware),
                                           model_middleware: model_phase(telemetry, backend.middleware)) }
       end

@@ -85,7 +85,7 @@ module Lain
         # A judge's yes would vouch for what nobody read, so a call whose stages cannot be read is held with
         # the loops; a short quoted heredoc script is the one exception, since the judge is shown its body whole.
         #
-        # @param runs [CLI::ToolGuard::WrittenRuns::Runs] what the call would execute that the run wrote
+        # @param runs [ToolGuard::WrittenRuns::Runs] what the call would execute that the run wrote
         # @param unreadable [Boolean] whether a call whose stages cannot be read is held
         # @return [Unweighable, nil] why the call is held; nil when nothing it runs was written
         def self.of(runs, unreadable: false)
@@ -97,7 +97,7 @@ module Lain
           Unweighable.new(reason: :written, details: runs.paths) if runs.paths.any?
         end
 
-        # @param written [#call] `(effect, context) -> CLI::ToolGuard::WrittenRuns::Runs`, what the call would
+        # @param written [#call] `(effect, context) -> ToolGuard::WrittenRuns::Runs`, what the call would
         #   execute that the run wrote
         def initialize(written)
           @written = written

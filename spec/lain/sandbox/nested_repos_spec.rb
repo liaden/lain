@@ -867,7 +867,7 @@ RSpec.describe Lain::Sandbox::NestedRepos do
       fresh = Lain::Shell::Executable::Fresh.new(start: Time.now - 60, written: [], vetted:,
                                                  stat: Lain::Shell::Executable::Stat.new)
       confined = Lain::Sensitivity::Policy::Null.instance.confined(Lain::Sensitivity::Bounds.of(writes: [made]))
-      policy = Lain::CLI::ToolGuard::LeasedPolicy.new(
+      policy = Lain::Approval::ToolGuard::LeasedPolicy.new(
         sensitivity: confined, lease: made, fresh:, resolver: Lain::Shell::Executable::Resolver.new(root: made, fresh:)
       )
       call = Lain::Effect::ToolCall.new(tool_use_id: "tu_1", name: "bash", input: { command: })

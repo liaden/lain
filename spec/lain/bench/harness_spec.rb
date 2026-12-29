@@ -87,7 +87,7 @@ RSpec.describe Lain::Bench::Harness do
     # own answer rather than against a list retyped here, which is the only
     # assertion a later tightening of `detached` cannot drift away from.
     it "guards a bench run exactly as an unchatted production run is guarded" do
-      production = Lain::CLI::ToolGuard.detached(journal:).call(worker_env)
+      production = Lain::Approval::ToolGuard.detached(journal:).call(worker_env)
 
       expect(wiring.tool_middleware.to_a.map(&:class)).to eq(production.to_a.map(&:class))
     end

@@ -10,7 +10,7 @@ module SpecNulls
   # An INSTANCE, so a spec's `switchboard:` stays the `-> { NoSwitchboard }`
   # thunk the live wiring's shape demands.
   NoSwitchboard = Class.new do
-    # The one value {Lain::CLI::ToolGuard} reads. One ledger, for
+    # The one value {Lain::Approval::ToolGuard} reads. One ledger, for
     # {Lain::CLI::Switchboard}'s reason; no queue, which the guard reads as a
     # run nobody attends -- every region is released, byte-for-byte what a
     # child read before children were guarded; no path policy and no test
@@ -21,7 +21,7 @@ module SpecNulls
 
     def initialize
       super
-      @guard_inputs = Lain::CLI::ToolGuard::Inputs.new(
+      @guard_inputs = Lain::Approval::ToolGuard::Inputs.new(
         ledger: Lain::Sensitivity::Ledger.new, approvals: nil,
         sensitivity: Lain::Sensitivity::Policy::Null.instance,
         test_layout: Lain::Middleware::GuardTestLayout::Run.undeclared,

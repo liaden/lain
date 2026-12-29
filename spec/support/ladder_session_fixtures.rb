@@ -6,7 +6,7 @@ require_relative "tripwire_replay_fixtures"
 
 # The session files under spec/fixtures/sessions/approval_replay, and how they were made: each
 # gated call was ruled by the stack a chat builds -- {Lain::CLI::Switchboard.for} and
-# {Lain::CLI::ToolGuard.stack}, wired here -- with a
+# {Lain::Approval::ToolGuard.stack}, wired here -- with a
 # scripted human and judge and a mock interpreter answering each call's scripted output. The
 # bytes are what the record writers produce, so a writer that changes shape makes the committed
 # files stale, and the journals spec says so. Regenerate them, with every other session
@@ -177,9 +177,9 @@ module LadderSessionFixtures
   end
 
   def guards(call, chronicle, board, worker_env)
-    return Lain::CLI::ToolGuard.child_stack(chronicle, board, worker_env) if call.child?
+    return Lain::Approval::ToolGuard.child_stack(chronicle, board, worker_env) if call.child?
 
-    Lain::CLI::ToolGuard.stack(chronicle, board)
+    Lain::Approval::ToolGuard.stack(chronicle, board)
   end
 
   # The one `exec` record a bash call journals, stamped with the id its runner will mint for the call.

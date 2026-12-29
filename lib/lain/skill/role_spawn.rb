@@ -130,7 +130,7 @@ module Lain
       end
 
       # This spawn, its children built through the seam guard's never-parking
-      # copy ({CLI::ToolGuard::NeverParking}): what a spawner that waits on its
+      # copy ({Approval::ToolGuard::NeverParking}): what a spawner that waits on its
       # child spawns through, because it waits with its own call parked.
       # It reads no parent's cuts: a judge spawns :fresh. It leases no
       # checkout, because a read-only child has nothing to keep apart. A

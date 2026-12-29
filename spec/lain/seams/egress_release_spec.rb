@@ -63,7 +63,7 @@ RSpec.describe "A released secret reaching the egress guard", :seam do
   def attached(backend) = backend.tap { _1.attach(board, Lain::Channel.new) }
 
   def dispatch(path)
-    stack = Lain::CLI::ToolGuard.stack(chronicle, board)
+    stack = Lain::Approval::ToolGuard.stack(chronicle, board)
     dispatch_call("read_file", { "path" => path }, toolset: board.toolset, layers: stack.to_a, context: session)
   end
 

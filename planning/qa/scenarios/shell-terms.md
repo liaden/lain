@@ -366,7 +366,7 @@ shell* axis and is a design question, not a patch. **File it only if a session w
 behind it reaches the tool at all**, which it must not: the triage rung denies first (§2), and
 since round 18 it denies under `/mode bypass` as well. The one arm that *does* reach the tool with
 no ladder above it is an agent in a run with **no chat** — a bench arm, `lain improve`, `lain
-consolidate`, or a child one of them spawns — whose stack `CLI::ToolGuard.detached` builds with a
+consolidate`, or a child one of them spawns — whose stack `Approval::ToolGuard.detached` builds with a
 gate over `Middleware::Gate::ApproveAll`, because nobody is at a surface to answer (a chat's own
 children are gated over the parent's board). If you can make an attended session run an excluded
 program, that is a real and serious finding.
@@ -772,7 +772,7 @@ Round 26 had no Anthropic key. A local reduction over the round's driver-chosen 
   `cat` is documented scope today, not a finding.**
 - **`Exec::Core` and the lain-core daemon.** Removed (`6c25ea68`); nothing to cover.
 - **An agent with no chat to ask.** An agent in a run with no chat — a bench arm, `lain improve`,
-  `lain consolidate`, or a child one of them spawns — whose stack `CLI::ToolGuard.detached` builds
+  `lain consolidate`, or a child one of them spawns — whose stack `Approval::ToolGuard.detached` builds
   with a gate over `Middleware::Gate::ApproveAll`, is the one arm that reaches the tool with no
   ladder, and driving it belongs with
   [`subagents-and-backends.md`](subagents-and-backends.md), which owns actor mode and the

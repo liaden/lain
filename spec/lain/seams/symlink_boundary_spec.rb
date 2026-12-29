@@ -53,7 +53,7 @@ RSpec.describe "A symlink is judged where it lands", :seam do
     ).bind_session(session)
   end
 
-  def stack = Lain::CLI::ToolGuard.stack(chronicle, board).to_a
+  def stack = Lain::Approval::ToolGuard.stack(chronicle, board).to_a
 
   def dispatch(name, input) = dispatch_call(name, input, toolset:, layers: stack, context: session)
 

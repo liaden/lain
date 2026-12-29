@@ -49,7 +49,7 @@ RSpec.describe "A judge-approved git log over a secret in history", :seam do
 
   def run(command)
     dispatch_call("bash", { "command" => command }, toolset: board.toolset,
-                                                    layers: Lain::CLI::ToolGuard.stack(chronicle, board).to_a,
+                                                    layers: Lain::Approval::ToolGuard.stack(chronicle, board).to_a,
                                                     context: session)
   end
 

@@ -445,8 +445,9 @@ RSpec.describe Lain::Middleware::RefuseSecretWrites do
     let(:toolset) { Lain::Toolset.new([Lain::Tools::MemoryWrite.new(recorder:, author: Lain::Memory::Author.chat)]) }
     let(:records) { [] }
     let(:layers) do
-      detached = Lain::CLI::ToolGuard.detached(journal: records)
-      Lain::CLI::ToolGuard.layered(detached.chronicle, detached.guard_inputs, [], detached.guard_inputs.policy).to_a
+      detached = Lain::Approval::ToolGuard.detached(journal: records)
+      Lain::Approval::ToolGuard.layered(detached.chronicle, detached.guard_inputs, [],
+                                        detached.guard_inputs.policy).to_a
     end
 
     def stored(body)

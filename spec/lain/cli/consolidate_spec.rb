@@ -462,7 +462,7 @@ RSpec.describe Lain::CLI::Consolidate do
 
   # A release put real bytes on the record for THAT session's model; this pass
   # is a second reader, out of chat, with nobody at a surface to release
-  # anything -- {CLI::ToolGuard::Unreleased}'s posture, applied to the prompt
+  # anything -- {Approval::ToolGuard::Unreleased}'s posture, applied to the prompt
   # instead of to a tool result.
   describe "the scaffold is masked before any provider sees it" do
     let(:secret) { "AKIAIOSFODNN7EXAMPLE" }

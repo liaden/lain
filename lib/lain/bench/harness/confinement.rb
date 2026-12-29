@@ -96,7 +96,7 @@ module Lain
         #   read-only command through to the workspace profile and approves the rest
         def instrumentation
           lambda { |journal:, recorder:, worker_env:|
-            guard = ::Lain::CLI::ToolGuard.detached(journal:, policy_for: ladder_for(journal))
+            guard = ::Lain::Approval::ToolGuard.detached(journal:, policy_for: ladder_for(journal))
             INSTRUMENTATION.call(journal:, recorder:, worker_env:, guard:)
           }
         end

@@ -482,7 +482,7 @@ repeated 3 times is an object waiting to be named.
 A `Middleware::Stack` is one. Each layer's `#call(env, &app)` either answers the call (a refusal
 or a masked result) or passes it on through `#downstream`.
 
-An agent's tool phase is 8 such layers built in one place (`CLI::ToolGuard`), in this order:
+An agent's tool phase is 8 such layers built in one place (`Approval::ToolGuard`), in this order:
 
 1. scope confinement,
 2. the secret-write, secret-read, path-listing, test-layout and automatic-output guards,

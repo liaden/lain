@@ -10,7 +10,7 @@ require "tmpdir"
 # every path the project protects stays protected, wherever the child names it
 # from. Everything between the call and the ruling is real: a git worktree cut
 # by {Lain::Isolation::Worktree}, the board {Lain::CLI::Wiring::BoardBuild}
-# builds for a project, and the stacks {Lain::CLI::ToolGuard} assembles over it.
+# builds for a project, and the stacks {Lain::Approval::ToolGuard} assembles over it.
 # Only the interpreter is canned, so an approval is an observation rather than a
 # command that ran.
 RSpec.describe "A leased child's shell calls are judged in its own worktree", :seam do
@@ -76,8 +76,8 @@ RSpec.describe "A leased child's shell calls are judged in its own worktree", :s
     File.symlink("key.txt", File.join(checkout, "keylink"))
   end
 
-  def child = @child ||= Lain::CLI::ToolGuard.child_stack(chronicle, board, lease.worker_env)
-  def parent = Lain::CLI::ToolGuard.stack(chronicle, board)
+  def child = @child ||= Lain::Approval::ToolGuard.child_stack(chronicle, board, lease.worker_env)
+  def parent = Lain::Approval::ToolGuard.stack(chronicle, board)
   def parent_env = Lain::WorkerEnv.new(cwd: @repo, env: {})
 
   def auto! = board.mode_switch.switch(Lain::Mode.new(approval: :bypass), surface: "tty")

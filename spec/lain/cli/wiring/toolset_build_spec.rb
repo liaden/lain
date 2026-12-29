@@ -649,7 +649,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         toolset_build.role_spawn.seam.tool_middleware.call(Lain::WorkerEnv.default).to_a
       end
 
-      def parent_layers = Lain::CLI::ToolGuard.stack(chronicle, switchboard).to_a
+      def parent_layers = Lain::Approval::ToolGuard.stack(chronicle, switchboard).to_a
 
       # A gate's answer to `effect`, over the tool it names, read as whether it
       # refused -- nothing past the gate runs.
@@ -668,7 +668,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       # moment a project config differs, so "the child gates what the parent
       # gates" has to be "the child asks the parent's own object".
       # Read through the GATES each side really runs behind, not off the board
-      # twice: the parent's comes out of {CLI::ToolGuard.stack}, the child's
+      # twice: the parent's comes out of {Approval::ToolGuard.stack}, the child's
       # out of the builder its seam carries. Two paths, one object.
       it "hands a child the very sensitivity policy the parent's gate consults" do
         parent_policy = parent_layers.last.instance_variable_get(:@sensitivity)
@@ -680,7 +680,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       # The tool guard, the fourth thing a child inherits over the board: the
       # SAME stack the parent's tool phase runs, built over the SAME board, so
       # a child's read releases into the run's one ledger and parks on its one
-      # queue. Asserted by identity for {Lain::CLI::ToolGuard}'s own reason.
+      # queue. Asserted by identity for {Lain::Approval::ToolGuard}'s own reason.
       describe "the tool guard a child runs behind" do
         def child_guards = child_layers
 
@@ -689,7 +689,8 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
         end
 
         it "is the parent's tool-phase stack, guard for guard" do
-          expect(child_guards.map(&:class)).to eq(Lain::CLI::ToolGuard.stack(chronicle, switchboard).to_a.map(&:class))
+          expect(child_guards.map(&:class)).to eq(Lain::Approval::ToolGuard.stack(chronicle,
+                                                                                  switchboard).to_a.map(&:class))
         end
 
         it "releases into the board's own ledger and parks on the board's own queue" do
@@ -1897,7 +1898,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
           Lain::Sensitivity::Secrets::Source.new(child_env: Lain::Exec::ChildEnv::DEFAULT,
                                                  history: Lain::Sensitivity::HistoryLiterals::Null)
         end
-        let(:inputs) { instance_double(Lain::CLI::ToolGuard::Inputs, secrets: source) }
+        let(:inputs) { instance_double(Lain::Approval::ToolGuard::Inputs, secrets: source) }
         let(:board) { instance_double(Lain::CLI::Switchboard, approvals:, guard_inputs: inputs) }
 
         def gapped(human: Lain::Sandbox::Human.new(kind: :terminal), host_ask: false)
@@ -2179,7 +2180,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       recorder, session = wiring.run_state(nil)
       wiring.wire_agent(channel: Lain::Channel.new, recorder:, session:, backend:)
       board = wiring.instance_variable_get(:@switchboard)
-      layers = Lain::CLI::ToolGuard.stack(recording, board).to_a
+      layers = Lain::Approval::ToolGuard.stack(recording, board).to_a
 
       result = Sync do |task|
         task.with_timeout(20) do
@@ -2339,7 +2340,7 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
       bash = build_with(options, switchboard: -> { switchboard }, root: project_root, paths:, exec:, resolver:)
              .build(recorder, ask_human:).fetch("bash")
 
-      layers = Lain::CLI::ToolGuard.stack(chronicle, switchboard).to_a
+      layers = Lain::Approval::ToolGuard.stack(chronicle, switchboard).to_a
       result = Sync do |task|
         task.with_timeout(10) do
           dispatch_call("bash", { "command" => "cat README.md" }, id: "tu_prod", toolset: Lain::Toolset.new([bash]),

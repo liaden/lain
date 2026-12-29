@@ -1901,7 +1901,7 @@ module Lain
         #
         # It is a builder, `call(worker_env)`, called once per child as
         # that child is built, because a chat's stack reads a board that does
-        # not exist yet when this seam does ({CLI::ToolGuard::Spawned}), and
+        # not exist yet when this seam does ({Approval::ToolGuard::Spawned}), and
         # because a stack is mutable, so one shared between children would let
         # a `#use` on one reach them all. The environment is what tells a guard
         # where a child leased into a checkout of its own writes. Who the child

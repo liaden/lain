@@ -121,7 +121,7 @@ RSpec.describe Lain::Shell::Executable do
 
   describe "the removed trust members" do
     let(:lib) { File.expand_path("../../../lib", __dir__) }
-    let(:readers) { %w[lain/cli/tool_guard.rb lain/approval/lease_commit.rb lain/shell/executable.rb] }
+    let(:readers) { %w[lain/approval/tool_guard.rb lain/approval/lease_commit.rb lain/shell/executable.rb] }
 
     def naming(pattern)
       Dir.glob("**/*.rb", base: lib).select { File.read(File.join(lib, _1)).match?(pattern) }

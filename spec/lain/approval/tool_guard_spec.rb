@@ -37,9 +37,10 @@ class ToolGuardSpecBoard
 
   # The one value a real {Lain::CLI::Switchboard} holds, over these same slots.
   def guard_inputs
-    @guard_inputs ||= Lain::CLI::ToolGuard::Inputs.new(ledger:, approvals:, sensitivity:, test_layout:, policy:,
-                                                       policy_for:, denial: "the spec board refuses %<name>s", paths:,
-                                                       bar: Lain::Middleware::WithholdAutomaticOutput::Bar.new)
+    @guard_inputs ||= Lain::Approval::ToolGuard::Inputs.new(ledger:, approvals:, sensitivity:, test_layout:, policy:,
+                                                            policy_for:, paths:,
+                                                            denial: "the spec board refuses %<name>s",
+                                                            bar: Lain::Middleware::WithholdAutomaticOutput::Bar.new)
   end
 end
 
@@ -178,7 +179,7 @@ ToolGuardSpecBareBoard = Data.define(:guard_inputs)
 # is not -- `board.approvals || Unqueued.instance` decides whether a run asks a
 # human before sending a secret, and `board.ledger` decides whether the run has
 # one release ledger or two.
-RSpec.describe Lain::CLI::ToolGuard do
+RSpec.describe Lain::Approval::ToolGuard do
   let(:journal_io) { StringIO.new }
   let(:journal) { Lain::Journal.new(io: journal_io) }
   # Journaling, never the Null chronicle -- see {ToolGuardSpecChronicle}.
@@ -388,12 +389,12 @@ RSpec.describe Lain::CLI::ToolGuard do
     # Everything the guards are built over is ONE value on the board, so a
     # board answering nothing else is enough to build the stack from.
     it "reads every input off the board's one value" do
-      inputs = Lain::CLI::ToolGuard::Inputs.new(ledger: Lain::Sensitivity::Ledger.new, approvals: queue,
-                                                sensitivity: Lain::Sensitivity::Policy::Null.instance,
-                                                test_layout: Lain::Middleware::GuardTestLayout::Run.undeclared,
-                                                policy: ToolGuardSpecPolicy.new, policy_for: ->(_) {},
-                                                denial: "no %<name>s",
-                                                bar: Lain::Middleware::WithholdAutomaticOutput::Bar.new)
+      inputs = Lain::Approval::ToolGuard::Inputs.new(ledger: Lain::Sensitivity::Ledger.new, approvals: queue,
+                                                     sensitivity: Lain::Sensitivity::Policy::Null.instance,
+                                                     test_layout: Lain::Middleware::GuardTestLayout::Run.undeclared,
+                                                     policy: ToolGuardSpecPolicy.new, policy_for: ->(_) {},
+                                                     denial: "no %<name>s",
+                                                     bar: Lain::Middleware::WithholdAutomaticOutput::Bar.new)
       bare = Data.define(:guard_inputs).new(guard_inputs: inputs)
 
       read = described_class.stack(chronicle, bare).to_a.grep(Lain::Middleware::RedactSecretReads).first
@@ -406,11 +407,11 @@ RSpec.describe Lain::CLI::ToolGuard do
     # child its parent's policy in silence, so the member has no default.
     it "refuses inputs that name no policy for a worker" do
       expect do
-        Lain::CLI::ToolGuard::Inputs.new(ledger: Lain::Sensitivity::Ledger.new, approvals: nil,
-                                         sensitivity: Lain::Sensitivity::Policy::Null.instance,
-                                         test_layout: Lain::Middleware::GuardTestLayout::Run.undeclared,
-                                         policy: ToolGuardSpecPolicy.new, denial: "no %<name>s",
-                                         bar: Lain::Middleware::WithholdAutomaticOutput::Bar.new)
+        Lain::Approval::ToolGuard::Inputs.new(ledger: Lain::Sensitivity::Ledger.new, approvals: nil,
+                                              sensitivity: Lain::Sensitivity::Policy::Null.instance,
+                                              test_layout: Lain::Middleware::GuardTestLayout::Run.undeclared,
+                                              policy: ToolGuardSpecPolicy.new, denial: "no %<name>s",
+                                              bar: Lain::Middleware::WithholdAutomaticOutput::Bar.new)
       end.to raise_error(ArgumentError, /policy_for/)
     end
 
@@ -1167,7 +1168,7 @@ RSpec.describe Lain::CLI::ToolGuard do
 
   # What a chat's spawn seam carries: the builder over a board that does not
   # exist yet when the seam does, and the name its children are asked for.
-  describe Lain::CLI::ToolGuard::Spawned do
+  describe Lain::Approval::ToolGuard::Spawned do
     subject(:spawned) { described_class.new(chronicle:, board: -> { board }) }
 
     let(:board) { ToolGuardSpecBoard.new }
@@ -1335,7 +1336,7 @@ RSpec.describe Lain::CLI::ToolGuard do
     end
   end
 
-  describe Lain::CLI::ToolGuard::Journaled do
+  describe Lain::Approval::ToolGuard::Journaled do
     it "builds the instrumentation a journal-only run hands to Agent.new" do
       journal = RecordingChannel.new
 
@@ -1932,7 +1933,7 @@ RSpec.describe Lain::CLI::ToolGuard do
 
       expect(ruling).to have_attributes(deny?: true, final?: true)
       expect(ruling.told).to include("/work/wt", "no human")
-      expect(ruling.told).not_to include(Lain::CLI::ToolGuard::Unasked::BECAUSE)
+      expect(ruling.told).not_to include(Lain::Approval::ToolGuard::Unasked::BECAUSE)
     end
 
     it "approves a call only its tool's tier gated" do
@@ -4248,7 +4249,7 @@ RSpec.describe Lain::CLI::ToolGuard do
 end
 
 # The sandbox arm's file tools, through the board a chat builds and the stack the tool guard builds over it.
-RSpec.describe Lain::CLI::ToolGuard, "reading under the sandbox arm", :seam do
+RSpec.describe Lain::Approval::ToolGuard, "reading under the sandbox arm", :seam do
   let(:journal) { Lain::Journal.new(io: StringIO.new) }
   let(:chronicle) do
     instance_double(Lain::CLI::Chronicle, record_journal: journal,

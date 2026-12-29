@@ -92,7 +92,7 @@ RSpec.describe "Request name probe", :seam do
     backend.attach(board, Lain::Channel.new)
     Lain::Agent.new(provider: backend.provider(journal:), toolset: board.toolset, context:, session:,
                     instrumentation: Lain::Agent::Instrumentation.new(
-                      tool_middleware: Lain::CLI::ToolGuard.stack(chronicle, board)
+                      tool_middleware: Lain::Approval::ToolGuard.stack(chronicle, board)
                     ), handler:)
   end
 

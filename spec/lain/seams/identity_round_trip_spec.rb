@@ -82,14 +82,14 @@ RSpec.describe "Identity aliased on the way out and restored on the way in", :se
   end
 
   def dispatch(name, input)
-    dispatch_call(name, input, toolset: board.toolset, layers: Lain::CLI::ToolGuard.stack(chronicle, board).to_a,
+    dispatch_call(name, input, toolset: board.toolset, layers: Lain::Approval::ToolGuard.stack(chronicle, board).to_a,
                                context: session)
   end
 
   def agent
     Lain::Agent.new(provider: backend.provider(journal:), toolset: board.toolset, context:, session:,
                     instrumentation: Lain::Agent::Instrumentation.new(
-                      tool_middleware: Lain::CLI::ToolGuard.stack(chronicle, board)
+                      tool_middleware: Lain::Approval::ToolGuard.stack(chronicle, board)
                     ),
                     handler: Lain::Effect::Handler::Live.new(channel: journal))
   end

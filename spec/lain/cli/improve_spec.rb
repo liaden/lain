@@ -416,7 +416,7 @@ RSpec.describe Lain::CLI::Improve do
 
   # A release put real bytes on the record for THAT session's model. This pass
   # is a second reader, out of chat, with nobody at a surface to release
-  # anything to it -- {CLI::ToolGuard::Unreleased}'s posture, applied to the
+  # anything to it -- {Approval::ToolGuard::Unreleased}'s posture, applied to the
   # prompt instead of to a tool result. The dry surface is where a human reads
   # the scaffold, so it is masked by the same walk rather than separately.
   describe "the scaffold is masked before any provider sees it" do

@@ -3956,15 +3956,15 @@ RSpec.describe Lain::Tools::Subagent do
                                       home:, root: project)
       end
       let(:guard) do
-        inputs = Lain::CLI::ToolGuard::Inputs.new(
+        inputs = Lain::Approval::ToolGuard::Inputs.new(
           ledger: Lain::Sensitivity::Ledger.new, approvals: nil, sensitivity:,
           test_layout: Lain::Middleware::GuardTestLayout::Run.undeclared,
           policy: Lain::Middleware::Gate::ApproveAll.new,
           policy_for: ->(_worker_env) { Lain::Middleware::Gate::ApproveAll.new },
           denial: Lain::Middleware::Gate::DENIAL, bar: Lain::Middleware::WithholdAutomaticOutput::Bar.new
         )
-        Lain::CLI::ToolGuard::Detached.new(chronicle: Lain::CLI::ToolGuard::Journaled.new(journal: []),
-                                           guard_inputs: inputs)
+        Lain::Approval::ToolGuard::Detached.new(chronicle: Lain::Approval::ToolGuard::Journaled.new(journal: []),
+                                                guard_inputs: inputs)
       end
 
       before do
@@ -4459,14 +4459,14 @@ RSpec.describe Lain::Tools::Subagent do
       let(:journal_io) { StringIO.new }
       let(:queue) { Lain::Approval::Parked::Queue.new(journal: Lain::Journal.new(io: journal_io)) }
       let(:guard) do
-        inputs = Lain::CLI::ToolGuard::Inputs.new(
+        inputs = Lain::Approval::ToolGuard::Inputs.new(
           ledger: Lain::Sensitivity::Ledger.new, approvals: nil, sensitivity:,
           test_layout: Lain::Middleware::GuardTestLayout::Run.undeclared, policy: queue,
           policy_for: ->(_worker_env) { queue }, denial: Lain::Middleware::Gate::DENIAL,
           bar: Lain::Middleware::WithholdAutomaticOutput::Bar.new
         )
-        Lain::CLI::ToolGuard::Detached.new(chronicle: Lain::CLI::ToolGuard::Journaled.new(journal: []),
-                                           guard_inputs: inputs)
+        Lain::Approval::ToolGuard::Detached.new(chronicle: Lain::Approval::ToolGuard::Journaled.new(journal: []),
+                                                guard_inputs: inputs)
       end
 
       def waits = journal_records(journal_io, "park")
@@ -4561,7 +4561,7 @@ RSpec.describe Lain::Tools::Subagent do
     #
     # The examples above prove a child's gate ASKS. This proves the child's
     # stack also REFUSES outright, which is a different layer
-    # ({Middleware::Sensitivity}) built by the same {CLI::ToolGuard} from the
+    # ({Middleware::Sensitivity}) built by the same {Approval::ToolGuard} from the
     # same seam. Built for the parent alone it would reach every parent and no
     # child, so a subagent could read what its parent may not -- the same
     # inversion closed above, one axis over.

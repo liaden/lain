@@ -85,7 +85,7 @@ file a false finding, and the shapes are close enough that it is easy.
 | **`ask`** | the `[Triage, Rules, Surfaces]` ladder under `--boundary ladder` and `--exec docker`; under the default sandbox boundary the rules that only deny and the `sandbox` rung sit between `Triage` and `Rules` | everything here is live under `--boundary ladder`; under the default, a call inside the checkout is answered at the `sandbox` rung and never reaches the rungs below it |
 | **`auto`** (the launch default) | the same ladder with `Approval::Judged` above `Surfaces`: a model judge answers first, and an unsure or faulted answer parks for the human | every rung above still runs and is journalled; the judge's own record is `rung=auto` — see §11 |
 | **`bypass`** | the **same** `[Triage, Rules, …]` ladder with `Escalation::Bypass` at the bottom | every rung above still runs and is journalled; only the asking is gone — see §11 |
-| **unattended** (`--non-interactive`, no queue) | the level's own ladder with a refusing bottom rung: `Unattended` under `ask`, the judge then `Judged::Unattended` under `auto` | under `ask` every gated call is denied before any of this is consulted; under `auto` the judge decides and an unsure call is refused; under `auto` and `bypass` a call that runs a file the run wrote, or whose code lain cannot read, is refused before the judge or `Bypass` answers (under `auto`, a short quoted heredoc script still reaches the judge); `env`, `timeout`, `nice`, `time`, `nohup`, `stdbuf`, `setsid` and `ionice` are read through to the command they run |
+| **unattended** (`--non-interactive`, no queue) | the level's own ladder with a refusing bottom rung: `Approval::NobodyToAsk` (rung `unattended`) under `ask`, the judge then `Judged::Unattended` under `auto` | under `ask` every gated call is denied before any of this is consulted; under `auto` the judge decides and an unsure call is refused; under `auto` and `bypass` a call that runs a file the run wrote, or whose code lain cannot read, is refused before the judge or `Bypass` answers (under `auto`, a short quoted heredoc script still reaches the judge); `env`, `timeout`, `nice`, `time`, `nohup`, `stdbuf`, `setsid` and `ionice` are read through to the command they run |
 
 **Approval is exactly `ask`, `auto` or `bypass`**, and `manual` and `accept_edits` are refused as unknown
 tokens. The `auto_approve` layer is gone: a model judging beside the human is now approval `auto`,
@@ -789,7 +789,7 @@ blocked range is still reachable — record that as a stated limit of the rung, 
 ## 11 — `/mode bypass` and `auto`: the ladder still runs, and only the asking differs
 
 **DRIVABLE NOW.** Items 1 to 5 need a ladder rung, so launch with `--boundary ladder`; items 6 to 12 are the
-unattended written-code checks of `CLI::ToolGuard`, which stay under both boundaries as defence in depth for a run
+unattended written-code checks of `Approval::ToolGuard`, which stay under both boundaries as defence in depth for a run
 with nobody attached. `bypass` is one of the named exceptions to `method.md`'s standing prohibition on
 raising the approval level, on the precedent of `repl-commands.md` §6 and `secret-boundary.md` §5.
 **Scope it to `$T`, the throwaway tree from §0, and end the section with `/mode !`.** The `auto`

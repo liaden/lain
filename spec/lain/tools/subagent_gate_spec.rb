@@ -86,7 +86,7 @@ end
 #
 # The parent's gate arrives on the spawn {Seam} and nowhere else, as the tool
 # guard whose last layer is the gate a tier-3 call must pass. The examples below
-# build that guard with the real {CLI::ToolGuard}, so a child is gated by the
+# build that guard with the real {Approval::ToolGuard}, so a child is gated by the
 # same builder a chat's own stack comes from.
 RSpec.describe "Subagent gating" do
   in_tmpdir(:@root)
@@ -351,7 +351,7 @@ RSpec.describe "Subagent gating" do
         factory:, args: [], kwargs: {}, block: nil, at: "/spec/config.rb:1"
       )])
       board = Lain::CLI::Switchboard.new(journal:, model: "m", toolset: union, sensitivity: path_policy, middleware:)
-      guard = Lain::CLI::ToolGuard::Spawned.new(chronicle: Lain::CLI::Chronicle::Null.new, board: -> { board })
+      guard = Lain::Approval::ToolGuard::Spawned.new(chronicle: Lain::CLI::Chronicle::Null.new, board: -> { board })
       Lain::Tools::Subagent::ChildBuilder.new(
         seam: seam(provider: mock).with(tool_middleware: guard), toolset: union,
         policy: Lain::Role::Catalog[:merge_resolver].spawn_policy(posture: :handler_union),
@@ -441,7 +441,7 @@ RSpec.describe "Subagent gating" do
   #
   # Driven over a REAL board and the real spawn wiring a chat builds
   # ({CLI::Wiring::ToolsetBuild}), because what is asserted is that the parent's
-  # stack and a child's come out of the same {CLI::ToolGuard} over the same
+  # stack and a child's come out of the same {Approval::ToolGuard} over the same
   # board -- which a hand-built seam could satisfy while production did not.
   describe "the stack a chat and its children are gated by" do
     let(:chronicle) { Lain::CLI::Chronicle::Null.new }
@@ -479,7 +479,7 @@ RSpec.describe "Subagent gating" do
       end
     end
 
-    def parent_stack = Lain::CLI::ToolGuard.stack(chronicle, board)
+    def parent_stack = Lain::Approval::ToolGuard.stack(chronicle, board)
 
     def parent_dispatch(name, input, ran = [])
       dispatch_call(name, input, toolset: board.toolset, layers: parent_stack.to_a, handler: recording(ran),

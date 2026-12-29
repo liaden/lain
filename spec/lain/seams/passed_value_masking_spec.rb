@@ -46,7 +46,7 @@ RSpec.describe "a passed value's secret masked in bash output", :seam do
     recorder, session = built.run_state(nil)
     built.wire_agent(channel: Lain::Channel.new, recorder:, session:, backend:)
     board = built.instance_variable_get(:@switchboard)
-    layers = Lain::CLI::ToolGuard.stack(Lain::CLI::Chronicle::Null.new, board).to_a
+    layers = Lain::Approval::ToolGuard.stack(Lain::CLI::Chronicle::Null.new, board).to_a
     Sync do |task|
       task.with_timeout(20) do
         dispatch_call(name, input, toolset: board.toolset, layers:, context: session)

@@ -345,7 +345,7 @@ What to check, in order:
    `write_file notes.txt` inside the worktree still runs and lands there. A path the command's words do not
    reveal, such as `cd $D && ls`, is left to the approval ladder and is not refused here. A read of a project
    file by a path tool does NOT park as `outside_project`: that is false by design (round 25), because a worker
-   reads the project, its related directories and its own tree (`cli/tool_guard.rb:270-281`).
+   reads the project, its related directories and its own tree (`Approval::ToolGuard`'s bounds).
    **The only chat paths to a `dev` child are `@dev/skill` and `@dev[/skill]`.** `@dev/qa` inherits the parent's
    whole conversation (`skill/invocation.rb:29`) and the `qa` scaffold overrides step lists, so name the form you
    typed and expect the child's steps to drift from the ones you planned.

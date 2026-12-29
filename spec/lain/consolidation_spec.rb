@@ -8,7 +8,7 @@ require "tmpdir"
 # lineage's child transcript into the court-clerk scaffold, and spawns the
 # shipped `court_clerk` role once per lineage -- FRESH-ROOT (the clerk reads the
 # record, it never inherits the parent's prompt). The clerk's tools are guarded
-# by a dispatch chain THIS class builds over {CLI::ToolGuard.detached}, because
+# by a dispatch chain THIS class builds over {Approval::ToolGuard.detached}, because
 # the spawn seam supplies none.
 RSpec.describe Lain::Consolidation do
   let(:recorder) { Lain::Memory::Recorder.new }
@@ -182,7 +182,7 @@ RSpec.describe Lain::Consolidation do
   # A release put real bytes on the record for THAT session's model. This pass
   # is a second reader, out of chat, and nobody is at a surface to release
   # anything to it -- so every detected region is withheld, the fail-closed
-  # posture {CLI::ToolGuard::Unreleased} takes for the clerk's own tool phase.
+  # posture {Approval::ToolGuard::Unreleased} takes for the clerk's own tool phase.
   describe "the transcript withholds what nobody is here to release" do
     let(:secret) { "AKIAIOSFODNN7EXAMPLE" }
     let(:session) do
@@ -273,7 +273,7 @@ RSpec.describe Lain::Consolidation do
   end
 
   # The pass is DETACHED -- no chat lends it a board -- so it runs the stack such
-  # a run builds for itself ({CLI::ToolGuard.detached}), which is also what
+  # a run builds for itself ({Approval::ToolGuard.detached}), which is also what
   # {CLI::Improve} runs. Four guards, not one: the write refusal, the read mask,
   # the listing filter and the test-layout guard.
   describe "the detached stack's other three guards" do
@@ -294,7 +294,7 @@ RSpec.describe Lain::Consolidation do
     end
 
     # `"-----"` is the body that changed answer: {Tool::Input} admits it and the
-    # old NullOracle let it into the index, where the floor {CLI::ToolGuard}
+    # old NullOracle let it into the index, where the floor {Approval::ToolGuard}
     # wires declines it. A blank body was already refused, by validation.
     it "declines a body with no content, the floor the detached stack's oracle adds" do
       provider = Lain::Provider::Mock.new(responses: [
@@ -338,7 +338,7 @@ RSpec.describe Lain::Consolidation do
       expect(guard.filter).to equal(Lain::Sensitivity::Filter::Null.instance)
     end
 
-    # {CLI::ToolGuard.detached} builds a board, and a pass over N lineages is ONE
+    # {Approval::ToolGuard.detached} builds a board, and a pass over N lineages is ONE
     # run: the clerks share its region ledger and its layout run.
     it "builds one board for the whole pass, however many lineages it clerks" do
       pass = consolidation(Lain::Provider::Mock.new)

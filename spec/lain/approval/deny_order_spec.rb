@@ -7,7 +7,7 @@ require "tmpdir"
 # approval level) can loosen a refusal an earlier one made final.
 RSpec.describe "deny order" do
   let(:journal) { [] }
-  let(:chronicle) { Lain::CLI::ToolGuard.detached(journal:).chronicle }
+  let(:chronicle) { Lain::Approval::ToolGuard.detached(journal:).chronicle }
   let(:project_config) { %(approval do\n  deny_tool "write_file"\n  deny_tool "bash"\nend\n) }
   let(:user_config) { "middleware { tool { |env, &down| down.call(env) } }\n" }
   let(:denied) { Lain::Config::Builder.evaluate(project_config, path: "/p/.lain/config.rb").approval.deny_tools }
@@ -16,7 +16,7 @@ RSpec.describe "deny order" do
                                                 verbs: Lain::Config::Builder::USER_VERBS).middleware
   end
   let(:board) do
-    inputs = Lain::CLI::ToolGuard.detached(journal:).guard_inputs
+    inputs = Lain::Approval::ToolGuard.detached(journal:).guard_inputs
     Struct.new(:guard_inputs).new(inputs.with(denied_tools: denied, middleware: passing))
   end
   let(:context) { nil }
@@ -32,7 +32,7 @@ RSpec.describe "deny order" do
 
   describe "a project deny_tool against a user middleware that allows the call" do
     let(:effect) { call_of("write_file", { "path" => File.join(@dir, "out.txt"), "content" => "x" }) }
-    let(:stack) { Lain::CLI::ToolGuard.stack(chronicle, board) }
+    let(:stack) { Lain::Approval::ToolGuard.stack(chronicle, board) }
 
     it_behaves_like "a deny is never loosened"
 
@@ -47,7 +47,7 @@ RSpec.describe "deny order" do
     let(:context) { Lain::Session.new(worker_env:) }
     let(:effect) { call_of("bash", { "command" => "echo hi" }) }
     let(:stack) do
-      Lain::CLI::ToolGuard.child_stack(chronicle, board, worker_env)
+      Lain::Approval::ToolGuard.child_stack(chronicle, board, worker_env)
     end
 
     it_behaves_like "a deny is never loosened"

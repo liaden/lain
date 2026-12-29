@@ -321,7 +321,7 @@ RSpec.describe Lain::CLI::Wiring::Observers do
       lease = File.join(@real, "lease").tap { FileUtils.mkdir_p(File.join(_1, ".git")) }
       config = File.join(lease, ".git", "config").tap { File.write(_1, "[core]\n") }
       worker_env = Lain::WorkerEnv.new(cwd: lease, env: {}, checkout: lease)
-      fresh = Lain::CLI::ToolGuard::LEASES.for(worker_env)
+      fresh = Lain::Approval::ToolGuard::LEASES.for(worker_env)
       described_class.register(chronicle:, paths:, project:, resumed: nil, arms:)
       journal << Lain::Telemetry::ConfigVetted.new(path: config,
                                                    ctime: Lain::Shell::Executable::Fresh.nanoseconds(File.lstat(config).ctime))

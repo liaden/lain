@@ -3,7 +3,7 @@
 require "delegate"
 
 module Lain
-  module CLI
+  module Approval
     # The one builder of an agent's tool stack -- a chat's, each of its
     # children's, and a run's with no chat: the guards on what a tool may write,
     # read and list, then the gate that decides whether a call runs at all.
@@ -138,8 +138,8 @@ module Lain
       # its test layout run, the gate's policy, the policy a worker's gate asks
       # (`policy_for`, `worker_env -> #rule`), the sentence a refused call is
       # reported in (`%<name>s` standing for the tool), and the commands barred
-      # from automatic approval. A {Switchboard} holds one
-      # ({Switchboard#guard_inputs}); a run with no chat builds its own.
+      # from automatic approval. A {CLI::Switchboard} holds one
+      # ({CLI::Switchboard#guard_inputs}); a run with no chat builds its own.
       #
       # `policy_for` has no default: a board that forgot it would judge every
       # leased child by its parent's policy, in silence. `scope` answers
@@ -326,11 +326,11 @@ module Lain
       end
 
       # The whole ladder a judge's child's gate asks: one rung, refusing.
-      # {Switchboard::Unattended}'s shape and name, so a reader tallying
+      # {NobodyToAsk}'s shape and name, so a reader tallying
       # refusals by rung counts both as "nobody could be asked", but its own
       # reason: the chat has a human, and the record must not say otherwise.
       class Unasked
-        NAME = Switchboard::Unattended::NAME
+        NAME = NobodyToAsk::NAME
         BECAUSE = "this child cannot ask a human: the call that spawned it is waiting on its answer"
 
         def initialize = freeze
@@ -673,7 +673,7 @@ module Lain
 
       # What a bash call would execute that this run wrote, by {LeasedPolicy::WrittenCode}'s rule. A leased run
       # with no chat refuses it, and a chat nobody attends never lets its judge settle it
-      # ({Switchboard#judged}): either way no human is there to vouch for code the model just wrote.
+      # ({CLI::Switchboard#judged}): either way no human is there to vouch for code the model just wrote.
       class WrittenRuns
         # What one call would execute: the paths this run wrote, whether a stage hands an interpreter a directory
         # whose entry point cannot be told, whether a stage gives a wrapper an option or a setting that is not read,
@@ -895,7 +895,7 @@ module Lain
         def literal(raw) = ::Lain::Shell::Named::Word.literal_text(raw)
       end
 
-      # What a judge's child is told when its gate refuses, on {Switchboard#denial}'s
+      # What a judge's child is told when its gate refuses, on {CLI::Switchboard#denial}'s
       # rule: say that nobody said no and that retrying cannot help. What to do
       # instead is to report the gap, never to work around it: a judge settling
       # on evidence it never saw is the approval deny-when-unsure exists to stop.
@@ -1147,11 +1147,11 @@ module Lain
       #
       # It SNAPSHOTS the filter, as the gate's two layers snapshot the policy
       # beside it, so that agreement rests on the slot being construction-fixed:
-      # {Switchboard} exposes no writer for it and does not re-bind it. Should
+      # {CLI::Switchboard} exposes no writer for it and does not re-bind it. Should
       # it ever become re-bindable, all three have to become late together.
       def path_filter(inputs) = inputs.sensitivity.filter
 
-      # An unattended run wires NO queue ({Switchboard#approvals} is nil), and
+      # An unattended run wires NO queue ({CLI::Switchboard#approvals} is nil), and
       # the stand-in is named HERE rather than defaulted inside the middleware:
       # a `queue:` with a default is how a forgotten injection becomes silent
       # approval. With nobody to ask, {Middleware::RedactSecretReads::Unqueued}

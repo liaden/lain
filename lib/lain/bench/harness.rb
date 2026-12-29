@@ -72,7 +72,7 @@ module Lain
       # provider saw these tools" readable off the record rather than inferred;
       # and the SAME guard stack every other run with no chat behind it gets.
       #
-      # The guards are {Lain::CLI::ToolGuard.detached}'s, not a list assembled
+      # The guards are {Lain::Approval::ToolGuard.detached}'s, not a list assembled
       # here. Hand-rolling them is how a bench acquires all four tier-1 read
       # tools and one quarter of the boundary that governs them -- and CLAUDE.md
       # is explicit that those tools do not check paths themselves, precisely
@@ -109,7 +109,7 @@ module Lain
       # `guard:` is the tool-phase builder, the unconfined `detached` unless a caller brings its own.
       INSTRUMENTATION = lambda { |journal:, recorder:, worker_env:,
                                   attachments: Attachment::Store.for(root: worker_env.cwd),
-                                  guard: ::Lain::CLI::ToolGuard.detached(journal:)|
+                                  guard: ::Lain::Approval::ToolGuard.detached(journal:)|
         Agent::Instrumentation.new(
           journal: Memory::JournalMemoryRoot.new(journal:, recorder:),
           model_middleware: Middleware::Stack.new([Middleware::JournalRequests.new(journal:),

@@ -22,7 +22,7 @@ module Lain
     #
     # The improver is built here rather than spawned, and no chat lends it a
     # guard, so it runs the stack a detached run builds for itself
-    # ({ToolGuard.detached}): an `improvement_write` whose input looked like a
+    # ({Approval::ToolGuard.detached}): an `improvement_write` whose input looked like a
     # credential is refused before the durable, cross-project sink, and a
     # credential region in a file it reads stays masked, since nobody is there
     # to release it. A refusal is contained: the improver's loop continues on
@@ -142,7 +142,7 @@ module Lain
         # A release put real bytes on the record for the model of the session
         # that asked for it. This pass is a SECOND reader, out of chat, and
         # nobody is at a surface to release anything to it -- so every region
-        # the detector finds is withheld, the answer {ToolGuard::Unreleased}
+        # the detector finds is withheld, the answer {Approval::ToolGuard::Unreleased}
         # already gives the improver's own tool phase.
         #
         # Only the record's own bytes go through it. A turn digest is a
@@ -350,7 +350,7 @@ module Lain
       def fresh_root = role.spawn_policy(prefix: :fresh).prefix.base_timeline(store: Dag::Factory.store)
 
       # Refusals and masks are recorded into the pass's own journal.
-      def guard_stack(journal) = ToolGuard.detached(journal:).call(WorkerEnv.default)
+      def guard_stack(journal) = Approval::ToolGuard.detached(journal:).call(WorkerEnv.default)
 
       def role = @role ||= Role::Catalog.fetch(ROLE)
     end

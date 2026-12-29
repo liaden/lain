@@ -120,17 +120,17 @@ RSpec.describe Lain::Skill::RoleSpawn do
       end.new(asked, identities)
     end
     let(:inputs) do
-      Lain::CLI::ToolGuard::Inputs.new(ledger: Lain::Sensitivity::Ledger.new, approvals: nil,
-                                       sensitivity: Lain::Sensitivity::Policy::Null.instance,
-                                       test_layout: Lain::Middleware::GuardTestLayout::Run.undeclared,
-                                       policy:, policy_for: ->(_worker_env) { policy },
-                                       denial: Lain::Middleware::Gate::DENIAL,
-                                       bar: Lain::Middleware::WithholdAutomaticOutput::Bar.new)
+      Lain::Approval::ToolGuard::Inputs.new(ledger: Lain::Sensitivity::Ledger.new, approvals: nil,
+                                            sensitivity: Lain::Sensitivity::Policy::Null.instance,
+                                            test_layout: Lain::Middleware::GuardTestLayout::Run.undeclared,
+                                            policy:, policy_for: ->(_worker_env) { policy },
+                                            denial: Lain::Middleware::Gate::DENIAL,
+                                            bar: Lain::Middleware::WithholdAutomaticOutput::Bar.new)
     end
     let(:board) { Struct.new(:guard_inputs).new(inputs) }
     let(:spawned) do
-      Lain::CLI::ToolGuard::Spawned.new(chronicle: Lain::CLI::ToolGuard::Journaled.new(journal: Lain::Channel::Null.instance),
-                                        board: -> { board })
+      Lain::Approval::ToolGuard::Spawned.new(chronicle: Lain::Approval::ToolGuard::Journaled.new(journal: Lain::Channel::Null.instance),
+                                             board: -> { board })
     end
 
     it "names a role skill's child by its role, not as the run's subagent" do
@@ -158,7 +158,7 @@ RSpec.describe Lain::Skill::RoleSpawn do
     end
 
     it "renames a Detached builder" do
-      guard = Lain::CLI::ToolGuard.detached(journal: Lain::Channel::Null.instance)
+      guard = Lain::Approval::ToolGuard.detached(journal: Lain::Channel::Null.instance)
 
       expect(seam(provider: mock(text_response("adjudicated")), tool_middleware: guard).call(:qa, :fresh, "go").content)
         .to eq("adjudicated")
@@ -168,7 +168,7 @@ RSpec.describe Lain::Skill::RoleSpawn do
     # run with no chat, whose refusals are recorded under the child's role.
     it "names the role on a refusal through a Detached builder's never-parking copy" do
       journal_io = StringIO.new
-      guard = Lain::CLI::ToolGuard.detached(journal: Lain::Journal.new(io: journal_io))
+      guard = Lain::Approval::ToolGuard.detached(journal: Lain::Journal.new(io: journal_io))
       provider = mock(tool_response(["b1", "bash", { "command" => "make" }]), text_response("done"))
 
       Sync { seam(provider:, tool_middleware: guard).never_parking.call(:dev, :fresh, "go") }
@@ -184,7 +184,7 @@ RSpec.describe Lain::Skill::RoleSpawn do
           Lain::Isolation::Lease.new(worker_env: Lain::WorkerEnv.default, on_release: -> {})
         end
       end.new
-      guard = Lain::CLI::ToolGuard.detached(journal: Lain::Channel::Null.instance)
+      guard = Lain::Approval::ToolGuard.detached(journal: Lain::Channel::Null.instance)
 
       result = Sync do
         seam(provider: mock(text_response("ruled")), tool_middleware: guard,
@@ -432,7 +432,7 @@ RSpec.describe Lain::Skill::RoleSpawn do
       it "keeps the configured model through a never-parking copy" do
         provider = mock(text_response("done"))
 
-        guard = Lain::CLI::ToolGuard.detached(journal: Lain::Channel::Null.instance)
+        guard = Lain::Approval::ToolGuard.detached(journal: Lain::Channel::Null.instance)
         Sync { seam(provider:, roles:, tool_middleware: guard).never_parking.call(:dev, :fresh, "go") }
 
         expect(provider.last_request.model).to eq("qwen3:32b")
@@ -849,7 +849,7 @@ RSpec.describe Lain::Skill::RoleSpawn do
     it "keeps the answer it was built with through within and never_parking" do
       in_tmpdir do |dir|
         spawn = seam(provider: mock(*Array.new(4) { text_response(oversized) }), answer: spilling(dir),
-                     tool_middleware: Lain::CLI::ToolGuard.detached(journal: Lain::Channel::Null.instance))
+                     tool_middleware: Lain::Approval::ToolGuard.detached(journal: Lain::Channel::Null.instance))
 
         within = spawn.within(Lain::WorkerEnv.default).call(:dev, :fresh, "go")
         judged = Sync { spawn.never_parking.call(:dev, :fresh, "go") }

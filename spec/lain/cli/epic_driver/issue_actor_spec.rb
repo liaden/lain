@@ -493,9 +493,10 @@ RSpec.describe Lain::CLI::EpicDriver::IssueActor, :seam do
       board = Lain::CLI::Wiring::BoardBuild.for(human: Lain::Sandbox::Human.new(kind: :terminal),
                                                 chronicle:, options: {}, judge: Lain::CLI::Switchboard::DEFERRING,
                                                 model: "m", toolset:, project:, paths:)
-      Lain::CLI::ToolGuard.leased(chronicle, board.guard_inputs, Lain::WorkerEnv.new(cwd: checkout, env: {}, checkout:),
-                                  fresh: Lain::Shell::Executable::Resolver::NeverFresh,
-                                  resolver: Lain::Shell::Executable::Resolver::NULL)
+      worker_env = Lain::WorkerEnv.new(cwd: checkout, env: {}, checkout:)
+      Lain::Approval::ToolGuard.leased(chronicle, board.guard_inputs, worker_env,
+                                       fresh: Lain::Shell::Executable::Resolver::NeverFresh,
+                                       resolver: Lain::Shell::Executable::Resolver::NULL)
     end
 
     def through(stack, checkout, name, input)

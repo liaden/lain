@@ -33,7 +33,7 @@ module ToolRegistry
   # guard. It lives here and never in lib/, so no production constant means
   # "no guard": every real spawn names the guard it runs behind.
   #
-  # Not an EMPTY stack: every stack {Lain::CLI::ToolGuard} builds ends in the
+  # Not an EMPTY stack: every stack {Lain::Approval::ToolGuard} builds ends in the
   # path refusal and the gate, and a child's posture places its own refusal
   # relative to them. So "no guard" is those two layers over the Nulls a seam
   # nobody taught about a gate stands for -- nothing is sensitive, and every
@@ -60,13 +60,13 @@ module ToolRegistry
   #
   # @return [Builder]
   def self.gated(policy:, sensitivity: Lain::Sensitivity::Policy::Null.instance)
-    inputs = Lain::CLI::ToolGuard::Inputs.new(ledger: Lain::Sensitivity::Ledger.new, approvals: nil, sensitivity:,
-                                              test_layout: Lain::Middleware::GuardTestLayout::Run.undeclared,
-                                              policy:, policy_for: ->(_worker_env) { policy },
-                                              denial: Lain::Middleware::Gate::DENIAL,
-                                              bar: Lain::Middleware::WithholdAutomaticOutput::Bar.new)
-    chronicle = Lain::CLI::ToolGuard::Journaled.new(journal: Lain::Channel::Null.instance)
-    builder { |worker_env, **| Lain::CLI::ToolGuard.working(chronicle, inputs, worker_env) }
+    inputs = Lain::Approval::ToolGuard::Inputs.new(ledger: Lain::Sensitivity::Ledger.new, approvals: nil, sensitivity:,
+                                                   test_layout: Lain::Middleware::GuardTestLayout::Run.undeclared,
+                                                   policy:, policy_for: ->(_worker_env) { policy },
+                                                   denial: Lain::Middleware::Gate::DENIAL,
+                                                   bar: Lain::Middleware::WithholdAutomaticOutput::Bar.new)
+    chronicle = Lain::Approval::ToolGuard::Journaled.new(journal: Lain::Channel::Null.instance)
+    builder { |worker_env, **| Lain::Approval::ToolGuard.working(chronicle, inputs, worker_env) }
   end
 
   def self.build_subagent

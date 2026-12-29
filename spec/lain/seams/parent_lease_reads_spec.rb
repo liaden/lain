@@ -8,7 +8,7 @@ require "tmpdir"
 # An orchestrator that leased a checkout to a dev reads that checkout when the
 # dev hands back, and a second dev still cannot. Everything between the model
 # and the gate is real: the nested spawn tools, the leases, the board and the
-# guard stacks {Lain::CLI::ToolGuard} builds for each child. Only the provider
+# guard stacks {Lain::Approval::ToolGuard} builds for each child. Only the provider
 # is scripted, and the lease backend cuts plain directories.
 RSpec.describe "A parent's read of its child's lease", :seam do
   # Checkouts numbered in the order they are cut, so a script can name the
@@ -70,7 +70,7 @@ RSpec.describe "A parent's read of its child's lease", :seam do
                                .commit(role: :user, content: [{ "type" => "text", "text" => "hi" }])
     seam = Lain::Tools::Subagent::Seam.new(
       provider:, context_factory: -> { Lain::Context.new(model: "m", max_tokens: 256) }, parent:,
-      tool_middleware: Lain::CLI::ToolGuard::Spawned.new(chronicle:, board: -> { board }),
+      tool_middleware: Lain::Approval::ToolGuard::Spawned.new(chronicle:, board: -> { board }),
       isolation: Lain::Isolation::Leases.new(backend: @backend), holder: Lain::Tools::Subagent::Holder.at(3)
     )
     dev = Lain::Tools::Subagent.new(seam:, toolset: Lain::Toolset.new([Lain::Tools::ReadFile.new]),
@@ -133,7 +133,7 @@ RSpec.describe "A parent's read of its child's lease", :seam do
     let(:toolset) { Lain::Toolset.new([Lain::Tools::Bash.new]) }
 
     def judged_bash(command)
-      stack = Lain::CLI::ToolGuard.child_stack(chronicle, board, orchestrator_env, cell:)
+      stack = Lain::Approval::ToolGuard.child_stack(chronicle, board, orchestrator_env, cell:)
       board.mode_switch.switch(Lain::Mode.new(approval: :auto), surface: "tty")
       denying { dispatched(stack, command) }
     end

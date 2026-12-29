@@ -714,7 +714,7 @@ module Lain
 
         private
 
-        def build(roots) = ToolGuard.detached(journal: Channel::Null.instance, roots:)
+        def build(roots) = Approval::ToolGuard.detached(journal: Channel::Null.instance, roots:)
       end
 
       # @param stage [String] one of {Epic::STAGES}

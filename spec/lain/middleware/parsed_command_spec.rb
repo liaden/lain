@@ -214,7 +214,7 @@ RSpec.describe Lain::Middleware::ParsedCommand do
     # @return [Array(Lain::Tool::Result, Integer)] the call's result, and how many times its command was parsed
     def dispatched(command, **options)
       switchboard, session = board(**options)
-      layers = Lain::CLI::ToolGuard.stack(chronicle, switchboard).to_a
+      layers = Lain::Approval::ToolGuard.stack(chronicle, switchboard).to_a
       count = counting_parses_of(command)
       result = Sync do |task|
         task.with_timeout(20) do
@@ -281,7 +281,7 @@ RSpec.describe Lain::Middleware::ParsedCommand do
 
     it "parks a call naming a path with a NUL byte rather than faulting" do
       switchboard, session = board(approval: "auto")
-      layers = Lain::CLI::ToolGuard.stack(chronicle, switchboard).to_a
+      layers = Lain::Approval::ToolGuard.stack(chronicle, switchboard).to_a
       parked = Sync do |task|
         task.with_timeout(20) do
           asked = task.async do
@@ -371,7 +371,7 @@ RSpec.describe Lain::Middleware::ParsedCommand do
           original.call(text, **rest)
         end
         switchboard, session = board(approval: "auto")
-        layers = Lain::CLI::ToolGuard.stack(chronicle, switchboard).to_a
+        layers = Lain::Approval::ToolGuard.stack(chronicle, switchboard).to_a
         reasons = Sync do |task|
           task.with_timeout(20) do
             asked = task.async do

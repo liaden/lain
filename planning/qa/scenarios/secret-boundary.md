@@ -128,7 +128,7 @@ ruby -rjson -e 'ARGF.each_line{|l| r=JSON.parse(l) rescue next;
 alone does not prove the gate consults it.
 
 **Since 2026-09-14 a count of these records is the run's refused paths across the parent AND every
-child, not the parent's alone.** A child's tool stack is built by the same `CLI::ToolGuard` as its
+child, not the parent's alone.** A child's tool stack is built by the same `Approval::ToolGuard` as its
 parent's and journals to the same session record, where a child's refusal used to be pushed onto the
 terminal channel and dropped. The record names **no actor** — `source_masked` already had this shape —
 so tell a parent's refusal from a child's by `tool_use_id` against the turn records if it matters. A

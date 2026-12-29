@@ -1403,7 +1403,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       it "reads a Gemfile.lock's checksums unmasked" do
         body = File.read(File.expand_path("../../../Gemfile.lock", __dir__))
         path = write("Gemfile.lock", body)
-        layers = Lain::CLI::ToolGuard.stack(chronicle, board).to_a
+        layers = Lain::Approval::ToolGuard.stack(chronicle, board).to_a
         input = { "path" => path, "offset" => body.lines.index { _1.include?("sha256=") } + 1, "limit" => 100 }
 
         result = Sync do |task|
@@ -1428,7 +1428,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       scanner = Lain::Sensitivity::Regions::RustScanner.default
       allow(scanner).to receive(:scan).and_call_original
       path = write("notes.txt", "deploy with #{aws_key} today\n")
-      layers = Lain::CLI::ToolGuard.stack(chronicle, board).to_a
+      layers = Lain::Approval::ToolGuard.stack(chronicle, board).to_a
 
       result = Sync do |task|
         task.with_timeout(10) { dispatch_call("read_file", { "path" => path }, toolset:, layers:, context: session) }
@@ -2736,7 +2736,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       end
 
       def recall_in_chat
-        layers = Lain::CLI::ToolGuard.stack(chronicle, board).to_a
+        layers = Lain::Approval::ToolGuard.stack(chronicle, board).to_a
         dispatch_call("memory_read", { "id" => "note" }, toolset:, layers:, context: session)
       end
 
@@ -2748,7 +2748,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       end
 
       it "refuses a write carrying a placeholder even when the item was never read masked" do
-        layers = Lain::CLI::ToolGuard.stack(chronicle, board).to_a
+        layers = Lain::Approval::ToolGuard.stack(chronicle, board).to_a
         input = { "id" => "other", "description" => "d", "body" => "DB_PASSWORD=<redacted:1>\n" }
         result = Sync do |task|
           task.with_timeout(10) do
@@ -2761,7 +2761,7 @@ RSpec.describe Lain::Middleware::RedactSecretReads, :seam do
       end
 
       it "refuses to rewrite the item from that read, with no placeholder in the new body" do
-        layers = Lain::CLI::ToolGuard.stack(chronicle, board).to_a
+        layers = Lain::Approval::ToolGuard.stack(chronicle, board).to_a
         input = { "id" => "note", "description" => "d", "body" => "deploy notes\nDB_PASSWORD=\n" }
         result = Sync do |task|
           task.with_timeout(10) { recall_in_chat }

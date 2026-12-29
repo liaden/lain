@@ -54,12 +54,12 @@ RSpec.describe "a role skill's child names its role to the judge", :seam do
   end
 
   def inputs
-    Lain::CLI::ToolGuard::Inputs.new(ledger: Lain::Sensitivity::Ledger.new, approvals: nil,
-                                     sensitivity: Lain::Sensitivity::Policy::Null.instance,
-                                     test_layout: Lain::Middleware::GuardTestLayout::Run.undeclared,
-                                     policy: judged, policy_for: ->(_worker_env) { judged },
-                                     denial: Lain::Middleware::Gate::DENIAL,
-                                     bar: Lain::Middleware::WithholdAutomaticOutput::Bar.new)
+    Lain::Approval::ToolGuard::Inputs.new(ledger: Lain::Sensitivity::Ledger.new, approvals: nil,
+                                          sensitivity: Lain::Sensitivity::Policy::Null.instance,
+                                          test_layout: Lain::Middleware::GuardTestLayout::Run.undeclared,
+                                          policy: judged, policy_for: ->(_worker_env) { judged },
+                                          denial: Lain::Middleware::Gate::DENIAL,
+                                          bar: Lain::Middleware::WithholdAutomaticOutput::Bar.new)
   end
 
   def judged_requesters = prompts.map { |prompt| prompt[/requester: "(\w+)"/, 1] }
@@ -68,15 +68,15 @@ RSpec.describe "a role skill's child names its role to the judge", :seam do
 
   it "names the role under a chat's builder, not the run's subagent" do
     board = Struct.new(:guard_inputs).new(inputs)
-    dev_child(Lain::CLI::ToolGuard::Spawned.new(chronicle: Lain::CLI::ToolGuard::Journaled.new(journal:),
-                                                board: -> { board }))
+    dev_child(Lain::Approval::ToolGuard::Spawned.new(chronicle: Lain::Approval::ToolGuard::Journaled.new(journal:),
+                                                     board: -> { board }))
 
     expect(judged_requesters).to eq(["dev"])
     expect(escalation_requesters).to eq(["dev"])
   end
 
   it "names the role under a run with no chat" do
-    dev_child(Lain::CLI::ToolGuard.detached(journal:, policy_for: ->(_worker_env) { judged }))
+    dev_child(Lain::Approval::ToolGuard.detached(journal:, policy_for: ->(_worker_env) { judged }))
 
     expect(judged_requesters).to eq(["dev"])
     expect(escalation_requesters).to eq(["dev"])

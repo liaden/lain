@@ -294,7 +294,7 @@ class WiringAgentSpecBoard
   # take them as required keywords with no default and a double answering nil
   # for any of them would test a construction production cannot reach.
   #
-  # `sensitivity` joined that list when {CLI::ToolGuard} started
+  # `sensitivity` joined that list when {Approval::ToolGuard} started
   # reading the listing filter off the board's policy instead of passing a
   # Null. It is the slot a real {CLI::Switchboard} has always had; this
   # stand-in simply had no reason to answer it until something asked.
@@ -313,7 +313,7 @@ class WiringAgentSpecBoard
   # same slots, a test layout run declaring none, and a gate policy approving
   # every call, which an example can tell apart from any other by identity.
   def guard_inputs
-    @guard_inputs ||= Lain::CLI::ToolGuard::Inputs.new(
+    @guard_inputs ||= Lain::Approval::ToolGuard::Inputs.new(
       ledger:, approvals:, sensitivity:, test_layout: Lain::Middleware::GuardTestLayout::Run.undeclared,
       policy: policy_switch, policy_for: ->(_worker_env) { policy_switch }, denial: Lain::Middleware::Gate::DENIAL,
       bar: Lain::Middleware::WithholdAutomaticOutput::Bar.new
@@ -1038,7 +1038,7 @@ RSpec.describe Lain::CLI::Wiring do
           offering_every_layer
           board, wiring = wired_board(workspace_wiring)
           resolver = wiring.send(:exec_resolver)
-          parsed = Lain::CLI::ToolGuard.stack(chronicle, board).to_a.grep(Lain::Middleware::ParsedCommand)
+          parsed = Lain::Approval::ToolGuard.stack(chronicle, board).to_a.grep(Lain::Middleware::ParsedCommand)
 
           expect(board.guard_inputs.resolver).to be(resolver)
           expect(parsed).not_to be_empty
@@ -1223,7 +1223,7 @@ RSpec.describe Lain::CLI::Wiring do
         tripped.wire_agent(channel:, recorder:, session:, backend:)
         yield if block_given?
         board = tripped.instance_variable_get(:@switchboard)
-        layers = Lain::CLI::ToolGuard.stack(chronicle, board).to_a
+        layers = Lain::Approval::ToolGuard.stack(chronicle, board).to_a
         result = Sync do |task|
           task.with_timeout(20) do
             dispatch_call("bash", { "command" => command }, id: "tu_seam", toolset: board.toolset, layers:,
@@ -2290,7 +2290,7 @@ RSpec.describe Lain::CLI::Wiring do
         answerer = task.async { loop { board.approvals.dequeue.approve(surface: "spec", authority: :human) } }
         session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: project_dir, env: {}))
         dispatch_call("read_file", { "path" => path }, toolset: board.toolset,
-                                                       layers: Lain::CLI::ToolGuard.stack(chronicle, board).to_a,
+                                                       layers: Lain::Approval::ToolGuard.stack(chronicle, board).to_a,
                                                        context: session).tap { answerer.stop }
       end
       after = sending("the key is #{secret}")
@@ -6442,14 +6442,14 @@ RSpec.describe Lain::CLI::Wiring do
     # in one example, over the board a real chat built.
     describe "the tool phase over that board" do
       def listing_guard(board)
-        Lain::CLI::ToolGuard.stack(chronicle, board).to_a.grep(Lain::Middleware::WithholdSecretPaths).first
+        Lain::Approval::ToolGuard.stack(chronicle, board).to_a.grep(Lain::Middleware::WithholdSecretPaths).first
       end
 
       it "carries the listing guard, filtering through the board's own classifier" do
         in_tree do |root|
           board = board_for(root:)
 
-          expect(Lain::CLI::ToolGuard.stack(chronicle, board).to_a.map(&:class))
+          expect(Lain::Approval::ToolGuard.stack(chronicle, board).to_a.map(&:class))
             .to eq([Lain::Middleware::RestoreIdentity, Lain::Middleware::ValidInput, Lain::Middleware::ParsedCommand, Lain::Middleware::ConfineToScope,
                     Lain::Middleware::RefuseSecretWrites,
                     Lain::Middleware::RedactSecretReads,
@@ -7219,7 +7219,7 @@ RSpec.describe Lain::CLI::Wiring, "the Agent build" do
       end.to raise_error(ArgumentError, /\[:replies, :agent\]/)
     end
 
-    # A subagent's tool stack is built by {CLI::ToolGuard::Spawned} over the
+    # A subagent's tool stack is built by {Approval::ToolGuard::Spawned} over the
     # thunk `-> { @switchboard }`, read at SPAWN time -- turns after the Agent
     # was built, which is what lets it be late. Reached here through public
     # readers only ({Wiring#role_spawn}, {Skill::RoleSpawn#seam},

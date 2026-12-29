@@ -160,7 +160,7 @@ RSpec.describe Lain::CLI::Switchboard do
   # The layers a session's tool calls pass, as the tool guard builds them over
   # this board -- the one place a chat's stack is assembled.
   def tool_stack(board)
-    Lain::CLI::ToolGuard.stack(Lain::CLI::ToolGuard::Journaled.new(journal:), board).to_a
+    Lain::Approval::ToolGuard.stack(Lain::Approval::ToolGuard::Journaled.new(journal:), board).to_a
   end
 
   def mode_records = journal_records(journal_io, "mode_switch")
@@ -212,7 +212,7 @@ RSpec.describe Lain::CLI::Switchboard do
                                     test_layout: run)
         inputs = board.guard_inputs
 
-        expect(inputs).to be_a(Lain::CLI::ToolGuard::Inputs)
+        expect(inputs).to be_a(Lain::Approval::ToolGuard::Inputs)
         expect([inputs.ledger, inputs.approvals, inputs.sensitivity, inputs.test_layout])
           .to eq([board.ledger, board.approvals, board.sensitivity, run])
         expect(inputs.approvals).to be(board.approvals)
@@ -1961,7 +1961,8 @@ RSpec.describe Lain::CLI::Switchboard do
     # A child leased a checkout cut after the chat started, as a chat's spawn seam builds its stack.
     def leased_child(board, checkout)
       worker_env = Lain::WorkerEnv.new(cwd: checkout, checkout:, env: { "PATH" => "/usr/bin" })
-      layers = Lain::CLI::ToolGuard.child_stack(Lain::CLI::ToolGuard::Journaled.new(journal:), board, worker_env).to_a
+      layers = Lain::Approval::ToolGuard.child_stack(Lain::Approval::ToolGuard::Journaled.new(journal:), board,
+                                                     worker_env).to_a
       { layers:, context: Lain::Session.new(worker_env:) }
     end
 
@@ -2198,12 +2199,12 @@ RSpec.describe Lain::CLI::Switchboard do
         SeedRepo.into(lease, "came.py" => "print(1)\n")
         Lain::Isolation::Leases.new(backend: backend.new(lease, children),
                                     sync: Lain::Isolation::SelfSync.new(base: Lain::Isolation::WorkingBranch::NONE),
-                                    before_restore: Lain::CLI::ToolGuard::LEASES.method(:start))
+                                    before_restore: Lain::Approval::ToolGuard::LEASES.method(:start))
       end
 
       def child_in(board, worker_env)
-        layers = Lain::CLI::ToolGuard.child_stack(Lain::CLI::ToolGuard::Journaled.new(journal:), board,
-                                                  worker_env).to_a
+        layers = Lain::Approval::ToolGuard.child_stack(Lain::Approval::ToolGuard::Journaled.new(journal:), board,
+                                                       worker_env).to_a
         { layers:, context: Lain::Session.new(worker_env:) }
       end
 

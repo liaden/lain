@@ -1054,7 +1054,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
         ran << effect.name
         Lain::Tool::Result.ok("fetched")
       end
-      layers = Lain::CLI::ToolGuard.stack(Lain::CLI::ToolGuard::Journaled.new(journal:), board).to_a
+      layers = Lain::Approval::ToolGuard.stack(Lain::Approval::ToolGuard::Journaled.new(journal:), board).to_a
       result = dispatch_call("web_fetch", { "url" => "https://example.com" },
                              toolset:, layers:, handler:, context: Lain::Session.new)
       [board, result]
@@ -1181,7 +1181,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
     end
 
     def run_bash(board, command, channel:)
-      layers = Lain::CLI::ToolGuard.stack(Lain::CLI::ToolGuard::Journaled.new(journal:), board).to_a
+      layers = Lain::Approval::ToolGuard.stack(Lain::Approval::ToolGuard::Journaled.new(journal:), board).to_a
       handler = Lain::Effect::Handler::Live.new(channel:, display: board.live_display)
       context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: board.sensitivity.root, env: {}))
       Sync do |task|
@@ -1216,7 +1216,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
         board = board_for(root, home)
         context = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: root, env: {}))
         outside = File.join(File.dirname(root), "elsewhere", "main.rs")
-        layers = Lain::CLI::ToolGuard.stack(Lain::CLI::ToolGuard::Journaled.new(journal:), board).to_a
+        layers = Lain::Approval::ToolGuard.stack(Lain::Approval::ToolGuard::Journaled.new(journal:), board).to_a
 
         input = { "path" => outside, "content" => "x\n" }
 

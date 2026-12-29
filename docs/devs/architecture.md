@@ -634,7 +634,7 @@ approved is what runs only while it is the last layer before the interpreter, si
 could rewrite the tool or the input. `Middleware::Sensitivity` sits just ahead of it and refuses a
 *denied* path outright, because a denied path is not approvable and no ruling should be asked for it.
 
-**One builder assembles every agent's tool stack.** `CLI::ToolGuard` (`lib/lain/cli/tool_guard.rb`) builds the stack for 3 kinds of agent:
+**One builder assembles every agent's tool stack.** `Approval::ToolGuard` (`lib/lain/approval/tool_guard.rb`) builds the stack for 3 kinds of agent:
 
 - a chat's agent (`.stack`);
 - each of that chat's children (`ToolGuard::Spawned`, the builder the spawn seam carries, reading
@@ -684,7 +684,7 @@ because the ordering is where mistakes happen, and a list stays inspectable.
 Four middleware phases ride this API today: model, tool, turn, and repl.
 `lib/lain/middleware/journal_requests.rb` and `journal_turns.rb` are the model and turn phases
 that write into the session record (disk layout below). `refuse_secret_writes.rb` is a
-tool-phase middleware, the first of `CLI::ToolGuard`'s 8 guards after `ConfineToScope`, that withholds a
+tool-phase middleware, the first of `Approval::ToolGuard`'s 8 guards after `ConfineToScope`, that withholds a
 credential-shaped `memory_write` before it reaches the recorder. `skill_dispatch.rb` is the
 repl-phase middleware a `@role/skill` line folds through.
 
@@ -1200,7 +1200,7 @@ the anomalies in the environment (`empty_path_entry`, `relative_path_entry`, `pr
 wrote it (`fresh`), and the files it will run (`run_files`). Under `--judge-facts facts` the judge sees them and
 `Shell::Executable.bar` defers a judge approval over a fresh or unresolved stage, run file or anomaly;
 `Approval::ShadowedProgram` names a program that shadows a system one in the park row; and the written-code check
-of `CLI::ToolGuard::LeasedPolicy` and `Approval::LeaseCommit` read `run_files` to refuse a leased run that would
+of `Approval::ToolGuard::LeasedPolicy` and `Approval::LeaseCommit` read `run_files` to refuse a leased run that would
 execute what it wrote. The child env drops `LD_PRELOAD`, `LD_AUDIT`, `BASH_FUNC_*` and `CDPATH`
 (`Exec::ChildEnv`) so an exported function never reaches the shell; naming `BASH_ENV`, `ENV`, `SHELLOPTS`,
 `BASHOPTS`, `PS4`, `PROMPT_COMMAND`, `LAIN_CHAT_RESTART`, `LD_PRELOAD`, `LD_AUDIT` or `BASH_FUNC_*` in a pass
@@ -1622,7 +1622,7 @@ the Thor flag declarations and the `Lain::Error` to `Thor::Error` mapping.
 - `Wiring` assembles one chat's collaborators over an already-open `Chronicle`
   (`lib/lain/cli/chronicle.rb`): the toolset (`base_tools` plus a research `Tools::Subagent`, an
   `AskHuman` reply tool, and `RunSkill`), the agent over a bare `Effect::Handler::Live` with the
-  tool stack `CLI::ToolGuard` builds over the run's `Switchboard` in front of it (`#agent_over`),
+  tool stack `Approval::ToolGuard` builds over the run's `Switchboard` in front of it (`#agent_over`),
   the `Supervisor` (`lib/lain/supervisor.rb`), the
   `Skill::RoleSpawn` seam (`lib/lain/skill/role_spawn.rb`) a `@role/skill` line folds through,
   and the `Approval::Parked::Queue` (`lib/lain/approval/parked/queue.rb`) that gates tool calls. It hands back
@@ -1827,7 +1827,7 @@ child's turns.
 head the child was spawned from, and a `:message` event carries the child's result back.
 Neither is in any render chain, so the render order (`Ext::Dag::RenderAncestry`) and the first-parent
 walk are untouched by spawning. A child's tool stack is its parent's, built by the same
-`CLI::ToolGuard` over the parent's board, so a child is guarded and gated as its parent is, and a
+`Approval::ToolGuard` over the parent's board, so a child is guarded and gated as its parent is, and a
 child's refused path lands in the same session journal.
 
 A child's token budget is attenuated from the room its parent has left,

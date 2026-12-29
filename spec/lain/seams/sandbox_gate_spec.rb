@@ -392,7 +392,7 @@ RSpec.describe "bash gated by the sandbox decision", :seam do
     let(:calls) { [["tu_1", "bash", { "command" => "cat /etc/shadow" }]] }
 
     it "is refused by triage, which is asked before the sandbox rung" do
-      layers = agent && Lain::CLI::ToolGuard.stack(chronicle, board).to_a
+      layers = agent && Lain::Approval::ToolGuard.stack(chronicle, board).to_a
       session = Lain::Session.new(worker_env: Lain::WorkerEnv.new(cwd: @root, env: {}))
       result = dispatch_call("bash", calls.first.last, toolset: board.toolset, layers:, context: session)
 

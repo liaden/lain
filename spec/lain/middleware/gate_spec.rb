@@ -183,10 +183,10 @@ RSpec.describe Lain::Middleware::Gate do
   end
 
   describe "a configured deny_tool through a chat's guard stack" do
-    let(:detached) { Lain::CLI::ToolGuard.detached(journal:) }
+    let(:detached) { Lain::Approval::ToolGuard.detached(journal:) }
     let(:inputs) { detached.guard_inputs.with(denied_tools: Set["safe"]) }
     let(:layers) do
-      Lain::CLI::ToolGuard.layered(detached.chronicle, inputs, [], inputs.policy).to_a
+      Lain::Approval::ToolGuard.layered(detached.chronicle, inputs, [], inputs.policy).to_a
     end
 
     def refused(origin: Lain::CallContext::Origin::MAIN) = dispatch_call("safe", {}, toolset:, layers:, origin:)

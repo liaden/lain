@@ -43,9 +43,9 @@ module Lain
       # which rungs are in force in what order, which paths this session gates
       # -- and no authority. `ladder` is never nil and never a different KIND
       # of thing (a session with nobody to ask gets an {Approval::Escalation}
-      # of one refusing {Unattended} rung), so no caller writes
+      # of one refusing {Approval::NobodyToAsk} rung), so no caller writes
       # `if board.ladder`. `sensitivity` is read off {#guard_inputs} by the
-      # gate {ToolGuard} builds for the parent and for every child: ONE policy,
+      # gate {Approval::ToolGuard} builds for the parent and for every child: ONE policy,
       # so the two cannot disagree.
       #
       # `ledger` is the opposite kind of slot: deliberately mutable run state,
@@ -174,7 +174,7 @@ module Lain
       DEFERRING = ->(**) { :defer }
 
       # What the tool stack is built over, as ONE value, every member of
-      # {ToolGuard::Inputs}: the ledger, the approval queue, the path policy,
+      # {Approval::ToolGuard::Inputs}: the ledger, the approval queue, the path policy,
       # the session's one test layout run, the gate's one policy switch and the
       # policy each worker is asked through, what a refused call is reported as,
       # the bar on automatic output, the scope, the configured middleware, the
@@ -238,7 +238,7 @@ module Lain
       #   Every approval level consults it: `ask`, `auto` and `bypass` share
       #   the deterministic rungs and differ only below them, so the exclusion
       #   table denies under `/mode bypass` exactly as it does under `ask`. An
-      #   unattended session's `ask` is the one-rung {Unattended} ladder below,
+      #   unattended session's `ask` is the one-rung {Approval::NobodyToAsk} ladder below,
       #   which refuses without asking this rung anything.
       #
       #   Defaults to a verdict restricting no program, so a board built
@@ -312,11 +312,8 @@ module Lain
         @model_switch = Context::ModelSwitch.new(model, journal:)
         seed(Mode.new(approval:, layers:))
         # After the seed, which is what makes the policy switch it carries.
-        @guard_inputs = ToolGuard::Inputs.new(ledger: @ledger, approvals: @approvals, sensitivity:, test_layout:,
-                                              policy: @policy_switch, policy_for: method(:policy_for), denial:,
-                                              bar: Middleware::WithholdAutomaticOutput::Bar.new, scope: @scoping,
-                                              middleware:, secrets:, denied_tools:, stops:, mode: @mode_switch, fresh:,
-                                              resolver:, paths:, known_paths: @known_paths, readable: Sandbox::Readable.over(masks).including(*sensitivity.read_roots))
+        @guard_inputs = guard_inputs_over(sensitivity:, masks:, test_layout:, middleware:, secrets:, denied_tools:,
+                                          stops:, fresh:, resolver:, paths:)
       end
 
       # The main agent's context grafted over the live model slot -- the ONLY
@@ -382,7 +379,7 @@ module Lain
       # `sensitivity` is the same argument about the OTHER half of that command:
       # it walks a tree, and docs/devs/architecture.md's "The secret boundary" says why
       # "the same rules" is not the claim -- the claim is the same OBJECT. It is
-      # SNAPSHOTTED here, on the terms {ToolGuard.path_filter} states for its
+      # SNAPSHOTTED here, on the terms {Approval::ToolGuard.path_filter} states for its
       # own snapshot, including what has to change should the slot ever become
       # re-bindable.
       def surface_kwargs(conductor:)
@@ -508,6 +505,15 @@ module Lain
         @ledger = Sensitivity::Ledger.new
       end
 
+      def guard_inputs_over(sensitivity:, masks:, **)
+        Approval::ToolGuard::Inputs.new(
+          ledger: @ledger, approvals: @approvals, sensitivity:, policy: @policy_switch, denial:,
+          policy_for: method(:policy_for), bar: Middleware::WithholdAutomaticOutput::Bar.new, scope: @scoping,
+          mode: @mode_switch, known_paths: @known_paths,
+          readable: Sandbox::Readable.over(masks).including(*sensitivity.read_roots), **
+        )
+      end
+
       # The known paths are the read guard's too, so the judge masks a call over the same directories and root.
       def hold_judge_parts(judge, arms, request, memo, known_paths)
         @judge = judge
@@ -568,7 +574,7 @@ module Lain
       def plan_ladders(classifiers, root, written = written_hold)
         triage = Approval::Escalation::Triage.new(sensitivity: classifiers, verdict: @verdict, policy: @sensitivity)
         rules = @approving.call(@rules.map { |rule| DeniesOnly.new(rule) }, classifiers)
-        asking = attended_asking || Unattended.new
+        asking = attended_asking || Approval::NobodyToAsk.new
         { ask: confined_ladder("plan ask", triage:, rules:, asking:, otherwise: asking, root:),
           auto: confined_ladder("plan auto", triage:, rules:, asking:, otherwise: judged(classifiers, written), root:),
           bypass: confined_ladder("plan bypass", triage:, rules:, asking:, root:,
@@ -631,7 +637,7 @@ module Lain
       # the session has already decided about never reaches a human.
       #
       # It is TOTAL -- both arms answer an {Approval::Escalation}, never nil. A
-      # session with nobody to ask gets a ladder of ONE {Unattended} rung, and the two
+      # session with nobody to ask gets a ladder of ONE {Approval::NobodyToAsk} rung, and the two
       # rejected alternatives are why it refuses. Approving would be `bypass`
       # approval under another name, granted to a run the operator never said
       # that about. Parking is worse than it looks -- the call waits on a queue
@@ -655,8 +661,8 @@ module Lain
       # everything is already stricter than any table could be.
       def build_ladder(triage:, rules:)
         unless @approvals
-          return Approval::Escalation.new([Unattended.new], journal: @journal, label: "ask",
-                                                            containment: @containment)
+          return Approval::Escalation.new([Approval::NobodyToAsk.new], journal: @journal, label: "ask",
+                                                                       containment: @containment)
         end
 
         asking = surfaces
@@ -705,19 +711,19 @@ module Lain
 
       # Built on first use rather than with the ladders, which come before the inputs that hold the chat's lineage.
       def runs_in_chat(effect, context)
-        @runs_in_chat ||= ToolGuard::WrittenRuns.new(fresh: guard_inputs.fresh, resolver: guard_inputs.resolver,
-                                                     home: @sensitivity.home)
+        @runs_in_chat ||= Approval::ToolGuard::WrittenRuns.new(fresh: guard_inputs.fresh,
+                                                               resolver: guard_inputs.resolver, home: @sensitivity.home)
         @runs_in_chat.call(effect, context)
       end
 
       def runs_in_lease(worker_env)
         fresh = written_in_lease(worker_env)
-        ToolGuard::WrittenRuns.new(fresh:, resolver: Shell::Executable::Resolver.new(root: worker_env.checkout, fresh:),
-                                   home: @sensitivity.home)
+        resolver = Shell::Executable::Resolver.new(root: worker_env.checkout, fresh:)
+        Approval::ToolGuard::WrittenRuns.new(fresh:, resolver:, home: @sensitivity.home)
       end
 
       def written_in_lease(worker_env)
-        own = ToolGuard::LEASES.for(worker_env)
+        own = Approval::ToolGuard::LEASES.for(worker_env)
         root = @sensitivity.root
         root ? WrittenInLease.new(own:, parent: guard_inputs.fresh, checkout: worker_env.checkout, root:) : own
       end
@@ -768,7 +774,7 @@ module Lain
       # call that runs code the run wrote, or whose code lain cannot read, is
       # refused, as under `auto`.
       def bypass_ladder(triage:, rules:, worker_env:)
-        bottom = RunLaterHold.new(asking: attended_asking || Unattended.new, sensitivity: @sensitivity,
+        bottom = RunLaterHold.new(asking: attended_asking || Approval::NobodyToAsk.new, sensitivity: @sensitivity,
                                   otherwise: bypass_bottom(worker_env))
         Approval::Escalation.new([*deciding(triage, rules), bottom],
                                  journal: @journal, label: "bypass", containment: @containment,
@@ -1188,7 +1194,7 @@ module Lain
       # A command whose words lain cannot name is refused too, as `auto` never hands one to its judge and a
       # leased run with no chat refuses one. Named as the rung it wraps, so a ladder's rung names read the same.
       class WrittenHold
-        # @param runs [#call] `(effect, context) -> ToolGuard::WrittenRuns::Runs`
+        # @param runs [#call] `(effect, context) -> Approval::ToolGuard::WrittenRuns::Runs`
         # @param home [String, nil] what a `~` in a command names
         # @param otherwise [#call, #name] the bottom every other call reaches
         def initialize(runs:, home:, otherwise:)
@@ -1210,7 +1216,7 @@ module Lain
         def runs(effect, context)
           return @runs.call(effect, context) unless effect.name == "bash"
 
-          opaque?(effect, context) ? ToolGuard::WrittenRuns::UNKNOWN : @runs.call(effect, context)
+          opaque?(effect, context) ? Approval::ToolGuard::WrittenRuns::UNKNOWN : @runs.call(effect, context)
         end
 
         def opaque?(effect, context)
@@ -1239,30 +1245,6 @@ module Lain
         def call(effect, context)
           @rung.call(effect, Approval::Judgement::ReadThrough.of(effect, context, home: @home))
         end
-      end
-
-      # The whole ladder of a session with nobody to ask: one rung, refusing.
-      #
-      # A RUNG rather than a policy standing beside the ladder, so `#ladder`
-      # answers the same kind of thing on both arms and the refusal lands in
-      # the journal like every other rung's ruling ({#build_ladder} has the
-      # rest). It names itself rather than borrowing {Escalation::LADDER},
-      # because a reader tallying denials by rung must be able to tell "this
-      # run had no human" from "the rungs ran out".
-      #
-      # What the MODEL is told is {Switchboard#denial}'s question, one layer up
-      # at the Gate.
-      class Unattended
-        NAME = "unattended"
-        BECAUSE = "no human is attached to this session, so no rung can ask anybody and nothing can approve"
-
-        # Frozen on {Approval::Escalation::Triage}'s terms: a rung holds no
-        # state, and a ladder is a value.
-        def initialize = freeze
-
-        def name = NAME
-
-        def call(_effect, _context) = Approval::Escalation::Ruling.deny(rung: NAME, because: BECAUSE)
       end
     end
   end
