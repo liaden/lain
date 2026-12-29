@@ -58,7 +58,8 @@ module Lain
         @probe = probe
         @writer = Liveness::Writer::UNRECORDED
         @reporting = Reporting.for(env:, notes: Notes.new(method(:say)))
-        @filter = LineageFilter.new(selector:, on_shadowed: ->(digest) { shadowed(digest) })
+        @filter = LineageFilter.new(selector:, on_shadowed: ->(digest) { shadowed(digest) },
+                                    on_illegal: ->(move) { refused(move) })
       end
 
       # @return [Integer] 0 once session_closed lands with the watched spawn
@@ -149,6 +150,8 @@ module Lain
       def shadowed(digest)
         say("selector also matches #{digest}; watching #{@filter.anchor} only")
       end
+
+      def refused(move) = say("illegal spawn move, state kept: #{move.message}")
 
       # A file or pipe sink is block-buffered, so without the flush a watch
       # redirected to a file shows nothing until the process exits.

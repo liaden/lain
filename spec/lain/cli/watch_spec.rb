@@ -279,6 +279,28 @@ RSpec.describe Lain::CLI::Watch do
     end
   end
 
+  describe "a move the spawn table refuses, in a live file" do
+    def mark_record(digest:, text:, lifecycle: nil)
+      message_record(digest: "#{digest}#{s_spawn_digest[4..]}", from: s_spawn_digest, to: parent_correlation,
+                     text:, causal_parents: [s_spawn_digest], lifecycle:)
+    end
+
+    it "prints 1 line naming the spawn and both states, and keeps following" do
+      path = write_journal(opening_records)
+      later = [mark_record(digest: "2222", text: "gave up", lifecycle: "failed"),
+               mark_record(digest: "3333", text: "farewell", lifecycle: "stopped"),
+               mark_record(digest: "4444", text: "LATER-NOTE"), closed_record]
+      sleeper = ->(_seconds) { append_journal(path, later.shift(later.size)) }
+
+      status = described_class.new(selector:, path:, sink: output, paths:, sleeper:).run
+
+      notices = output.string.lines.grep(/:failed/)
+      expect([status, notices.size]).to eq([0, 1])
+      expect(notices.first).to include(s_spawn_digest, ":stopped")
+      expect(output.string).to include("(stopped) farewell", "LATER-NOTE")
+    end
+  end
+
   describe "writing to a file sink" do
     it "has each line in the file before watch exits" do
       path = write_journal(opening_records + traffic_records)

@@ -109,6 +109,56 @@ RSpec.describe Lain::CLI::Watch::LineageFilter do
     expect(anchored).to eq([false, true])
   end
 
+  describe "a move the spawn table refuses" do
+    let(:refused) { [] }
+    let(:watched) { described_class.new(selector: "5", on_illegal: ->(move) { refused << move }) }
+
+    define_method(:marked) do |digest, spawn_digest, lifecycle|
+      Lain::Telemetry::Message.new(digest:, kind: :message, from: "child", to: parent,
+                                   payload: { "lifecycle" => lifecycle }, causal_parents: [spawn_digest],
+                                   correlation: parent)
+    end
+
+    def named = refused.map { [_1.subject, _1.state, _1.event, _1.at] }
+
+    it "reports it once, however often the record arrives, and admits what follows" do
+      stopped = marked(address.call("3"), spawn_s, "stopped")
+      records = [spawn.call(spawn_s), marked(address.call("2"), spawn_s, "failed"), stopped, stopped,
+                 message.call(digest: address.call("4"), from: spawn_s)]
+
+      expect(records.map { watched.admit?(_1) }).to eq([true, true, true, true, true])
+      expect(named).to eq([[spawn_s, :failed, :stopped, address.call("3")]])
+    end
+
+    it "names a resumed spawn's own digest, once" do
+      lineage = Lain::Tools::Subagent::Lineage.new(policy: CoreGraph.spawn_policy)
+      chain = CoreGraph.timeline.commit(role: :user, content: [{ "type" => "text", "text" => "hi" }])
+      stopped_spawn = lineage.spawn(chain, prompt: "go")
+      resumed = lineage.spawn(chain, prompt: "go on",
+                                     resumed: Data.define(:head, :spawn).new(head: chain.head_digest,
+                                                                             spawn: stopped_spawn.digest))
+      farewell = lambda do |mark|
+        lineage.note(chain, from: resumed.digest, to: lineage.correlation_of(chain), text: mark,
+                            causal_parents: [resumed.digest, chain.head_digest], lifecycle: mark)
+      end
+      stopped = farewell.call("stopped")
+      records = [stopped_spawn, resumed, farewell.call("failed"), stopped, stopped]
+                .map { Lain::Telemetry::Message.from_event(_1) }
+      watched = described_class.new(selector: stopped_spawn.digest, on_illegal: ->(move) { refused << move })
+
+      expect(records.map { watched.admit?(_1) }).to all(be(true))
+      expect(named).to eq([[resumed.digest, :failed, :stopped, stopped.digest]])
+    end
+
+    it "says nothing of a spawn it is not showing" do
+      other = address.call("7")
+      [spawn.call(spawn_s), spawn.call(other), marked(address.call("2"), other, "failed"),
+       marked(address.call("3"), other, "stopped")].each { watched.admit?(_1) }
+
+      expect(refused).to eq([])
+    end
+  end
+
   # The live view and the read-back agree because both are the one projection, stepped or folded whole.
   describe "a lineage followed live" do
     let(:session) do

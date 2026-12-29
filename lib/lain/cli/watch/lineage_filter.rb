@@ -20,9 +20,12 @@ module Lain
         # @param selector [String] a prefix of the watched spawn's digest
         # @param on_shadowed [#call] invoked with each LATER spawn digest the
         #   selector also matches; the caller owns saying so out loud
-        def initialize(selector:, on_shadowed: ->(_digest) {})
+        # @param on_illegal [#call] invoked with each {TransitionTable::IllegalMove} an admitted
+        #   record made; the caller owns saying so out loud
+        def initialize(selector:, on_shadowed: ->(_digest) {}, on_illegal: ->(_move) {})
           @selector = selector
           @on_shadowed = on_shadowed
+          @on_illegal = on_illegal
           @anchor = nil
           @lineages = Journal::Projection::Lineage.unit
         end
@@ -34,11 +37,15 @@ module Lain
         #   {Telemetry.read} answers it
         # @return [Boolean] whether the record chains to the watched spawn
         def admit?(record)
+          known = @lineages.illegal.size
           @lineages = @lineages.step(record)
           return false unless record.is_a?(Telemetry::Message)
 
           anchors(record)
-          anchored? && @lineages.member?(@anchor, record.digest)
+          return false unless anchored? && @lineages.member?(@anchor, record.digest)
+
+          @lineages.illegal.drop(known).each { |move| @on_illegal.call(move) }
+          true
         end
 
         private
