@@ -344,11 +344,11 @@ RSpec.describe Lain::CLI::EpicSubmit do
     it "names only its own epic's review of the issue, never another epic's", :seam do
       summary = manual_issue_a_submitted do
         session("started.ndjson", *epic_approved, stage_event("issue_plan"), reviewed("a", "c0ffee", %w[x.sh]))
-        session("other.ndjson", reviewed("a", "beef", [], slug: "beta"), at: "2026-01-02T00:00:00Z")
+        session("other.ndjson", reviewed("a", "otherreview", [], slug: "beta"), at: "2026-01-02T00:00:00Z")
       end
 
       expect(summary).to include("review read 1 file at c0ffee")
-      expect(summary).not_to include("beef", "review read nothing")
+      expect(summary).not_to include("otherreview", "review read nothing")
     end
 
     it "passes over a review record that will not rebuild, rather than failing the gate", :seam do
