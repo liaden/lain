@@ -39,12 +39,12 @@ subtle = "2.6"
 blake3 = "1"
 # `getifaddrs` without unsafe, to find this host's tailscale0 address, `O_NOFOLLOW` (`fs`), so
 # the devices file is never read through a symlink, and `killpg` (`signal`), to stop a run's group.
-nix = { version = "0.31", default-features = false, features = ["fs", "net", "signal"] }
+nix = { version = "0.32", default-features = false, features = ["fs", "net", "signal"] }
 
 [dev-dependencies]
 lain-rpc = { path = "../lain-rpc", version = "0.1.0", features = ["test-support"] }
 # `signal`, so a test shows the confined relay cannot signal a process outside its ruleset.
-nix = { version = "0.31", default-features = false, features = ["fs", "net", "signal"] }
+nix = { version = "0.32", default-features = false, features = ["fs", "net", "signal"] }
 tempfile = "3"
 # `test-util` for paused time, so the relay's 5 s auth deadline is tested without a 5 s wait.
 tokio = { version = "1.53", features = ["process", "io-util", "test-util"] }
