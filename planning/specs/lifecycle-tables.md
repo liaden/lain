@@ -1,6 +1,7 @@
 # Lifecycle tables: declared with workflow, run as frozen tables
 
-status: draft
+status: in-progress
+base: ecef2d97f565173be485e76da483ae453c385879
 commit-mode: orchestrator-commits
 language: ruby
 panel: Linus Torvalds, Jeremy Evans, Sandi Metz, Richard Schneeman, Aaron Patterson (the Ruby roster), with Philip
@@ -649,3 +650,20 @@ aren't kept twice.
   session.
 
 ## Execution log
+
+- Run started 2026-12-29. Base main at ecef2d97f565173be485e76da483ae453c385879, after the state-machine small fixes
+  and CLI placement runs closed. Since the Grounding SHA 66b22870b, 5 of the cards' `lib/` files changed by a few lines
+  (`bench/session/lineages.rb`, `chores/queue.rb`, `cli/watch.rb`, `journal/projection/lineage.rb`,
+  `status_feed/spawn_lifecycle.rb`); `actor.rb`, `epic/scribe.rb` and `lain.gemspec` did not. `SpawnLifecycle.from_body`
+  and the chore outcome guard are in. Cited line numbers are leads; find code by name.
+- Start state: nothing staged; the user's 13 modified tracked files and untracked planning paths left alone; worktree
+  nyotes/implement-readiness at ~/w/ir left alone. Snapshots in the session scratchpad, lct/start-*.txt.
+- Hook, agent checks, ratchet list, build outputs, locks and the wait-quiet pattern are unchanged from the sandbox-first
+  run's log (`planning/specs/sandbox-first-boundary.md`, Execution log). Ruby 4.1.0. Landings hold
+  `~/.local/state/lain/locks/suite.lock`, then `tmp/gate.lock` and `tmp/suite.lock`.
+- `workflow` is not installed on the box; T1's `bundle install` fetches it.
+- Worktree prefix: tmp/worktrees/lct-T<id>, branch card/lct-T<id>, TMPDIR=$HOME/tmp/lain/lct-T<id>.
+- Memory 15 GB, 13 available, load 1.0 on 16 cores: at most 6 agents at once, landing counted as 1.
+- No path needs user approval.
+
+### Events
