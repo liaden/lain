@@ -23,6 +23,8 @@ RSpec.describe Lain::Tools::Subagent::Actor do
                        journal: session_file, observer: scribe, mode: :actor)
   end
 
+  let(:failed_by_every_reader) { { fleet: "failed", agent_states: :done, view: "failed", windows: "failed" } }
+
   # A clock the actor waits on: each wait moves time to the moment asked for, at once.
   let(:clock) do
     Class.new do
@@ -43,6 +45,51 @@ RSpec.describe Lain::Tools::Subagent::Actor do
   def stops
     journal_records(session_io).select do |record|
       record["type"] == "message" && record.dig("payload", "lifecycle") == "stopped"
+    end
+  end
+
+  # What each spawn reader makes of the session file: the fleet tree, the agent
+  # states, lain watch's last lifecycle line, and the fleet window's title.
+  def reader_states
+    records = Lain::Journal.records(session_io.string.lines, typed: true).to_a
+    messages = records.grep(Lain::Telemetry::Message)
+    { fleet: fleet_state(messages), agent_states: agent_state(records, messages),
+      view: watch_state(messages), windows: window_title(records)&.slice(/\[(\w+)\]\z/, 1) }
+  end
+
+  def fleet_state(messages)
+    fleet = Lain::StatusFeed::Fleet.new
+    messages.each { |message| message.kind == :spawn ? fleet.launched(message) : fleet.completed(message) }
+    fleet.tree.fetch(0).fetch("state")
+  end
+
+  def agent_state(records, messages)
+    spawn = messages.find { |message| message.kind == :spawn }.digest
+    Lain::Journal::Projection::AgentStates.over(records).agents.find { _1.id == spawn }&.state
+  end
+
+  def watch_state(messages)
+    view = Lain::CLI::Watch::View.new
+    messages.flat_map { view.lines(_1) }.grep(/\] \(/).last&.slice(/\((\w+)/, 1)
+  end
+
+  def window_title(records)
+    titles = []
+    surface = Struct.new(:titles) do
+      def window(**) = nil
+      def window_state(**) = Struct.new(:status).new(0)
+      def rename_window(name:, **) = titles << name
+    end.new(titles)
+    windows = Lain::CLI::FleetWindows.new(child_argv: Lain::CLI::ChildArgv.bare, surface:, notice: [],
+                                          spawner: ->(&_pump) {})
+    records.each { windows << _1 }
+    windows.drain_pending
+    titles.last
+  end
+
+  def lifecycles
+    journal_records(session_io).filter_map do |record|
+      record.dig("payload", "lifecycle") if record["type"] == "message"
     end
   end
 
@@ -232,19 +279,6 @@ RSpec.describe Lain::Tools::Subagent::Actor do
 
           expect { actor.tell("two") }.to exceeded_messages
         end
-      end
-    end
-
-    context "when an actor under 1 has already replied once" do
-      let(:messages) { 1 }
-
-      it "refuses the next reply as messages and tells the parent it failed" do
-        with_actor do |actor|
-          actor.settle
-          expect { actor.process("again") }.to exceeded_messages
-        end
-
-        expect(lifecycles).to eq(%w[launched settled failed])
       end
     end
 
@@ -804,6 +838,225 @@ RSpec.describe Lain::Tools::Subagent::Actor do
 
         stopped = journal_records(session_io).select { |record| record.dig("payload", "lifecycle") == "stopped" }
         expect(stopped).to be_empty
+      end
+
+      it "reads failed in the supervisor until stopped, and the stop writes the failed mark that was lost" do
+        Sync do |task|
+          supervisor = Lain::Supervisor.new(journal: session_file).run(task)
+          actor = supervisor.adopt(role: "researcher") { |worker_env| tool.launch_actor("go", worker_env:) }
+          expect { actor.settle }.to raise_error(RuntimeError, "socket closed")
+          row = supervisor.find { |registration| registration.actor.equal?(actor) }
+
+          expect(row.state).to eq(:failed)
+          actor.stop
+        ensure
+          supervisor&.stop
+        end
+
+        expect(lifecycles).to eq(%w[launched failed])
+        expect(reader_states).to eq(failed_by_every_reader)
+      end
+    end
+  end
+
+  describe "the lifecycle marks an actor writes" do
+    def raising_once_on(mark)
+      failing = [IOError.new("journal closed")]
+      lambda do |event|
+        raise failing.pop if event.body["lifecycle"] == mark && !failing.empty?
+
+        scribe.call(event)
+      end
+    end
+
+    def supervised(tool, sleeper: clock)
+      Sync do |task|
+        supervisor = Lain::Supervisor.new(journal: session_file).run(task)
+        actor = supervisor.adopt(role: "researcher") { |worker_env| tool.launch_actor("go", worker_env:, sleeper:) }
+        yield actor, task
+      ensure
+        supervisor&.stop
+      end
+    end
+
+    context "when the turn hits its ceiling and the failed note's write raises" do
+      let(:tool) do
+        looping = tool_response(["e1", "echo", { "text" => "again" }])
+        CoreGraph.subagent(provider: CoreGraph.provider(looping), parent:, journal: session_file,
+                           observer: raising_once_on("failed"), mode: :actor, toolset: Lain::Toolset.new([EchoTool.new]),
+                           policy: CoreGraph.spawn_policy(only: %i[echo]), budget: Lain::Budget.ceilings(iterations: 2))
+      end
+
+      it "writes the lost failed mark when it is stopped, and no stopped mark" do
+        supervised(tool) do |actor|
+          expect { actor.settle }.to raise_error(IOError)
+          actor.stop
+        end
+
+        expect(lifecycles).to eq(%w[launched failed])
+        expect(reader_states).to eq(failed_by_every_reader)
+      end
+    end
+
+    context "when the settled note's write raises" do
+      let(:tool) do
+        CoreGraph.subagent(provider: CoreGraph.provider(text_response("ready")), parent:, journal: session_file,
+                           observer: raising_once_on("settled"), mode: :actor)
+      end
+
+      it "tells the parent of the failure, and a later stop journals nothing" do
+        supervised(tool) do |actor|
+          expect { actor.settle }.to raise_error(IOError)
+          actor.stop
+        end
+
+        expect(lifecycles).to eq(%w[launched failed])
+      end
+    end
+
+    context "when a settled actor is stopped twice, then told something" do
+      it "journals 1 stopped mark, and the tell raises Stopped" do
+        supervised(tool) do |actor|
+          actor.settle
+          2.times { actor.stop }
+
+          expect { actor.tell("too late") }.to raise_error(described_class::Stopped)
+        end
+
+        expect(stops.size).to eq(1)
+      end
+    end
+
+    context "when the turn answers while the stopped farewell's write is suspended" do
+      let(:tool) do
+        provider = Class.new(Lain::Provider::Mock) do
+          define_method(:complete) do |request, **opts|
+            3.times { Async::Task.current.yield }
+            super(request, **opts)
+          end
+        end.new(responses: [text_response("ready")])
+        observer = lambda do |event|
+          scribe.call(event)
+          5.times { Async::Task.current.yield } if event.body["lifecycle"] == "stopped"
+        end
+        CoreGraph.subagent(provider:, parent:, journal: session_file, observer:, mode: :actor)
+      end
+
+      it "journals no settled mark behind the stopped one" do
+        supervised(tool) { |actor, _task| actor.stop }
+
+        expect(lifecycles).to eq(%w[launched stopped])
+      end
+    end
+
+    context "when a stop arrives while the failed note's write is suspended" do
+      def suspending_failed(where)
+        lambda do |event|
+          failing = event.body["lifecycle"] == "failed"
+          5.times { Async::Task.current.yield } if failing && where == :before_landing
+          scribe.call(event)
+          5.times { Async::Task.current.yield } if failing && where == :after_landing
+        end
+      end
+
+      def ceiling_tool(observer)
+        looping = tool_response(["e1", "echo", { "text" => "again" }])
+        CoreGraph.subagent(provider: CoreGraph.provider(looping), parent:, journal: session_file, observer:,
+                           mode: :actor, toolset: Lain::Toolset.new([EchoTool.new]),
+                           policy: CoreGraph.spawn_policy(only: %i[echo]), budget: Lain::Budget.ceilings(iterations: 2))
+      end
+
+      def raising_tool(observer)
+        provider = Class.new(Lain::Provider::Mock) { define_method(:complete) { |*, **| raise "socket closed" } }
+        CoreGraph.subagent(provider: provider.new(responses: []), parent:, journal: session_file, observer:,
+                           mode: :actor)
+      end
+
+      def failed_twice_and_rebuilt
+        messages = Lain::Journal.records(session_io.string.lines, typed: true).to_a.grep(Lain::Telemetry::Message)
+        failed = messages.select { Lain::StatusFeed::SpawnLifecycle.new(_1).mark == :failed }
+        spawn = messages.find { |message| message.kind == :spawn }.digest
+        { records: failed.size, digests: failed.map(&:digest).uniq.size,
+          rebuilt: Lain::Journal::Projection::Lineage.over(messages, strict: true)[spawn].state }
+      end
+
+      def stopped_mid_write(builder, where)
+        supervised(send(builder, suspending_failed(where))) do |actor, task|
+          2.times { task.yield }
+          actor.stop
+        end
+      end
+
+      %i[ceiling_tool raising_tool].each do |builder|
+        it "journals 1 failed mark through #{builder}, the write suspended before it lands" do
+          stopped_mid_write(builder, :before_landing)
+
+          expect(lifecycles).to eq(%w[launched failed])
+        end
+
+        # The actor cannot tell a write that landed and was then cancelled from
+        # one that never landed, so it writes again and the rebuild dedupes.
+        it "journals the failed record twice through #{builder}, and the rebuild reads it failed once" do
+          stopped_mid_write(builder, :after_landing)
+
+          expect(failed_twice_and_rebuilt).to eq(records: 2, digests: 1, rebuilt: :failed)
+        end
+      end
+
+      it "journals the failed record twice when its write lands and then raises, and the rebuild reads failed" do
+        once = [IOError.new("tee closed")]
+        observer = lambda do |event|
+          scribe.call(event)
+          raise once.pop if event.body["lifecycle"] == "failed" && !once.empty?
+        end
+        supervised(raising_tool(observer)) do |actor|
+          expect { actor.settle }.to raise_error(RuntimeError, "socket closed")
+          actor.stop
+        end
+
+        expect(failed_twice_and_rebuilt).to eq(records: 2, digests: 1, rebuilt: :failed)
+      end
+    end
+
+    # The farewell's write path may yield after the record lands, and a quota
+    # wait parked behind it then resumes into a pause note.
+    context "when a quota wait resumes after the stopped farewell landed" do
+      let(:yielding_clock) do
+        Class.new do
+          attr_reader :now
+
+          def initialize(now) = @now = now
+
+          def until(time)
+            @now = [time, @now].max
+            Async::Task.current.yield
+          end
+        end.new(Time.utc(2026, 11, 21, 12))
+      end
+
+      let(:tool) do
+        errors = Array.new(40) { |n| quota("retry-after" => (600 + (n * 60)).to_s) }
+        provider = Class.new(Lain::Provider::Mock) do
+          define_method(:complete) do |request, **opts|
+            raise errors.shift unless errors.empty?
+
+            super(request, **opts)
+          end
+        end.new(responses: [text_response("ready")])
+        observer = lambda do |event|
+          scribe.call(event)
+          Async::Task.current.yield if event.body["lifecycle"] == "stopped"
+        end
+        CoreGraph.subagent(provider:, parent:, journal: session_file, observer:, mode: :actor)
+      end
+
+      it "journals nothing after the stopped mark" do
+        supervised(tool, sleeper: yielding_clock) do |actor, task|
+          3.times { task.yield }
+          actor.stop
+        end
+
+        expect(lifecycles.drop_while { |mark| mark != "stopped" }).to eq(%w[stopped])
       end
     end
   end

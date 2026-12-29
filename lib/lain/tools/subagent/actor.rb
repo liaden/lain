@@ -84,6 +84,7 @@ module Lain
           @park = Async::Notification.new
           @ready = Async::Promise.new
           @stopped = false
+          @state = SpawnMoves::TABLE.initial
         end
 
         # The spawn is emitted SYNCHRONOUSLY, so `address` is usable the
@@ -147,10 +148,6 @@ module Lain
         # me" a supervisor consults.
         def dead? = stopped? || !@failure.nil?
 
-        # Truthy, so a stop after an untold failure does not send "stopped" for a child that failed.
-        UNTOLD = Object.new.freeze
-        private_constant :UNTOLD
-
         QUOTA_STOPPED = "stopped by the provider's usage limit"
 
         # Why a turn failed, in words a parent or a report can show: a usage
@@ -175,12 +172,15 @@ module Lain
         #   match {#cause}'s words; nil for an actor whose turn did not end at one
         attr_reader :exceeded
 
-        # Land a final attributed :message, unless a failed turn already told
-        # the parent one, then cancel the fiber.
+        # Land a final attributed :message, unless the spawn table refuses the
+        # stop because the turn already failed, then cancel the fiber.
         # `Async::Task#stop` raises `Async::Stop` at the fiber's parked await,
         # so its unwinding runs and the child Timeline is left WHOLE rather than
         # torn mid-commit, and `#wait` lets that cancellation settle before
         # returning. Idempotent: a second stop re-returns the same farewell.
+        # A failed note that never landed is sent again once the task has
+        # stopped, so no reader is left showing a failed child running, and a
+        # write still in flight has finished or been cancelled by then.
         #
         # The `ensure` is what makes deregistration true on EVERY exit, and the
         # case it buys is the NEVER-LAUNCHED row: that guard raises before the
@@ -192,9 +192,10 @@ module Lain
           return @farewell if @stopped
 
           @stopped = true
-          @farewell ||= reply("actor stopped", lifecycle: StatusFeed::SpawnLifecycle::STOPPED)
+          moved(:stopped) { @farewell = reply("actor stopped", lifecycle: StatusFeed::SpawnLifecycle::STOPPED) }
           @task.stop
           @task.wait
+          told_failed(@untold) if @untold
           @farewell
         ensure
           @registration.deregister
@@ -203,6 +204,8 @@ module Lain
         # `launch` fixes the address, the correlation and the fiber, so its
         # presence is the mechanical statement that the actor has a lifecycle.
         def launched? = !@task.nil?
+
+        private
 
         # Run the initial turn, announce readiness, then park. The park is the
         # suspend point `stop`'s cancellation lands on, which is what makes the
@@ -245,13 +248,14 @@ module Lain
           answer = Response::Failed.refusing(asked(prompt))
           # Failure and farewell notes are lifecycle notes outside the count, so they always reach the parent.
           @reservation.note_message!
-          reply(@answer.bounded(@agent, answer, journal: @journal).text, lifecycle: StatusFeed::SpawnLifecycle::SETTLED)
+          text = @answer.bounded(@agent, answer, journal: @journal).text
+          moved(:settled) { reply(text, lifecycle: StatusFeed::SpawnLifecycle::SETTLED) }
         rescue Response::Failed, Budget::Exceeded => e
           @exceeded = e if e.is_a?(Budget::Exceeded)
-          @farewell = reply(e.message, lifecycle: StatusFeed::SpawnLifecycle::FAILED)
+          moved(:raised) { told(e.message) }
           raise
         rescue StandardError => e
-          @farewell = told_failed(e)
+          moved(:raised) { told_failed(worded(e)) }
           raise e
         end
 
@@ -273,19 +277,37 @@ module Lain
           return if text == @told_paused
 
           @told_paused = text
-          noted(text, lifecycle: StatusFeed::SpawnLifecycle::PAUSED)
+          moved(:limited) { noted(text, lifecycle: StatusFeed::SpawnLifecycle::PAUSED) }
         end
 
         def worded(error) = @worded ||= self.class.cause(error, now: @sleeper.now)
 
         # Telling the parent must not replace the failure being told: the turn's
         # own error is the one {#settle} and the supervisor have to see.
-        def told_failed(error)
-          reply(worded(error), lifecycle: StatusFeed::SpawnLifecycle::FAILED)
+        def told_failed(text)
+          told(text)
         rescue StandardError => e
           @journal << Telemetry::ObserverFailed.new(hook: :failed_farewell, digest: @agent.timeline.head_digest.to_s,
                                                     message: e.message)
-          UNTOLD
+          nil
+        end
+
+        # The words stay in `@untold` until the failed mark lands, for {#stop} to write again.
+        # A write that landed and then raised or was cancelled is written twice; the rebuild dedupes by digest.
+        def told(text)
+          @untold = text
+          @farewell = reply(text, lifecycle: StatusFeed::SpawnLifecycle::FAILED)
+          @untold = nil
+          @farewell
+        end
+
+        # The state moves before the mark is written, so a write that raises
+        # cannot leave room for a later mark. A refused move writes nothing.
+        def moved(event)
+          return unless SpawnMoves::TABLE.legal?(@state, event)
+
+          @state = SpawnMoves::TABLE.move(@state, event)
+          yield
         end
 
         # actor -> parent, naming the spawn and the child's head among its
