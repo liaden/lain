@@ -136,12 +136,39 @@ RSpec.describe Lain::Chores::Queue, :seam do
     expect(File.readlines(file, chomp: true)[1].scan("-->").size).to eq(1)
   end
 
-  it "refuses to finish with a state that is not an end, naming the item and the state" do
+  it "refuses to finish with a state the table has no edge for, leaving the file alone" do
     claimed = queue.claim(queue.open.first)
     before = File.binread(file)
 
     expect { queue.finish(claimed, outcome: :claimed, note: "n") }
-      .to raise_error(Lain::Chores::Queue::NotAnEnd, /fix the thing.*:claimed/)
+      .to raise_error(Lain::TransitionTable::IllegalMove, /fix the thing.*:claimed from :claimed/) { |error|
+        expect([error.state, error.event]).to eq(%i[claimed claimed])
+      }
+    expect(File.binread(file)).to eq(before)
+  end
+
+  it "refuses a claim as an outcome, even for an item read before it was claimed" do
+    item = queue.open.first
+    queue.claim(item)
+    before = File.binread(file)
+
+    expect { queue.finish(item, outcome: :claim, note: "n") }.to raise_error(Lain::TransitionTable::IllegalMove)
+    expect(File.binread(file)).to eq(before)
+  end
+
+  it "raises Taken when a human edited the claimed line under the run" do
+    claimed = queue.claim(queue.open.first)
+    File.write(file, File.read(file).sub("fix the thing", "fix the other thing"))
+
+    expect { queue.finish(claimed, outcome: :done, note: "n") }.to raise_error(Lain::Chores::Queue::Taken)
+  end
+
+  it "raises Taken for a claimed line a human has since ticked, leaving the file alone" do
+    claimed = queue.claim(queue.open.first)
+    File.write(file, File.read(file).sub("- [~]", "- [x]"))
+    before = File.binread(file)
+
+    expect { queue.finish(claimed, outcome: :done, note: "n") }.to raise_error(Lain::Chores::Queue::Taken)
     expect(File.binread(file)).to eq(before)
   end
 

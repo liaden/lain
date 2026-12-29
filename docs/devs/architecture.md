@@ -2105,6 +2105,9 @@ event with any other option, `if:`, `meta:` and unknown keys alike; an event wit
 `on_exit`, `before_transition`, `after_transition`, `on_transition` and `on_error`. `Agent` stays on
 `state_machines`.
 
+`Chores::ItemMoves::TABLE` (`lib/lain/chores/item_moves.rb`) is the chore line's table: `Chores::Queue` asks it on
+each claim and finish.
+
 ## The algebra: laws as architecture
 
 The bench's whole premise is "swap a strategy, run both, compare". Swapping is only meaningful
