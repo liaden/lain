@@ -205,7 +205,7 @@ was worth removing.
 - **CLI placement (2026-12-25).** `[done 2026-12-28]` `planning/specs/cli-placement.md`, 16 cards from
   `planning/cli-placement-research-2026-12.md`: move only what code outside `cli/` and `bench/` uses out of
   `Lain::CLI`, leaves first, with a spec that keeps it out. Runs after the small fixes. Done when that spec passes.
-- **Lifecycle tables (2026-12-25).** `[planned]` `planning/specs/lifecycle-tables.md`, 8 cards: the `workflow` gem
+- **Lifecycle tables (2026-12-25).** `[done 2026-12-29]` `planning/specs/lifecycle-tables.md`, 8 cards: the `workflow` gem
   declares the spawn, epic issue and chore item tables, run as frozen `TransitionTable`s; a whole-file rebuild raises
   on an illegal move, and the spawn readers are checked against the table. Runs last of the 3.
 - **M0–M1 — housekeeping + the spine.** `[built]` `Canonical`, content-addressed `Timeline`

@@ -1,6 +1,7 @@
 # Lifecycle tables: declared with workflow, run as frozen tables
 
-status: in-progress
+status: done
+head: 1a826e534a87f8797c015d43eae5454f7ffb5400
 base: ecef2d97f565173be485e76da483ae453c385879
 commit-mode: orchestrator-commits
 language: ruby
@@ -734,3 +735,70 @@ example moves from the known-flake list to the retired list in `docs/devs/toolch
 - 09:56 | T4 | 2nd landing hook red: 62_approval_spec 'does not let the first empty's clock close the window...' (seed 32448); green alone; 3/3 green on base and on card tree; new name, recorded; re-landing
 - 09:59 | T4 | landed | a20d6090f
 - 09:59 | T4 | landed a20d6090f (suite green)
+- 10:00 | T5 | started | cut at b3cff48e9
+- 10:00 | F1 | started | cut at b3cff48e9
+- 10:00 | T6 | fix round 1 done (failed-mark rewrite red 46/2, turn-after-stop red; 3386 green); second review started
+- 10:04 | T5 | implemented (77 red 4 / 2250 green; real watch drive shows notice then later message; 1 anchor); review started (medium)
+- 10:04 | F1 | implemented (delayed-stderr copy red 1/1, fixed 0; file 3x 26 green); review started (low)
+- 10:08 | T5 | review APPROVE-WITH-FIXES (8 mutants red; synthetic grandchild example replaced by a real resumed spawn); fix round sent
+- 10:08 | F1 | review APPROVE; WHY comment added by main; landing
+- 10:12 | T6 | second review APPROVE-WITH-FIXES, 1 substantive (stop during an in-flight failed write journals the failed mark twice); ruled: re-write after @task.stop/wait, accept landed-then-raised duplicate (rebuild dedupes), accept 0 marks when both writes raise; fix round 2 sent, third review owed
+- 10:13 | F1 | landed | bdb3fd7b9
+- - 10:13 | F1 | landed bdb3fd7b9 (suite green)
+- 10:14 | F1 | landed bdb3fd7b9
+- 10:14 | T6 | fix round 2 stopped (reorder fixes 2 of 4 in-flight cases; after_landing pair cannot be told from never-landed); ruled: accept the pair, pin it against the strict rebuild's dedupe; continued
+- 10:15 | T5 | fix round verified (resumed-spawn example red under anchor-only mutant 14/1); landing
+- 10:19 | T5 | landed | 81931a31e
+- - 10:19 | T5 | landed 81931a31e (suite green)
+- 10:29 | T5 | landed 81931a31e
+- 10:29 | T6 | fix round 2 done; worktree predated T4 (strict: missing), so re-cut as lct-T6b at 81931a31e with the 2 files copied (unchanged on main); 166 green there; third review started
+- 10:38 | T6 | third review APPROVE-WITH-FIXES (landed-then-raised is a 2nd duplicate shape; ruling extended to raised or cancelled, 1 pinning spec; 12 mutants red); fix round 3 sent
+- 10:39 | T6 | fix round 3 done (pinning example, 167 green); landing from lct-T6b
+- 10:43 | T6b | landed | 1a826e534
+- - 10:43 | T6b | landed 1a826e534 (suite green)
+
+### Close-out, 2026-12-29
+
+- Landed: all 8 cards, plus 1 fix card. F1 made the input pane's never-binds example wait on the chat's own stderr,
+  after it went red in a 2nd landing hook; no threshold moved.
+- Integration checks at 1a826e534, on a quiet box:
+  - `rake pspec`: 47,480 examples, 0 failures, 11 pending, against 47,392 before T1.
+  - `bin/zeitwerk-census`: 0 in every tier. `rubocop`: 3,355 files, no offenses. `bin/comment-census --check-tickets`:
+    0 unclassified.
+  - The box replay through `SpawnMoves` (`~/.local/state/lain/**/sessions/**/*.ndjson`, 12 files; the plan's
+    `**/sessions/*.ndjson` misses 3 files that hold no spawns): 327 answered, 26 failed, 1 launched, 0 illegal. No
+    one-shot rewrite is owed.
+  - `Ractor.shareable?` holds for `SpawnMoves::TABLE`, `IssueMoves::TABLE` and `ItemMoves::TABLE`, each in its spec.
+  - `bin/hot-path-bench`, 3 records at a load under 2 and `--check`: every row in. The 2 rows that fail,
+    `request_guarded_1000000` (about 8.7 ms against 5.49) and `wire_ready` (about 73 ms against 17.1), fail on the CLI
+    placement run's base too and predate this run. No ceiling was raised.
+- Where the landed code differs from the cards' text, by review ruling:
+  - T1's `declare` also refuses every DSL shape the gem would keep or drop in silence: guards, meta, action blocks,
+    callbacks, unknown event options, and nested or doubled states and events.
+  - T4 dedupes a redelivered record through the projection's existing owners index; `Followed` has no `seen` set.
+  - T6: a failed mark whose write never landed is sent again once the task has stopped, so the spawn reads failed
+    and not running. A mark that landed and then raised or was cancelled can land twice with 1 digest, which the
+    rebuild dedupes. The actor's internals are private, and the 2nd `process` example went with them.
+  - T7: the QA gate also releases an in-flight checkpoint, through the `land` edge.
+  - T8: `finish` asks the table about the line as read under the lock, not the caller's item.
+- Flakes: 1 recorded by name in `docs/devs/toolchain-traps.md` (the nvim approval window's first-empty clock), and
+  1 retired with F1.
+- Deferred, not cards:
+- IllegalMove#refused reads a nil event as an edge check ("no edge from :claimed to nil"); no production path reaches it (T8 review nit 4).
+- Plan T8 prose says TABLE.move(item.state, outcome); the landed code asks the line as read under the lock (found.state), ruled correct in review.
+- Plan's session glob **/sessions/*.ndjson misses sessions/<project-hash>/*.ndjson; use **/sessions/**/*.ndjson in T4 and the Integration replay (T2 hand-back).
+- IssueMoves reopen edge has no writer in lib/; only the literal edge list pins it (T7 review nit 4). Plan T7 prose names release as the QA gate's only edge; it also uses land from in_flight.
+- SpawnMoves.moves? and event_of read each moving record twice; a single event_for(record, spawn) would fold it (T2 review finding 5, offer to T4).
+- Archived QA state dirs under ~/tmp (Sep to Oct 2026) hold ~26 spawns with illegal sequences (duplicate spawn digests, pre-Twins); disposable by ruling; keep T4 and the Integration replay off them.
+- Actor#stop: when the stopped write raises, @task.stop is never reached and the fiber stays live; a 2nd stop returns nil (pre-existing, T6 review NIT 4). Fix: cancel the task in an ensure around the farewell write.
+- 3 copies of the failed-then-stopped session builder in report_spec, tool_call_index_spec and lineages_spec; spec/support/spawn_records.rb is the home (T4 review NIT 4).
+- With LANG unset, consolidate, improve and friction die in Journal.parse with Encoding::InvalidByteSequenceError (pre-existing, seen in T4 review).
+- improve --if-friction turns any Lain::Error, now IllegalMove too, into false and exits 0 silently (existing design, T4 review).
+- lain watch never admits a real grandchild spawn (Lineage#spawn writes from: the child's root turn, which Journal::Projection::Lineage#joined does not follow), so nested spawns under a watched child are not shown; lineage_filter_spec.rb ~line 80 uses the same synthetic from (pre-existing, T5 review).
+- T5 notice names table events (:raised, :limited) beside record lines that show marks (failed, paused) (T5 review NIT 2).
+- actor_spec.rb reader_states and its 4 helpers restate SpawnReadersLaw's helpers in spawn_readers_law_spec.rb; 1 copy belongs in spec/support (T6 second review NIT 2).
+- An actor whose failed mark's write raises twice journals no ending; readers read it running while the supervisor reads failed (accepted in T6 fix round 2).
+- A stop that cancels an actor after its failed record landed but before told returns journals the failed record twice, same digest; rebuild dedupes it, lain watch's View prints it twice (accepted in T6 fix round 2).
+- For a duplicate failed pair, Subagent::Log appends the note twice and the parent's Projection#pending lists it twice until 1 commit consumes both by digest (accepted cost of the pair, T6 third review).
+- Owed to the user: the manual pass, an epic run with 1 orchestrator actor paused by a usage limit and resumed,
+  with `lain watch` over its session.

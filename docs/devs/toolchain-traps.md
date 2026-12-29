@@ -402,6 +402,13 @@ worker's seed on the base, which the card being landed did not touch:
   the guard is asked` (spec/lain/isolation/clone/guard_spec.rb; STARVED, 1% of a core at load 38 on 16 cores, while the
   desktop screensaver drew at 380% CPU beside the suite)
 
+Added 2026-12-29, from a landing hook in the lifecycle tables run. It was red there, green alone, and 3 of 3 green at its
+worker's seed on both the base and the card's tree, which did not touch it:
+
+- `Lain::Frontend::Neovim showing the list without taking the cursor does not let the first empty's clock close the
+  window after a second empty restarted it` (spec/lain/frontend/neovim/runtime/62_approval_spec.rb; it read 0 approval
+  windows where it expected 1)
+
 ### Retired flakes, with the fix that ended each
 
 Keep a retired name here so a later red under it reads as a regression, not as a known flake.
