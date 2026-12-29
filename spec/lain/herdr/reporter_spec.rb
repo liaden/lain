@@ -97,8 +97,9 @@ RSpec.describe Lain::Herdr::Reporter do
 
   def journal(path) = instance_double(Lain::CLI::Chronicle, journal_path: path)
 
-  def reporter(resolver:, session: journal(File.join(dir, "s.ndjson")), display: "main", **)
-    described_class.new(resolver:, session:, notes:, display:, **)
+  def reporter(resolver:, session: journal(File.join(dir, "s.ndjson")), display: "main",
+               child_argv: Lain::CLI::ChildArgv.bare, **)
+    described_class.new(resolver:, session:, notes:, display:, child_argv:, **)
   end
 
   def run(subject, records)
@@ -194,6 +195,11 @@ RSpec.describe Lain::Herdr::Reporter do
   end
 
   describe "the resume command" do
+    it "has no builder of its own, so whoever makes a reporter hands it one" do
+      expect { described_class.new(resolver: fixed(target), session: journal(nil), display: "main") }
+        .to raise_error(ArgumentError, /child_argv/)
+    end
+
     it "restarts a cockpit chat on the command lain up stored, naming the session by its file" do
       stored = ["up", dir, "--session", "S", "--socket", "sock", "--no-nvim", "--", "--approval", "ask"]
       run(reporter(resolver: fixed(target(via: :cockpit)), session: journal("rel/s.ndjson"), up_command: stored),

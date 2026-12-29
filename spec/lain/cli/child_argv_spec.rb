@@ -84,6 +84,10 @@ RSpec.describe Lain::CLI::ChildArgv do
       expect(line).not_to include("fake-pass")
     end
 
+    it "is masked by a built command line too, for a holder that has only that" do
+      expect(build.mask_url_credentials(typed[:api_base])).to eq("http://***@h:11434")
+    end
+
     it "leaves a URL whose path merely holds an at sign as it was" do
       argv = %w[chat --api-base http://h:11434/a@b --prompt https://example.com/x@y]
 

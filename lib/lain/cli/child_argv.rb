@@ -81,6 +81,10 @@ module Lain
       # @return [Array<String>] a `watch` command line tailing this chat's session
       def watch = ["watch", *pins("--session" => @journal_path.call)]
 
+      # @param text [String] a word of a command line
+      # @return [String] the word as {.mask} shows it
+      def mask_url_credentials(text) = self.class.mask(text)
+
       private
 
       def pins(flags) = flags.compact.flat_map { |flag, value| [flag, value.to_s] }

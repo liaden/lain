@@ -92,7 +92,7 @@ module Lain
       #   moves its file; a nil path leaves out the resume command
       # @param up_command [#to_a] the words after `lain` that reopen this chat's cockpit; empty leaves out
       #   a cockpit's resume command
-      # @param child_argv [CLI::ChildArgv] builds a plain chat's resume command from the live run
+      # @param child_argv [#chat, #mask_url_credentials] builds a plain chat's resume command from the live run
       # @param agent [String] the agent name herdr shows
       # @param display [String] what herdr's sidebar calls this agent
       # @param resume [Boolean] false never sends a resume command
@@ -100,8 +100,8 @@ module Lain
       # @param notes [#puts] told once each time reporting starts failing
       # @param mask [#call] takes a text and answers it with secrets masked; see {#mask_with}
       # @param background [#call] starts the worker off the caller's stack
-      def initialize(resolver:, session:, display:, up_command: [], child_argv: CLI::ChildArgv.bare, agent: AGENT,
-                     resume: true, shell_out_factory: Shell::Out.public_method(:new), notes: Sink::Null.new, mask: MASK,
+      def initialize(resolver:, session:, display:, child_argv:, up_command: [], agent: AGENT, resume: true,
+                     shell_out_factory: Shell::Out.public_method(:new), notes: Sink::Null.new, mask: MASK,
                      background: Thread.public_method(:new))
         @resolver = resolver
         @session = session
@@ -298,7 +298,8 @@ module Lain
         elsif words.size > RESUME_WORDS then "its command is over #{RESUME_WORDS} words"
         elsif words.sum(&:bytesize) > RESUME_BYTES then "its command is over #{RESUME_BYTES} bytes"
         elsif words.any? { _1.include?("'") } then "a word of its command holds an apostrophe"
-        elsif words.any? { CLI::ChildArgv.mask(_1) != _1 } then "a word of its command carries a URL credential"
+        elsif words.any? { @child_argv.mask_url_credentials(_1) != _1 }
+          "a word of its command carries a URL credential"
         end
       end
 

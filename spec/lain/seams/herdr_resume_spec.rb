@@ -53,8 +53,8 @@ RSpec.describe Lain::Herdr::Reporter, :seam do
 
     it "stores a command that comes back on the same socket and flags, and resumes the session" do
       stored = stored_by_up(socket: "alt", nvim: nil, chat_args: %w[--approval ask --resume older.ndjson])
-      words = described_class.new(resolver:, session: chronicle, up_command: stored,
-                                  display: "main").resume_words(target)
+      words = described_class.new(resolver:, session: chronicle, up_command: stored, display: "main",
+                                  child_argv: Lain::CLI::ChildArgv.bare).resume_words(target)
 
       expect(words).to eq(["lain", "up", dir, "--session", "work", "--socket", "alt", "--no-nvim",
                            "--", "--approval", "ask", "--resume", name])

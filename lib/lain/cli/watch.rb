@@ -257,7 +257,8 @@ module Lain
           # No `held:` sink: a watch has no chat journal to keep the held-pane record in.
           resolver = Herdr::Target::Resolver.new(env: @env, interactive: true, notes: @notes)
           @reporter = Herdr::Reporter.new(resolver:, session: NO_SESSION, agent: agent_for(record),
-                                          display: role_of(record), resume: false, notes: @notes)
+                                          display: role_of(record), child_argv: ChildArgv.bare,
+                                          resume: false, notes: @notes)
           @tracker.on_change { |change| tell(change, record.digest) }
         end
 

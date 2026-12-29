@@ -494,6 +494,12 @@ RSpec.describe Lain::CLI::ChatLaunch do
         expect(after.each_cons(2).find { |flag, _| flag == "--approval" }.last).to eq("bypass")
       end
 
+      it "carries the launch profile's typed flags in the resume command" do
+        before, = resume_words_during_run({ model: "qwen3:4b" })
+
+        expect(before.each_cons(2).to_a).to include(%w[--provider ollama], %w[--model qwen3:4b])
+      end
+
       # Mirrors Switchboard.for's own default (`options.fetch(:approval, :ask)`): until the command
       # surface exists the launch flag is all there is to read.
       it "falls back to the launch approval, ask when none was typed, before the command surface exists" do
