@@ -173,9 +173,7 @@ fn tls_config_with(
     use ureq::tls::{Certificate, RootCerts, TlsConfig, TlsProvider};
     let builder = TlsConfig::builder()
         .provider(TlsProvider::Rustls)
-        .unversioned_rustls_crypto_provider(std::sync::Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ));
+        .unversioned_rustls_crypto_provider(std::sync::Arc::new(crypto_provider()));
     if !url
         .get(..8)
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
@@ -195,6 +193,13 @@ fn tls_config_with(
         .map(|der| Certificate::from_der(der.as_ref()).to_owned())
         .collect();
     Ok(builder.root_certs(RootCerts::from(roots)).build())
+}
+
+/// ring has no post-quantum key exchange, which rustls now marks deprecated. aws-lc-rs has it, but
+/// brings a C build to the daemon and its macOS cross-build, which ring does not.
+#[expect(deprecated, reason = "ring is kept until the provider swap is decided")]
+fn crypto_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
 }
 
 fn post(url: &str, title: &str, action: Option<&str>, timeout: Duration) -> Result<(), String> {
@@ -487,14 +492,12 @@ mod tests {
         let key = PrivateKeyDer::from_pem_slice(include_bytes!("test_tls/server.key"))
             .expect("the server key");
         let config = std::sync::Arc::new(
-            rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(
-                rustls::crypto::ring::default_provider(),
-            ))
-            .with_safe_default_protocol_versions()
-            .expect("protocol versions")
-            .with_no_client_auth()
-            .with_single_cert(certs, key)
-            .expect("the certificate and key match"),
+            rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(crypto_provider()))
+                .with_safe_default_protocol_versions()
+                .expect("protocol versions")
+                .with_no_client_auth()
+                .with_single_cert(certs, key)
+                .expect("the certificate and key match"),
         );
         let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind");
         let url = format!("https://{}/qa", listener.local_addr().expect("addr"));
@@ -798,9 +801,8 @@ mod tests {
         assert_eq!(Ok(()), notice);
     }
 
-    /// A proxy that tunnels: answers a `CONNECT`, then the request inside it, and hands on the
-    /// request line of each.
-    fn tunnelling_proxy() -> (String, std::sync::mpsc::Receiver<String>) {
+    /// A proxy that forwards: answers the 1 request it is sent and hands on its request line.
+    fn forwarding_proxy() -> (String, std::sync::mpsc::Receiver<String>) {
         use std::io::{Read, Write};
         let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind");
         let address = format!("http://{}", listener.local_addr().expect("addr"));
@@ -809,22 +811,18 @@ mod tests {
             let Ok((mut stream, _)) = listener.accept() else {
                 return;
             };
-            for reply in [
-                "HTTP/1.1 200 Connection established\r\n\r\n",
-                "HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
-            ] {
-                let mut text = Vec::new();
-                let mut chunk = [0_u8; 1024];
-                while !text.windows(4).any(|window| window == b"\r\n\r\n") {
-                    match stream.read(&mut chunk) {
-                        Ok(0) | Err(_) => return,
-                        Ok(got) => text.extend_from_slice(&chunk[..got]),
-                    }
+            let mut text = Vec::new();
+            let mut chunk = [0_u8; 1024];
+            while !text.windows(4).any(|window| window == b"\r\n\r\n") {
+                match stream.read(&mut chunk) {
+                    Ok(0) | Err(_) => return,
+                    Ok(got) => text.extend_from_slice(&chunk[..got]),
                 }
-                let text = String::from_utf8_lossy(&text).into_owned();
-                let _ = heard.send(text.lines().next().unwrap_or_default().to_string());
-                let _ = stream.write_all(reply.as_bytes());
             }
+            let text = String::from_utf8_lossy(&text).into_owned();
+            let _ = heard.send(text.lines().next().unwrap_or_default().to_string());
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
         });
         (address, lines)
     }
@@ -862,7 +860,7 @@ mod tests {
 
     #[test]
     fn a_proxy_named_in_the_environment_carries_the_post() {
-        let (proxy, lines) = tunnelling_proxy();
+        let (proxy, lines) = forwarding_proxy();
         let proxied = through("http://ntfy.invalid/qa", &proxy, None);
         assert!(
             proxied.status.success(),
@@ -871,15 +869,12 @@ mod tests {
             String::from_utf8_lossy(&proxied.stderr)
         );
         let seen: Vec<String> = lines.try_iter().collect();
-        assert_eq!(
-            vec!["CONNECT ntfy.invalid:80 HTTP/1.1", "POST /qa HTTP/1.1"],
-            seen
-        );
+        assert_eq!(vec!["POST http://ntfy.invalid/qa HTTP/1.1"], seen);
     }
 
     #[test]
     fn a_host_on_no_proxy_is_posted_to_directly_and_the_proxy_hears_nothing() {
-        let (proxy, lines) = tunnelling_proxy();
+        let (proxy, lines) = forwarding_proxy();
         let (topic, served) = topic(200);
         let direct = through(&topic, &proxy, Some("127.0.0.1"));
         assert!(
