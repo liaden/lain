@@ -304,6 +304,40 @@ RSpec.describe Lain::Bench::Session::Lineages do
       expect(child.child_turns.map(&:digest)).to include(grandchild.spawned_from)
     end
 
+    # A failed one-shot never writes a later mark, so this stopped one is built by hand, journaled
+    # as the scribe journals a message.
+    def stopped_after_failing(session)
+      failed = session.records.find { |record| record.dig("payload", "lifecycle") == "failed" }
+      body = failed["payload"].except("error").merge("lifecycle" => "stopped")
+      event = Lain::Ext::Event.new(kind: :message, body:,
+                                   from: failed["from"], to: failed["to"], causal_parents: failed["causal_parents"],
+                                   correlation: failed["correlation"])
+      io = StringIO.new
+      Lain::Journal.new(io:) << Lain::Telemetry::Message.from_event(event)
+      [failed, event, [*session.lines, io.string]]
+    end
+
+    it "refuses a spawn that moves after it failed, naming the file, the spawn and the record" do
+      session = RecordedSpawnSession.new(
+        parent_responses: [tool_response(["tu_1", "subagent", { "prompt" => "investigate the login bug" }]),
+                           tool_response(["tu_2", "subagent", { "prompt" => "loop on the payment path" }]),
+                           text_response("parent done")],
+        child_responses: [text_response("the token TTL was zero"), echo_forever]
+      ).run
+      failed, stopped, lines = stopped_after_failing(session)
+      spawns = session.records.select { |record| record["kind"] == "spawn" }.map { |record| record["digest"] }
+      spawn = (failed["causal_parents"] & spawns).sole
+
+      in_tmpdir do |dir|
+        path = File.join(dir, "illegal.ndjson")
+        File.write(path, lines.join)
+
+        expect { described_class.read(path) }
+          .to raise_error(Lain::TransitionTable::IllegalMove,
+                          "#{path}: #{spawn}: no move :stopped from :failed (at #{stopped.digest})")
+      end
+    end
+
     it "reads a file whose only completion failed, yielding nothing and refusing nothing" do
       session = RecordedSpawnSession.new(
         parent_responses: [tool_response(["tu_1", "subagent", { "prompt" => "go" }]), text_response("parent done")],

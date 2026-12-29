@@ -103,6 +103,50 @@ RSpec.describe Lain::Journal::Projection::Lineage do
     end
   end
 
+  describe "a spawn's state" do
+    failed = message.call(digest: address.call("3"), from: "childchain", causal_parents: [spawn_s, final_s],
+                          payload: { "lifecycle" => "failed", "final" => final_s })
+    stopped = message.call(digest: address.call("4"), from: "childchain", causal_parents: [final_s, spawn_s],
+                           payload: { "lifecycle" => "stopped", "final" => final_s })
+    paused = message.call(digest: address.call("6"), from: spawn_s, causal_parents: [spawn_s],
+                          payload: { "text" => "waiting", "lifecycle" => "paused" })
+
+    def stepped(records) = records.inject(described_class.unit) { |fold, record| fold.step(record) }
+
+    it "starts launched and moves by the spawn table, whichever way the parents sort" do
+      expect([stepped([spawn.call(spawn_s)])[spawn_s].state,
+              stepped([spawn.call(spawn_s), paused])[spawn_s].state,
+              stepped([spawn.call(spawn_s), paused, stopped])[spawn_s].state]).to eq(%i[launched paused stopped])
+    end
+
+    it "keeps the last legal state and lists the refused record when a live fold meets an illegal move" do
+      fold = stepped([spawn.call(spawn_s), failed, stopped])
+      refused = fold.illegal.sole
+
+      expect([fold[spawn_s].state, fold[spawn_s].records.last, fold[spawn_s].completions]).to eq([:failed, stopped,
+                                                                                                  [failed.digest]])
+      expect([refused.subject, refused.state, refused.event, refused.at])
+        .to eq([spawn_s, :failed, :stopped, stopped.digest])
+    end
+
+    it "holds a shareable value with its illegal moves in it" do
+      expect(Ractor.shareable?(stepped([spawn.call(spawn_s), failed, stopped]))).to be(true)
+    end
+
+    it "raises the refused move when folding strictly" do
+      expect { described_class.over([spawn.call(spawn_s), failed, stopped], strict: true) }
+        .to raise_error(Lain::TransitionTable::IllegalMove,
+                        "#{spawn_s}: no move :stopped from :failed (at #{stopped.digest})")
+    end
+
+    it "moves nothing on a redelivered record" do
+      once = stepped([spawn.call(spawn_s), stopped])
+      twice = once.step(stopped)
+
+      expect([twice[spawn_s], twice.illegal]).to eq([once[spawn_s], []])
+    end
+  end
+
   # A child its ceiling stopped, resumed: the resume's spawn starts at the stopped child's final
   # head and cites the stopped spawn, so it continues that lineage rather than opening a fresh one.
   describe "a resumed child" do

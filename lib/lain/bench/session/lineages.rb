@@ -73,10 +73,11 @@ module Lain
         # @param skip_roles [Array<String>] spawn roles left out; a spawn
         #   recorded without a role is always kept
         # @raise [Corrupt] naming the file, for any damage
+        # @raise [TransitionTable::IllegalMove] naming the file, for a spawn move the table refuses
         def self.read(path, skip_roles: Role::Catalog::MACHINERY)
           from(whole_records(File.foreach(path)), resolve: beside(path), whole: true, skip_roles:)
-        rescue Corrupt => e
-          raise Corrupt, "#{path}: #{e.message}"
+        rescue Corrupt, TransitionTable::IllegalMove => e
+          raise e, "#{path}: #{e.message}"
         end
 
         # nil for a basename with no file, which {ResumeChain} refuses by name.
@@ -98,6 +99,7 @@ module Lain
         # @param entries [Enumerable<Hash, String>] the {Journal.records} duck
         # @param resolve [#call] `basename -> entries` for a resumed slice;
         #   refuses by default, since a slice carries no directory to look in
+        # @raise [TransitionTable::IllegalMove] for a spawn move the table refuses
         def self.recorded_in(entries, resolve: UNCHAINED)
           from(whole_records(entries), resolve:, whole: false, skip_roles: [])
         end
@@ -163,11 +165,14 @@ module Lain
         #   events, in file order
         # @param store [Ext::Store] the Store they, and every turn they cite, landed in
         # @param skip_roles [Array<String>] spawn roles whose lineages are not yielded
+        # @raise [TransitionTable::IllegalMove] for a spawn move the table refuses, since these are
+        #   the whole file's messages and no later record can explain one
         def initialize(messages:, store:, skip_roles: [])
           @messages = messages
           @store = store
           @skip_roles = skip_roles
-          @lineages = Journal::Projection::Lineage.over(messages.map { |event| Telemetry::Message.from_event(event) })
+          @lineages = Journal::Projection::Lineage.over(messages.map { |event| Telemetry::Message.from_event(event) },
+                                                        strict: true)
         end
 
         # Twin completions -- the same work from one head, answered alike --

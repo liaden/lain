@@ -531,4 +531,30 @@ RSpec.describe Lain::Friction::Report do
   it "says nothing about claims when the session made none" do
     expect(described_class.new(fixture("clean")).render).not_to include("claims:")
   end
+
+  # A failed one-shot never writes a later mark, so the stopped one after it is built by hand, journaled
+  # as the scribe journals a message.
+  def stopped_after_failing(records)
+    failed = records.find { |record| record.dig("payload", "lifecycle") == "failed" }
+    body = failed["payload"].except("error").merge("lifecycle" => "stopped")
+    event = Lain::Ext::Event.new(kind: :message, body:,
+                                 from: failed["from"], to: failed["to"], causal_parents: failed["causal_parents"],
+                                 correlation: failed["correlation"])
+    io = StringIO.new
+    Lain::Journal.new(io:) << Lain::Telemetry::Message.from_event(event)
+    [*records, JSON.parse(io.string)]
+  end
+
+  def answered_and_failed
+    RecordedSpawnSession.new(
+      parent_responses: [tool_response(["tu_1", "subagent", { "prompt" => "investigate" }]),
+                         tool_response(["tu_2", "subagent", { "prompt" => "loop" }]), text_response("parent done")],
+      child_responses: [text_response("found it"), tool_response(["e1", "echo", { "text" => "again" }])]
+    ).run.records
+  end
+
+  it "raises on a session whose spawn moves after it failed, since it reads the lineages whole" do
+    expect { described_class.new(stopped_after_failing(answered_and_failed)) }
+      .to raise_error(Lain::TransitionTable::IllegalMove, /no move :stopped from :failed/)
+  end
 end
