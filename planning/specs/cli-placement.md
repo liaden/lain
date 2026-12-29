@@ -1,6 +1,7 @@
 # Move what other code depends on out of lib/lain/cli/
 
-status: in-progress
+status: done
+head: 5b22bd412046df175b704484983dea8061cee512
 base: 42450bbe01742b110ff7eed5f4f21e17d0e1b78f
 commit-mode: orchestrator-commits
 language: ruby
@@ -767,3 +768,173 @@ The allowlist names exactly 5 wire values, each with its reason:
 - Integration also owes `bin/hot-path-bench --record` 3 times at a load under 2 after T10 and after T12, then `--check`.
 
 ### Events
+- 12:34 | T1 | started | cut at 250fff3c0
+- 12:36 | T1 | stop fired (chain_walk relies on raising); resolved: chain_walk keeps own read, refuse_live raises on nil header, others accept nil; resumed
+- 12:39 | T1 | implemented (112 red 3 / green 0); review started
+- 12:41 | T1 | review APPROVE-WITH-FIXES (headerless refusal unspecced, message wording, spec placement; forks cache accepted); fix round 1 sent
+- 12:42 | T1 | fix round 1 verified by main (headerless spec red on mutant, message reworded); landing
+- 13:02 | T1 | landing failed: restart_spec demo-supervision red on base too (msgpack 1.8.8 installed 12:47 by another bundle install; bootsnap_setup loads bootsnap outside Bundler). F1 cut to fix
+- 13:02 | F1 | started
+- 13:05 | F1 | implemented (restart red->green, bootsnap_setup_spec 7 red 1 -> green); review started
+- 13:11 | F1 | review REQUEST-CHANGES (Gem::LoadError in 2 ratchets via FreshRuby, box-dependent spec, other children unlocked); fix round 1 sent
+- 13:19 | F1 | fix round 1 done (864 green, unlocked gems 13->0); re-review started
+- 13:24 | F1 | re-review APPROVE (nit on -e WHY comments declined); landing F1 then T1
+- 13:27 | F1 | landed | cfb2119e9
+- 13:31 | T1 | landed | 46dc3bd78
+- 13:31 | F1 | landed cfb2119e9 (suite green)
+- 13:31 | T1 | landed 46dc3bd78 (suite green)
+- 13:31 | F1 | landed cfb2119e9
+- 13:31 | T1 | landed 46dc3bd78
+- 13:31 | T2 | started
+- 13:36 | T2 | implemented (paths_spec 79 red 1 / 5099 green); review started
+- 13:39 | T2 | review APPROVE; nits 1-3 sent; nit 4 (selector counts .failed as ephemeral in refusal text) deferred
+- 13:44 | T2 | fix round verified by main; landing
+- 13:48 | T2 | landed | 7d095216a
+- 13:48 | T2 | landed 7d095216a (suite green)
+- 13:48 | T2 | landed 7d095216a
+- 13:48 | T3 | started
+- 13:55 | T3 | implemented (agenda_spec red 1 / 5611 green); review started
+- 14:06 | T3 | review APPROVE-WITH-FIXES (stale comment, structural example deleted, torn-line gates example added); fix round 1 sent
+- 14:06 | T3 | fix round verified; landing
+- 14:10 | T3 | landed | ff25ea101
+- 14:10 | T3 | landed ff25ea101 (suite green)
+- 14:10 | T3 | landed ff25ea101
+- 14:10 | T4 | started
+- 14:16 | T4 | implemented (83 red 6 / 4809 green; chat_hangup e2e timeout, green alone 7/7); doc wiring applied; review started
+- 14:22 | T4 | review APPROVE; helper rename done by main; PlanSpike coverage deferred; landing
+- 14:27 | T4 | landed | 77d02281e
+- 14:27 | T4 | landed 77d02281e (suite green)
+- 14:27 | T4 | landed 77d02281e
+- 14:27 | T5 | started
+- 14:33 | T5 | implemented (epic specs load-error red, readiness 9 red 1 / 4567 green, +3 examples); issue_actor comment wiring applied; review started
+- 14:45 | T5 | review APPROVE-WITH-FIXES; main applied spec nits 1-2 (mutant base nil now red 2/1), old paths in message; name nit declined (card prescribes it); landing
+- 14:50 | T5 | landing hook red: usage_spec 'includes one with more than one record' (unseeded prop_check draws all <=1 record); green alone + 3/3 on base; recorded by name; re-landing
+- 14:55 | T5 | landed | 4f981933e
+- 14:55 | T5 | landed 4f981933e (suite green)
+- 14:55 | T5 | landed 4f981933e
+- 14:55 | T15 | started
+- 15:25 | T15 | implemented (load-error red, 150 red 3 / 4148 green); review started
+- 15:30 | T15 | review APPROVE-WITH-FIXES (progress config unguarded; dead Journals#files; comments; standing name clash); fix round 1 sent
+- 15:32 | T15 | fix round verified (progress example red on Dir.pwd mutant); landing
+- 15:33 | T15 | landing failed at yard-lint-staged: 2 existing {ToolsetBuild} links in epic_mount.rb do not resolve; main qualified them; re-landing
+- 15:38 | T15 | landing hook red: redactions_spec draw-size guard (repeat of the T5 flake, same shared example); green alone; F2 cut; re-landing T15
+- 15:38 | F2 | brief written; cut after T15 lands
+- 15:42 | T15 | landed | ea60e6ed9
+- 15:42 | T15 | landed ea60e6ed9 (suite green)
+- 15:42 | T15 | landed ea60e6ed9
+- 15:42 | T16 | started
+- 15:42 | F2 | started
+- 15:46 | F2 | implemented (3 red 2 / green; 12 files 3x 624 green); review started
+- 15:49 | T16 | implemented (2 load-error red / 3589 green); review started
+- 15:49 | F2 | review APPROVE-WITH-FIXES (spec home, method name, attempt bound unpinned); fix round 1 sent
+- 15:51 | F2 | fix round 1 done (bound red 26/1 -> green); landing
+- 15:55 | F2 | landed | 6da2d1144
+- 15:56 | F2 | landed 6da2d1144 (suite green)
+- 15:56 | F2 | landed 6da2d1144
+- 16:02 | T16 | review APPROVE (4 nits); fix round sent
+- 16:05 | T16 | fix round verified; landing
+- 16:09 | T16 | landed | 522f54ceb
+- 16:09 | T16 | landed 522f54ceb (suite green)
+- 16:09 | T16 | landed 522f54ceb
+- 16:09 | T6 | started (opus)
+- 16:20 | T6 | implemented (scenario 2 red on today's queue; 4711 green; epic queue output byte-identical); 2 handed-back diffs applied; deep review started (opus)
+- 16:39 | T6 | deep review APPROVE-WITH-FIXES (lost not_to-include assertion; dead address_of; comment; spec reaches private constants; epics: keyword unobservable -> ruled drop); fix round 1 sent
+- 16:42 | T6 | fix round verified by main; landing
+- 16:47 | T6 | landed | 0e9494b27
+- 16:47 | T6 | landed 0e9494b27 (suite green)
+- 16:47 | T6 | landed 0e9494b27
+- 16:47 | T7 | started
+- 17:03 | T7 | implemented (160 red 4 / 3981 green); scenario 2 wording mismatch noted; review started
+- 17:07 | T7 | review APPROVE; doc nit fixed by main; landing
+- 17:12 | T7 | landing hook red: epic_submit 'never another epic's' (random commit sha contained 'beef'); 3/3 green on base; recorded; F3 queued; re-landing
+- 17:16 | T7 | landed | 01a30b74a
+- 17:17 | T7 | landed 01a30b74a (suite green)
+- 17:17 | T7 | landed 01a30b74a
+- 17:17 | T11 | started
+- 17:23 | T11 | implemented (11 red 1 / 5190 green) but kept RunProfile::HEADER_FIELDS as an alias; sent back to drop it before review
+- 17:29 | T11 | alias dropped (5234 green); arch doc wiring applied; review started
+- 17:32 | T11 | review APPROVE-WITH-FIXES (allowlist loses derive-by-default; one-way load check unpinned; tautology example; doc wrap); fix round 2 sent
+- 17:38 | T11 | fix round 2 verified (load check red 22/1 -> green); landing
+- 17:42 | T11 | landed | 8bcc37f7c
+- 17:42 | T11 | landed 8bcc37f7c (suite green)
+- 17:42 | T11 | landed 8bcc37f7c
+- 17:42 | T8 | started
+- 17:46 | T8 | implemented (3 load-error red / 4902 green); arch doc wiring applied; review started
+- 18:04 | T8 | review APPROVE-WITH-FIXES (InputCodec unspecced, 2 mutants survive; dead require async); fix round sent
+- 18:05 | T8 | fix round verified (2 codec mutants red); landing
+- 18:09 | T8 | landed | b6c35a22e
+- 18:09 | T8 | landed b6c35a22e (suite green)
+- 18:09 | T8 | landed b6c35a22e
+- 18:09 | T9 | started
+- 18:13 | T9 | implemented (load-error red / 7096 green); stop condition fired literally at floor.rb:66, cleared with probe; review started
+- 18:30 | T9 | review APPROVE (Switchboard default nit deferred); landing
+- 18:35 | T9 | landed | 5ea08084c
+- 18:35 | T9 | landed 5ea08084c (suite green)
+- 18:35 | T9 | landed 5ea08084c
+- 18:35 | T10 | started (opus)
+- 18:39 | T10 | implemented (load error + switch 31/4 red / 3736 green); wiring applied incl. heading 1718 and ROADMAP:887; review started (opus, deep)
+- 18:54 | T10 | review APPROVE-WITH-FIXES (switchboard x2 and goal_driver .landed readers unpinned; history comments); fix round sent
+- 18:59 | T10 | fix round verified (3 readers pinned, each red under mutant); hot-path-bench 3 records + check started
+- 19:05 | T10 | bench: journal + render rows in; request_guarded_1000000 and wire_ready over, 8 bash rows skipped (stale lain-fence); running same bench on base 5ea08084c in worktree cpl-B10 to compare
+- 19:12 | T10 | base bench (5ea08084c) fails the same 2 rows: request_guarded_1000000 ~8.4 vs 5.49, wire_ready ~71 vs 17.1, so both are pre-existing. render_chat_10k and journal_records_typed match base. journal_turn 7.3 vs 5.5-6.7 on base, ceiling 79.3; it is Journal + fsync, no tee, so noise. Bash rows skipped in both: the worktree's fresh source mtimes beat the copied fence's. Touching the fence and rerunning T10 for the bash rows.
+- 19:20 | T10 | bench rerun with fence mtime fixed: all 9 bash rows under ceiling; only the 2 base failures remain; removed comparison worktree cpl-B10; landing
+- 19:24 | T10 | landed | 58bcfac56
+- 19:24 | T10 | landed 58bcfac56 (suite green)
+- 19:24 | T10 | landed 58bcfac56
+- 19:24 | T12 | started (opus)
+- 19:34 | T12 | implemented (boot NameError red, 380/23 at HEAD support / 707 green, 13072 wide); stop condition clear; wiring applied (11 lines, 6 files, incl. 3 QA lines beyond card); review started (opus, deep)
+- 19:52 | T12 | review APPROVE-WITH-FIXES (docstring orphaned by guard_inputs_over; consolidation example pins a call not the scenario; 2 QA lines). QA lines applied by me; 2 pre-existing mutant survivors deferred; fix round sent
+- 19:53 | T12 | fix round verified (docstring back on hold_ladder_parts; tautology example deleted; consolidation_spec diff is comments only); hot-path-bench started
+- 20:01 | T12 | bench: bash rows all in; journal_chained_small over its 0.00738 ceiling in 2/3 (7.45, 7.53, 7.16 us; Dec 24 logs 6.5-6.9); A/B against base 58bcfac56 in cpl-B12
+- 20:02 | T12 | journal A/B, 6 interleaved rounds at load 1.4-1.5: base 6.94-7.26 us (median ~7.15), T12 6.94-7.44 (median ~7.35), T12 higher in 5 of 6 by ~3%, within base's own spread; nothing on Journal#record's path changed. Not the card's stop row (bash rows all in). Landing; report at close-out with the 2 base failures. cpl-B12 removed.
+- 20:06 | T12 | landed | acbc47200
+- 20:06 | T12 | landed acbc47200 (suite green)
+- 20:07 | T12 | landed acbc47200
+- 20:07 | T13 | started
+- 20:07 | F3 | started (epic_submit 'beef' flake: non-hex review id)
+- 20:10 | F3 | implemented (sha-substring red 1/1 / green 3x, 1480 with ratchets); verified by main session (test-data only); landing
+- 20:14 | F3 | landing hook red: input_pane_socket 'fails a chat that never binds with the stage it was in...' (stalled message lacked 'no socket yet'; worker seed 22915; 3989 examples). File is on toolchain-traps' red-once list (4 examples), this name is not. Running alone + 3x base
+- 20:16 | F3 | input_pane_socket red: green alone, 3/3 base seed 22915; F3 touches only epic_submit_spec test data, so recorded by name as a first sighting; re-landing
+- 20:19 | F3 | landed | 8eaaa62f5
+- 20:20 | F3 | landed 8eaaa62f5 (suite green)
+- 20:20 | F3 | landed 8eaaa62f5
+- 20:20 | T13 | implementer hung 12m in a bare cat on stdin (2nd time this run, despite the brief line); stopped pid 1403642; nudged
+- 20:30 | T13 | implemented (260/2 red / 2943 green); stop condition looked fired (spec herdr_resume_spec), cleared: 2 lib sites, spec sites all on the card; verified by grep; review started
+- 20:33 | T13 | review APPROVE; nit (bare ChildArgv in watch.rb) applied by main session, rubocop clean, watch_spec 62/0; landing
+- 20:39 | T13 | landing hook red: isolation/clone/guard_spec 'a tampered clone's refusal is one sentence...' STUCK 30.1s, STARVED (1% CPU, load 38/16); worker seed 10091; 47389 examples. Box load from the user's screensaver (marbling --root, 380% CPU, began ~20:30). Running alone + 3x base
+- 20:41 | T13 | guard_spec: green alone, 3/3 base seed 10091; STARVED first sighting, recorded by name; screensaver gone; re-landing
+- 20:44 | T13 | landed | 25d7253ec
+- 20:44 | T13 | landed 25d7253ec (suite green)
+- 20:44 | T13 | landed 25d7253ec
+- 20:44 | T14 | started
+- 20:47 | T14 | implemented (3/3 red / 3/3 green; 37 findings at base 42450bbe0, 0 now); review started
+- 20:52 | T14 | review APPROVE-WITH-FIXES (alias tripped spec-census lib_reach 57>56; wrong bench/ reason; stale-entry example scanned real tree); all 3 applied by main session, 3/0, spec-census back to 56; landing
+- 20:56 | T14 | landed | 5b22bd412
+- 20:56 | T14 | landed 5b22bd412 (suite green)
+- 20:56 | T14 | landed 5b22bd412
+- 20:56 | close-out | integration checks started
+
+### Close-out, 2026-12-28
+
+- Landed: all 16 cards, plus 3 fix cards. F1 activated the locked bootsnap and msgpack in the spec boot after another
+  project's `bundle install` put msgpack 1.8.8 on the box. F2 made the shared incremental-fold example draw a list of
+  more than 1 record, after it went red in 2 landing hooks. F3 gave the epic-submit spec a review id no hex sha can hold.
+- Integration checks at 5b22bd412, on a quiet box:
+  - `rake pspec`: 47,392 examples, 0 failures, 11 pending. Each card moved specs and added a few; none removed an
+    example except the 2 tautologies its review asked to delete.
+  - `bin/zeitwerk-census`: 0 in every tier. `rubocop`: 3,345 files, no offenses. `bin/comment-census --check-tickets`:
+    0 unclassified.
+  - `spec/lain/cli_boundary_spec.rb` passes; on the base's `lib/` the same check reports 37 reaches. The plan's 2nd-look
+    grep matches only `CLI::HumanNotes` and `CLI::HumanReplies` (kept in `CLI` by ruling; the pattern's `CLI::Human`
+    has no word boundary) and 1 Lua comment.
+  - `bin/hot-path-bench`, 3 records and `--check` after T10 and after T12: every chat-render, journal-turn and bash row
+    in. 2 rows fail on the base too and predate this run: `request_guarded_1000000` (about 8.4 ms against 5.49) and
+    `wire_ready` (about 71 ms against 17.1). After T12, `journal_chained_small` read 7.45 and 7.53 us against its 7.38
+    ceiling; a 6-round interleaved A/B gave base about 7.15 and T12 about 7.35, inside the base's own spread, with
+    nothing on `Journal#record`'s path changed. No ceiling was raised.
+- Flakes: 2 recorded by name in `docs/devs/toolchain-traps.md` (input pane bind wait, a starved clone guard), and 3
+  names retired with F2 and F3.
+- Deferred, not cards: the selector's `ephemeral_phrase` counts a `.failed` run as ephemeral; `board_build.rb`'s
+  `PlanSpike` has no spec; `Switchboard#initialize`'s default `human:` is unpinned; the plan ladders'
+  `NobodyToAsk.new` and `guard_inputs_over`'s `readable:` each survive a mutant in their specs.
+- Owed to the user: the manual pass, `lain up`, a line typed in the input pane, Ctrl-C, and `lain epic queue` once.

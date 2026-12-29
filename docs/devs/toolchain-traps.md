@@ -395,10 +395,29 @@ which did not touch it:
 - `Lain::Frontend::InputPane when the chat says nothing is published takes nothing back when nothing was ever drawn`
   (spec/lain/frontend/input_pane_spec.rb)
 
+Added 2026-12-28, from landing hooks in the CLI placement run. Each was red there, green alone, and 3 of 3 green at its
+worker's seed on the base, which the card being landed did not touch:
+
+- `a chat fed by an input pane fails a chat that never binds with the stage it was in and the chat's stderr, not the
+  watchdog` (spec/lain/seams/input_pane_socket_spec.rb; its 0.5 s wait for the "bound" stage ended before the chat had
+  printed "no socket yet")
+- `Lain::Isolation::Clone::Guard a tampered clone's refusal is one sentence whether a guarded checkout, the registry or
+  the guard is asked` (spec/lain/isolation/clone/guard_spec.rb; STARVED, 1% of a core at load 38 on 16 cores, while the
+  desktop screensaver drew at 380% CPU beside the suite)
+
 ### Retired flakes, with the fix that ended each
 
 Keep a retired name here so a later red under it reads as a regression, not as a known flake.
 
+- 2026-12-28, fixed by 6da2d1144: `Lain::Journal::Projection::Usage the laws when reading those laws over these record
+  lists includes one with more than one record, so a step follows a step`, and the same example under
+  `Lain::Journal::Projection::Redactions` (2 landing hooks of the CLI placement run). The shared example's prop_check
+  draws do not follow `rspec --seed`, so a run whose draws all held at most 1 record failed it; it now swaps in a draw
+  filtered to more than 1 record.
+- 2026-12-28, fixed by 8eaaa62f5: `Lain::CLI::EpicSubmit an approved submit names only its own epic's review of the
+  issue, never another epic's` (a landing hook of the CLI placement run). It asserted that the other epic's review id
+  "beef" was absent from a summary that also prints the fixture commit's random sha, and a sha ending in "beef" failed
+  it. The other review's id now has letters no hex sha can hold.
 - 2026-12-25, fixed by 170a0dcf9, each listed only in that run's plan log until then:
   `Lain::Sandbox::Proxy::Server ... leaves no descriptor and no thread of a call that spent its socket where a shutdown is refused`
   (a bystander that ended mid-wait read as a leak; the check now compares descriptors by number and target);

@@ -202,7 +202,7 @@ was worth removing.
   `planning/state-machines-research-2026-12.md`: 3 defects (a paused actor briefed as ended, a price-tier verdict
   shared across bench lanes, the iteration count kept twice), 2 deletions (`cache_cold_confirmed`, `Effect::ModelCall`)
   and 4 guards and clean-ups. Runs after the spec suite clean-up. Done when the integration checks pass.
-- **CLI placement (2026-12-25).** `[planned]` `planning/specs/cli-placement.md`, 16 cards from
+- **CLI placement (2026-12-25).** `[done 2026-12-28]` `planning/specs/cli-placement.md`, 16 cards from
   `planning/cli-placement-research-2026-12.md`: move only what code outside `cli/` and `bench/` uses out of
   `Lain::CLI`, leaves first, with a spec that keeps it out. Runs after the small fixes. Done when that spec passes.
 - **Lifecycle tables (2026-12-25).** `[planned]` `planning/specs/lifecycle-tables.md`, 8 cards: the `workflow` gem
