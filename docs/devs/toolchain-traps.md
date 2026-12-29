@@ -398,9 +398,6 @@ which did not touch it:
 Added 2026-12-28, from landing hooks in the CLI placement run. Each was red there, green alone, and 3 of 3 green at its
 worker's seed on the base, which the card being landed did not touch:
 
-- `a chat fed by an input pane fails a chat that never binds with the stage it was in and the chat's stderr, not the
-  watchdog` (spec/lain/seams/input_pane_socket_spec.rb; its 0.5 s wait for the "bound" stage ended before the chat had
-  printed "no socket yet")
 - `Lain::Isolation::Clone::Guard a tampered clone's refusal is one sentence whether a guarded checkout, the registry or
   the guard is asked` (spec/lain/isolation/clone/guard_spec.rb; STARVED, 1% of a core at load 38 on 16 cores, while the
   desktop screensaver drew at 380% CPU beside the suite)
@@ -409,6 +406,9 @@ worker's seed on the base, which the card being landed did not touch:
 
 Keep a retired name here so a later red under it reads as a regression, not as a known flake.
 
+- 2026-12-29: `a chat fed by an input pane fails a chat that never binds with the stage it was in and the chat's
+  stderr, not the watchdog` (spec/lain/seams/input_pane_socket_spec.rb; 2 landing hooks). Its 0.5 s wait for the
+  "bound" stage could end before the chat had printed "no socket yet"; the example now waits for that line first.
 - 2026-12-28, fixed by 6da2d1144: `Lain::Journal::Projection::Usage the laws when reading those laws over these record
   lists includes one with more than one record, so a step follows a step`, and the same example under
   `Lain::Journal::Projection::Redactions` (2 landing hooks of the CLI placement run). The shared example's prop_check

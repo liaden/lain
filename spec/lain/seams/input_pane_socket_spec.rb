@@ -539,6 +539,8 @@ RSpec.describe "a chat fed by an input pane", :seam do
   it "fails a chat that never binds with the stage it was in and the chat's stderr, not the watchdog" do
     cockpit.watch_screen
     chat = cockpit.chat("lines", script: "$stderr.puts('no socket yet'); $stderr.flush; sleep 30")
+    # Under suite load the chat can take longer than the 0.5 s stall to write this, and the message reads it then.
+    cockpit.settles { cockpit.chat_err.include?("no socket yet") || nil }
 
     expect { cockpit.await_bound(chat, within: 0.5) }
       .to raise_error(StagedWait::Stalled, /"bound".*no socket yet/m)
