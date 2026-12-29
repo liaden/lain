@@ -10,7 +10,7 @@ module Lain
   #
   # Two write sites, shaped by how each fact arrives: {#record_input} is a
   # direct call from the ONE place a user prompt is answered, while `#<<` is
-  # the {Channel}/{CLI::JournalTee} sink duck {StatusFeed} also answers, so a
+  # the {Channel}/{Journal::Tee} sink duck {StatusFeed} also answers, so a
   # {Telemetry::Compaction} arrives off the SAME fan-out rather than a bespoke
   # callback. Every unrecognized event is inert.
   #

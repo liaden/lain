@@ -61,7 +61,7 @@ RSpec.describe Lain::CLI::CompactionMount do
 
     expect(instrumentation.pipeline_source).to be_a(Lain::Compaction::Source)
     expect(instrumentation.tool_observer).to be(backend.tool_observer)
-    expect(instrumentation.journal).to be_a(Lain::CLI::JournalTee)
+    expect(instrumentation.journal).to be_a(Lain::Journal::Tee)
   end
 
   # The chronicle's own members ride through untouched -- the mount FOLDS

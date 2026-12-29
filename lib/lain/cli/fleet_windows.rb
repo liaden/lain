@@ -4,7 +4,7 @@ require "async"
 
 module Lain
   module CLI
-    # A `#<<` sink on the live-view tee ({JournalTee}) that gives each spawned
+    # A `#<<` sink on the live-view tee ({Journal::Tee}) that gives each spawned
     # subagent a tmux window running `lain watch <spawn-digest>`, and marks the
     # window title done when that actor's lineage closes. The window is never
     # killed: the human closes it, after reading whatever the watch showed.

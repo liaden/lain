@@ -65,7 +65,7 @@ RSpec.describe Lain::StatusFeed::ModeState do
     end
 
     # Scope.for/Approval.for/Layer.for raise ArgumentError on an undeclared
-    # name, and StatusFeed rides the JournalTee, which re-raises a sink's
+    # name, and StatusFeed rides the Journal::Tee, which re-raises a sink's
     # failure -- so a record from a newer lain would cost the agent its turn over
     # a status line.
     it "renders an approval this build does not declare as itself, rather than raising" do

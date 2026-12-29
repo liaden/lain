@@ -23,7 +23,7 @@ module Lain
     # to share.
     class LiveViews
       # A `push`-shaped fan-out of one attributed event onto the run's TTY
-      # Channel and every attached live view. NOT {JournalTee}, for two
+      # Channel and every attached live view. NOT {Journal::Tee}, for two
       # reasons. The duck: {Sink::IOAdapter#emit} calls `push`, and
       # {Lain::Channel} aliases `<<` TO push, not the reverse -- a tee dropped
       # in here would raise NoMethodError on the first byte of tool output.
@@ -41,10 +41,10 @@ module Lain
       #   behaviours depending on an unrelated flag, and the --nvim one would
       #   be the dishonest one: a tool reporting success with nobody watching.
       # * Every leg still gets its turn, whichever one is sick, because leg
-      #   order must not decide who receives an event -- the review probe that
-      #   grew {JournalTee}'s own fan-out found exactly that. So a failure is
-      #   RETURNED, never raised in place: one failing leg raises its own error
-      #   unchanged, several raise {JournalTee::SinkFailures}.
+      #   order must not decide who receives an event, the same rule as
+      #   {Journal::Tee}'s fan-out. So a failure is RETURNED, never raised in
+      #   place: one failing leg raises its own error unchanged, several raise
+      #   {Journal::Tee::SinkFailures}.
       #
       # There is deliberately NO lock across the legs. Per-`tool_use_id` order
       # is preserved (one stream is written by one thread), but the GLOBAL
@@ -94,7 +94,7 @@ module Lain
         def raise_named(failures)
           raise failures.first if failures.one?
 
-          raise JournalTee::SinkFailures, failures
+          raise Journal::Tee::SinkFailures, failures
         end
       end
 
@@ -149,10 +149,10 @@ module Lain
       private
 
       # One sink passes straight through; several fold into a Null-journal
-      # JournalTee (a pure fan-out that swallows a closed nvim Channel per sink,
+      # Journal::Tee (a pure fan-out that swallows a closed nvim Channel per sink,
       # so the state feed still lands) before wrap_tee's single slot.
       def sink(sinks)
-        sinks.one? ? sinks.first : Lain::CLI::JournalTee.new(Lain::Channel::Null.instance, *sinks)
+        sinks.one? ? sinks.first : Lain::Journal::Tee.new(Lain::Channel::Null.instance, *sinks)
       end
     end
   end

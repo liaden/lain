@@ -4862,7 +4862,7 @@ RSpec.describe Lain::CLI::Wiring do
             super()
             @tee = tee
           end
-        end.new(Lain::CLI::JournalTee.new(Lain::Journal.new(io: tee_io), Lain::Channel::DropOldest.new))
+        end.new(Lain::Journal::Tee.new(Lain::Journal.new(io: tee_io), Lain::Channel::DropOldest.new))
       end
 
       def settled_with(text)

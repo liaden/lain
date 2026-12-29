@@ -177,7 +177,7 @@ RSpec.describe Lain::StatusFeed::Inbox do
       expect(inbox.pending_size).to eq(1)
     end
 
-    # StatusFeed rides the JournalTee, which re-raises a sink's failure into the
+    # StatusFeed rides the Journal::Tee, which re-raises a sink's failure into the
     # agent loop -- so an unresolvable head may cost a status line, never a turn.
     it "treats a head no bound store holds as a miss, never a raise" do
       inbox = described_class.new(store: Lain::Dag::Factory.store)
@@ -204,7 +204,7 @@ RSpec.describe Lain::StatusFeed::Inbox do
   # {Lain::EventLog::ChainWriter} puts one for every message it writes. It is what
   # a commit record naming the wrong address looks like from in here. The
   # deleted Ruby walk answered it with `NoMethodError` -- past a rescue that
-  # named only MissingObject, out through {Lain::CLI::JournalTee}, into the
+  # named only MissingObject, out through {Lain::Journal::Tee}, into the
   # agent loop. The extension answers MissingObject ("no event"); the example
   # holds the promise either way.
   describe "a head the walk cannot make sense of" do

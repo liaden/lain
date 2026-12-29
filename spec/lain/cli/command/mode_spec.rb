@@ -477,7 +477,7 @@ RSpec.describe Lain::CLI::Command::Mode do
     it "stops the standing goal on -goal when a live sink fails after the record landed" do
       sink = Object.new
       def sink.<<(_event) = raise(IOError, "state file write failed")
-      teed = Lain::CLI::Switchboard.new(journal: Lain::CLI::JournalTee.new(journal, sink), model: "m", toolset: tools)
+      teed = Lain::CLI::Switchboard.new(journal: Lain::Journal::Tee.new(journal, sink), model: "m", toolset: tools)
       goals = Lain::CLI::GoalDriver.new(journal:, layer: Lain::CLI::GoalDriver::Layer.new(-> { teed.mode_switch }))
       suppress(IOError) { goals.start("ship the parser") }
 

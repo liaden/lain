@@ -12,7 +12,7 @@ module Lain
     # Integer, but {Compaction::Cold} reads a {Telemetry::TurnUsage}'s
     # `cache_read_input_tokens`, and the render seam has no route to it -- the
     # count exists only on a model RESPONSE. So the Source is ALSO a `#<<` sink
-    # and rides the Agent's own turn_usage journal through a {JournalTee}.
+    # and rides the Agent's own turn_usage journal through a {Journal::Tee}.
     #
     # Skip that tee and nothing fails: compaction still fires on the byte
     # threshold, the hard cap and the window. But `Cold` is never fed, so the
@@ -55,7 +55,7 @@ module Lain
       # The Source's own records cannot loop back through here: a
       # {Compaction::Source::CompactionDecision} answers neither `#usage` nor
       # `#stop_reason`, so the Source is inert on re-entry.
-      def fed_journal = JournalTee.new(destination, *sinks)
+      def fed_journal = Journal::Tee.new(destination, *sinks)
 
       # Where the chronicle puts turn_usage: the session journal, the --nvim
       # tee, or -- under --no-journal -- the Null channel its instrumentation
@@ -64,7 +64,7 @@ module Lain
 
       # `--no-compact` leaves {Agent::PipelineSource::Null} in place, and that
       # is a render strategy, not a sink; teeing it would turn every journaled
-      # turn into a {JournalTee} sink failure. An empty sink list makes the tee
+      # turn into a {Journal::Tee} sink failure. An empty sink list makes the tee
       # the pass-through it should be, so the off switch changes nothing.
       def sinks = source.respond_to?(:<<) ? [source] : []
 

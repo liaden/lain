@@ -139,7 +139,7 @@ module Lain
           switched = nil
           # A record that landed committed the flip, so a lowered goal stops
           # even when a live view failed after it.
-          failure = JournalTee.landed { switched = @switch.switch(mode, surface:) }
+          failure = Journal::Tee.landed { switched = @switch.switch(mode, surface:) }
           @driver.stop if lowering
           raise failure if failure
 

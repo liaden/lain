@@ -1618,7 +1618,7 @@ RSpec.describe Lain::CLI::Resume do
       io = StringIO.new
       sink = Object.new
       def sink.<<(_event) = raise(IOError, "state file write failed")
-      switch = Lain::Mode::Switch.new(Lain::Mode.new, journal: Lain::CLI::JournalTee.new(Lain::Journal.new(io:), sink))
+      switch = Lain::Mode::Switch.new(Lain::Mode.new, journal: Lain::Journal::Tee.new(Lain::Journal.new(io:), sink))
       2.times do
         switch.switch(Lain::Mode.new(approval: :bypass), surface: "tty")
       rescue IOError

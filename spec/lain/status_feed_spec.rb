@@ -3,8 +3,8 @@
 # StatusFeed is one small state struct -- cache warmth, fleet, inbox count --
 # published to `.lain/state.json` for the tmux status-right / TTY prompt /
 # nvim lualine renderers ROADMAP describes (planning/interface-integration.md
-# § "One state feed, three renderers"). It rides {Lain::CLI::JournalTee} as
-# just another `#<<` sink (see spec/lain/cli/journal_tee_spec.rb for the
+# § "One state feed, three renderers"). It rides {Lain::Journal::Tee} as
+# just another `#<<` sink (see spec/lain/journal/tee_spec.rb for the
 # fan-out mechanics); this spec covers what it derives and how it publishes.
 RSpec.describe Lain::StatusFeed do
   def turn_usage(digest: "blake3:turn", cache_read: 0, cache_creation: 0, input: 10, output: 5)
@@ -488,7 +488,7 @@ RSpec.describe Lain::StatusFeed do
       end
 
       # The chain walk is the only thing here that can fail, and it must fail
-      # as a miss: this sink rides the JournalTee, which re-raises into the
+      # as a miss: this sink rides the Journal::Tee, which re-raises into the
       # agent loop, so a head the store cannot resolve may not cost the turn.
       it "treats a head the bound Store does not hold as a miss, never a raise" do
         feed = described_class.new(path:, store: CoreGraph.store)
@@ -1414,8 +1414,8 @@ RSpec.describe Lain::StatusFeed do
       expect(published["occupancy"]).to eq(0.25)
     end
 
-    # A status line must never cost a turn: this sink rides the same JournalTee
-    # the durable record does, and JournalTee re-raises a sink's failure.
+    # A status line must never cost a turn: this sink rides the same Journal::Tee
+    # the durable record does, and Journal::Tee re-raises a sink's failure.
     # ContextWindow is deliberately LOUD about a blank model, so absence is the
     # only reading left here.
     it "reports absence, never a raise, when the record names no model at all" do
@@ -1440,7 +1440,7 @@ RSpec.describe Lain::StatusFeed do
 
     # TurnUsage's guard checks digest and stop_reason but not usage, and
     # Canonical.normalize(nil) is nil -- so the record below is constructible,
-    # and indexing it inside a JournalTee sink would unwind into the agent loop
+    # and indexing it inside a Journal::Tee sink would unwind into the agent loop
     # and cost the turn. (Pre-dates this field: slide_cache_deadline indexed it
     # too. Found by a review probe.)
     it "derives nothing, and raises nothing, from a record whose usage is nil" do
@@ -1668,7 +1668,7 @@ RSpec.describe Lain::StatusFeed do
 
     # The fourth unmeasurable cause, and the one that used to bypass the single
     # writer: a record whose `usage` is nil returns before any derivation runs,
-    # because `nil["input_tokens"]` inside a JournalTee sink once cost a turn. A
+    # because `nil["input_tokens"]` inside a Journal::Tee sink once cost a turn. A
     # truncated stream that fabricates NO usage block and one that fabricates
     # all-zero counts are the same failure in two hats, so the streak has to see
     # both -- a run of them reading 0 would say "fresh" during exactly the
@@ -1911,7 +1911,7 @@ RSpec.describe Lain::StatusFeed do
     end
 
     # Scope.for/Approval.for/Layer.for raise ArgumentError on an undeclared
-    # name, and this sink rides the JournalTee, which re-raises -- so a record
+    # name, and this sink rides the Journal::Tee, which re-raises -- so a record
     # written by a newer lain (or replayed from an older one) would cost the
     # agent its turn over a status line. It degrades to naming the thing
     # instead, which is loud where silence would be the bug.

@@ -347,7 +347,7 @@ RSpec.describe "a --num-ctx window self-corrects once its runner is resident", :
     before do
       trained
       runner_resident
-      converse(2, sink: Lain::CLI::JournalTee.new(journal, status_feed))
+      converse(2, sink: Lain::Journal::Tee.new(journal, status_feed))
     end
 
     def published = JSON.parse(File.read(state_path))
@@ -392,7 +392,7 @@ RSpec.describe "a --num-ctx window self-corrects once its runner is resident", :
     before do
       trained
       runner_resident
-      converse(2, sink: Lain::CLI::JournalTee.new(journal, status_feed))
+      converse(2, sink: Lain::Journal::Tee.new(journal, status_feed))
     end
 
     def published = JSON.parse(File.read(state_path))
@@ -429,7 +429,7 @@ RSpec.describe "a --num-ctx window self-corrects once its runner is resident", :
     let(:state_path) { File.join(@state_dir, "state.json") }
     let(:status_feed) { Lain::StatusFeed.new(path: state_path, context_window: backend.context_window) }
     let(:chronicle) do
-      Lain::CLI::Chronicle.new(journal: Lain::CLI::JournalTee.new(journal, status_feed),
+      Lain::CLI::Chronicle.new(journal: Lain::Journal::Tee.new(journal, status_feed),
                                journal_path: "window-vouch-seam.ndjson")
     end
 

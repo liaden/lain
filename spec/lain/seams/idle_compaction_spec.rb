@@ -59,7 +59,7 @@ RSpec.describe Lain::CLI::Repl::IdleCompaction, :seam do
                     toolset: Lain::Toolset.new([]),
                     context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 1024, system: "a system prompt"),
                     instrumentation: Lain::Agent::Instrumentation.new(
-                      journal: Lain::CLI::JournalTee.new(journal, source), pipeline_source: source
+                      journal: Lain::Journal::Tee.new(journal, source), pipeline_source: source
                     ), session:)
   end
 

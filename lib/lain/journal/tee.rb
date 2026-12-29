@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Lain
-  module CLI
+  class Journal
     # A `#<<` adapter that fans one event onto the durable Journal record and
     # any number of live-view sinks (the frontend's Channel, {StatusFeed}, ...).
     #
@@ -13,18 +13,13 @@ module Lain
     # per sink.
     #
     # EVERY sink is attempted, regardless of what an earlier one did: sink
-    # order must not decide who receives an event. A review probe caught the
-    # first N-sink cut getting this wrong -- `@sinks.each { tell }` let a
-    # raise from sink 2 abort the `each`, so sink 3 (which might be the
-    # Channel the AC's own wording names as a leg that "still completes")
-    # silently never saw the event at all. So a non-ClosedQueueError failure
-    # is now CAPTURED, not raised in place, and every remaining sink still
-    # gets its turn; only once the whole fan-out has run does the failure (or
-    # failures) surface. A single failing sink raises ITS OWN error, class and
-    # message unchanged -- "named", not wrapped -- so an existing `rescue
+    # order must not decide who receives an event. So a non-ClosedQueueError
+    # failure is captured, not raised in place, and surfaces only once the
+    # whole fan-out has run. A single failing sink raises ITS OWN error, class
+    # and message unchanged -- "named", not wrapped -- so an existing `rescue
     # SpecificError` at a call site is undisturbed by the common case; more
     # than one failing sink raises {SinkFailures}, which names all of them.
-    class JournalTee
+    class Tee
       # Marks a failure raised AFTER the durable leg landed: the record is in
       # the session file, and only a live view missed it. A mixin rather than a
       # wrapping class, so the sink's own error keeps its class and message for

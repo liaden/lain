@@ -522,7 +522,7 @@ where the cut waits for the next ask. When the provider's context window is only
 reason it is an object rather than 3 keywords: `Compaction::Source#context_for` is handed the
 last turn's input tokens as an Integer, but `Compaction::Cold` needs `cache_read_input_tokens`,
 which exists only on a model response. So the Source is *also* a `#<<` sink and rides the
-Agent's turn-usage journal through a `CLI::JournalTee`. Skip that tee and nothing fails: the
+Agent's turn-usage journal through a `Journal::Tee`. Skip that tee and nothing fails: the
 byte threshold and hard cap still fire, but `Cold` is never fed, the `:cold` path is dead, and
 every compaction journals `cache_state: forced`, quietly turning a bench comparison arm into an
 arm that measures nothing.
@@ -1685,8 +1685,8 @@ hosting `Agent#ask`, records `run_interrupted` with reason `stopped`, writes no
 `session_closed`, and returns to `you>` in the same session.
 - `LiveViews` builds the `--nvim` and `--journal` tee: a `Channel::DropOldest`
   (`lib/lain/channel/drop_oldest.rb`) for the editor and a `StatusFeed`
-  (`lib/lain/status_feed.rb`) for the tmux HUD, fanned through one `CLI::JournalTee`
-  (`lib/lain/cli/journal_tee.rb`). See the fan-out section below.
+  (`lib/lain/status_feed.rb`) for the tmux HUD, fanned through one `Journal::Tee`
+  (`lib/lain/journal/tee.rb`). See the fan-out section below.
 
 `CLI::Backend` (`lib/lain/cli/backend.rb`) is the provider, model, and sampler resolution every
 model-calling command shares.
@@ -1715,7 +1715,7 @@ flags and therefore no secret. A flag the human types wins loudly: `CLI::Resume:
 prints one line per disagreeing field; *"recorded with `<label>` `<recorded>`; continuing with
 `<current>` (the current flags win)"* and never switches backends in silence.
 
-## Channel, JournalTee, and StatusFeed fan-out
+## Channel, Journal::Tee, and StatusFeed fan-out
 
 Two consumers, 2 overflow policies, split deliberately.
 
@@ -1729,7 +1729,7 @@ the frontend's variant: on overflow it drops the oldest event and publishes a
 `Telemetry::Dropped` marker instead of blocking. A blocked producer on the render path would
 deadlock if the drain thread ever raised.
 
-`CLI::JournalTee` (`lib/lain/cli/journal_tee.rb`) is the fan-out adapter. One `#<<` writes to
+`Journal::Tee` (`lib/lain/journal/tee.rb`) is the fan-out adapter. One `#<<` writes to
 the durable `Journal` first, because that write is the experiment record and must always land.
 It then attempts every live-view sink in order, capturing a `ClosedQueueError` rather than
 short-circuiting on it (quitting Neovim closes its `Channel`), so one dead sink never starves

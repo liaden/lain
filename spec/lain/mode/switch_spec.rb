@@ -101,7 +101,7 @@ RSpec.describe Lain::Mode::Switch do
   end
 
   # Once the durable record is written the flip applies: every chat's record
-  # journal is a JournalTee, and a live sink (the state feed on a full disk)
+  # journal is a Journal::Tee, and a live sink (the state feed on a full disk)
   # raises only after the session file already says the mode moved.
   describe "Mode::Switch atomicity" do
     def failing_sink(times: Float::INFINITY)
@@ -114,7 +114,7 @@ RSpec.describe Lain::Mode::Switch do
     end
 
     it "moves the mode when a live sink raises after the durable record, then re-raises" do
-      held = described_class.new(Lain::Mode.new, journal: Lain::CLI::JournalTee.new(journal, failing_sink))
+      held = described_class.new(Lain::Mode.new, journal: Lain::Journal::Tee.new(journal, failing_sink))
 
       expect { held.switch(Lain::Mode.new(approval: :bypass), surface: "tty") }.to raise_error(IOError)
 
@@ -126,7 +126,7 @@ RSpec.describe Lain::Mode::Switch do
       frozen = IOError.new("state feed gone").freeze
       sink = Object.new
       sink.define_singleton_method(:<<) { |_event| raise frozen }
-      held = described_class.new(Lain::Mode.new, journal: Lain::CLI::JournalTee.new(journal, sink))
+      held = described_class.new(Lain::Mode.new, journal: Lain::Journal::Tee.new(journal, sink))
 
       expect { held.switch(Lain::Mode.new(approval: :bypass), surface: "tty") }.to raise_error(IOError, /state feed/)
       expect([flips.size, held.current]).to eq([1, Lain::Mode.new(approval: :bypass)])
@@ -134,14 +134,14 @@ RSpec.describe Lain::Mode::Switch do
 
     it "leaves the mode unchanged when the durable write itself fails" do
       journal.close
-      held = described_class.new(Lain::Mode.new, journal: Lain::CLI::JournalTee.new(journal, failing_sink))
+      held = described_class.new(Lain::Mode.new, journal: Lain::Journal::Tee.new(journal, failing_sink))
 
       expect { held.switch(Lain::Mode.new(approval: :bypass), surface: "tty") }.to raise_error(Lain::Journal::Closed)
       expect(held.current).to eq(Lain::Mode.new)
     end
 
     it "writes no second record on a retry after a live-sink failure, so the records still chain" do
-      held = described_class.new(Lain::Mode.new, journal: Lain::CLI::JournalTee.new(journal, failing_sink(times: 1)))
+      held = described_class.new(Lain::Mode.new, journal: Lain::Journal::Tee.new(journal, failing_sink(times: 1)))
       auto = Lain::Mode.new(approval: :bypass)
 
       expect { held.switch(auto, surface: "tty") }.to raise_error(IOError)

@@ -44,7 +44,7 @@ RSpec.describe "StatusFeed x Agent::Accounting token parity", :seam do
   end
 
   # A real StatusFeed IS the run's journal here: it answers `#<<` like any other
-  # leg of the CLI::JournalTee it rides in a live chat, so the Agent needs no
+  # leg of the Journal::Tee it rides in a live chat, so the Agent needs no
   # accommodation to feed it.
   let(:feed) { Lain::StatusFeed.new(path:) }
 

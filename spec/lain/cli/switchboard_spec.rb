@@ -2707,7 +2707,7 @@ RSpec.describe Lain::CLI::Switchboard do
     end
   end
 
-  # Production-shaped: the board's journal is a JournalTee with a real
+  # Production-shaped: the board's journal is a Journal::Tee with a real
   # StatusFeed as its sink, and the feed cannot publish (a state dir that is a
   # file). The session file must keep agreeing with the live mode, gate
   # included, and a retry must not break the chain the loader walks.
@@ -2890,6 +2890,27 @@ RSpec.describe Lain::CLI::Switchboard do
         expect { refused.mode_switch.switch(Lain::Mode.new(scope: :plan), surface: "tty") }.to raise_error(IOError)
         expect(spike.leases.first).to be_released
         expect([session.scope, refused.mode_switch.scope.name]).to eq([Lain::Session::Unconfined, :checkout])
+      end
+    end
+
+    # The mode record commits the flip, so a live view failing after it lands leaves neither the
+    # scope nor the gate behind the session file.
+    describe "a flip whose live view raises after each record lands" do
+      def raising_sink
+        calls = 0
+        Object.new.tap do |sink|
+          sink.define_singleton_method(:<<) { |_event| raise IOError, "live view #{calls += 1}" }
+        end
+      end
+
+      it "still moves the scope and the gate, then re-raises the mode record's failure" do
+        teed = described_class.new(journal: Lain::Journal::Tee.new(journal, raising_sink), model: "m", toolset: base,
+                                   spike:).bind_session(session).tap { _1.bind_snapshots(slot) }
+
+        expect { teed.mode_switch.switch(Lain::Mode.new(scope: :plan, approval: :bypass), surface: "tty") }
+          .to raise_error(IOError, "live view 1")
+        expect([session.worker_env.cwd, teed.mode_switch.scope.name]).to eq([spiked, :plan])
+        expect(teed.policy_switch.current).to have_attributes(label: "plan bypass")
       end
     end
 
@@ -3153,7 +3174,7 @@ RSpec.describe Lain::CLI::Switchboard do
       in_tmpdir do |dir|
         blocked = File.join(dir, "not-a-dir").tap { |path| File.write(path, "") }
         feed = Lain::StatusFeed.new(path: File.join(blocked, "state.json"))
-        board = described_class.new(journal: Lain::CLI::JournalTee.new(journal, feed), model: "m", toolset: base,
+        board = described_class.new(journal: Lain::Journal::Tee.new(journal, feed), model: "m", toolset: base,
                                     test_layout: layout_run)
         env = instance_double(Lain::CLI::Command::Env, mode_switch: board.mode_switch)
 

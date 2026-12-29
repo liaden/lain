@@ -2374,7 +2374,7 @@ module Lain
         def child_steps = LabelledDisplay.new(@seam.display_channel, label: @name)
 
         def child_display
-          LabelledDisplay.new(CLI::JournalTee.new(@seam.telemetry, @seam.display_channel), label: @name)
+          LabelledDisplay.new(Journal::Tee.new(@seam.telemetry, @seam.display_channel), label: @name)
         end
 
         # A child's payments go to the session file, never to the live tee:

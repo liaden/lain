@@ -110,7 +110,7 @@ module Lain
       private
 
       # {Frontend::Neovim::InboxView#consume}'s expression, and its never-raise
-      # rule with it: {StatusFeed} rides the {CLI::JournalTee}, which re-raises
+      # rule with it: {StatusFeed} rides the {Journal::Tee}, which re-raises
       # a sink's failure into the agent loop, so a head this object cannot walk
       # is a MISS, never a raise that costs the turn over a status line.
       #

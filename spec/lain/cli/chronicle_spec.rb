@@ -881,7 +881,7 @@ RSpec.describe Lain::CLI::Chronicle do
 
     it "prefers the tee once #wrap_tee has run, so --nvim fans telemetry to live views too" do
       chronicle.wrap_tee([])
-      expect(chronicle.instrumentation.journal).to be_a(Lain::CLI::JournalTee)
+      expect(chronicle.instrumentation.journal).to be_a(Lain::Journal::Tee)
     end
 
     # The four members this object has nothing to say about stay at their Nulls,
@@ -1370,7 +1370,7 @@ RSpec.describe Lain::CLI::Chronicle do
       instrumentation = null.instrumentation
 
       expect(returned).to be(fresh_journal)
-      expect(instrumentation.journal).to be_a(Lain::CLI::JournalTee)
+      expect(instrumentation.journal).to be_a(Lain::Journal::Tee)
       expect(instrumentation.model_middleware.to_a.first).to be_a(Lain::Middleware::JournalRequests)
     end
 

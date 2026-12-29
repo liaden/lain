@@ -867,7 +867,7 @@ module Lain
         def switched(mode, surface:)
           move = @scoping.move(mode.scope)
           resolution, recorded = recorded(move, mode, surface)
-          failures = [recorded, JournalTee.landed { @apply.call(resolution, surface:) }].compact
+          failures = [recorded, Journal::Tee.landed { @apply.call(resolution, surface:) }].compact
           raise failures.first unless failures.empty?
 
           @switch.current
@@ -876,7 +876,7 @@ module Lain
         # `ensure`, so a cancelled flip gives its lease back too.
         def recorded(move, mode, surface)
           resolution = @resolve.call(mode, move.ladders)
-          landed = JournalTee.landed { @switch.switch(mode, surface:) }
+          landed = Journal::Tee.landed { @switch.switch(mode, surface:) }
           @said = move.commit
           [resolution, landed]
         ensure

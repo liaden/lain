@@ -636,7 +636,7 @@ module Lain
 
       # The observe half's response leg. A turn's own usage carries the
       # `cache_read_input_tokens` count {Cold} reads and nothing on the render
-      # seam does, so this rides {CLI::JournalTee} as one more fan-out leg and
+      # seam does, so this rides {Journal::Tee} as one more fan-out leg and
       # recognizes its event by duck rather than by class (see {#turn_usage?}).
       #
       # @param event [Object] anything from the journal; unrecognized events are

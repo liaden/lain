@@ -6,7 +6,7 @@ require "time"
 
 module Lain
   # A `#<<` sink -- the duck a {Journal} or {Channel} answers, so it rides
-  # {CLI::JournalTee} as one more fan-out leg -- deriving one small state struct
+  # {Journal::Tee} as one more fan-out leg -- deriving one small state struct
   # for the tmux status-right / TTY prompt / nvim lualine renderers
   # (planning/interface-integration.md § "One state feed, three renderers").
   # {Publication} lands it on disk; deriving and writing change for different
@@ -130,7 +130,7 @@ module Lain
   #
   #   THE MODE DERIVATION NEVER RAISES; THE PUBLISH STILL DOES, and the two are
   #   not in tension. {ModeState.lighter_of} rescues an undeclared name's
-  #   `ArgumentError` because the {CLI::JournalTee} re-raises a sink's failure,
+  #   `ArgumentError` because the {Journal::Tee} re-raises a sink's failure,
   #   and drawing a status line must never cost the agent its turn. A failed
   #   WRITE is loud on purpose ({Publication} argues it): swallowing it for
   #   `mode_switch` alone would be incoherent, and swallowing it for every field
@@ -448,7 +448,7 @@ module Lain
     # A nil `usage` is ignored rather than wrapped. {Telemetry::TurnUsage}'s
     # guard checks its digest and stop_reason but not its usage, and
     # `Canonical.normalize(nil)` is nil, so the record is constructible -- and
-    # `nil["input_tokens"]` inside a {CLI::JournalTee} sink is a NoMethodError
+    # `nil["input_tokens"]` inside a {Journal::Tee} sink is a NoMethodError
     # that unwinds into the agent loop and costs the turn. Same answer as
     # {#occupancy_of}'s rescue: nothing derived, nothing raised -- and routed
     # through {#record_occupancy} all the same, because a stream truncated
@@ -563,7 +563,7 @@ module Lain
     #   {ContextWindow} is deliberately LOUD about a blank model and a
     #   non-positive window, and {Agent#occupancy} lets both raise because its
     #   caller rescues per prompt. This sink has no such caller: it rides the
-    #   {CLI::JournalTee}, which re-raises a sink's failure, so a raise here
+    #   {Journal::Tee}, which re-raises a sink's failure, so a raise here
     #   would cost the agent its turn over a status line.
     #
     #   Whether the book vouched for that window is noted beside the reading,

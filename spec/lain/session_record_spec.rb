@@ -767,7 +767,7 @@ RSpec.describe Lain::SessionRecord::Scribe do
     # file exactly once, and each live sink sees the same record.
     it "routes message records through an injected message_journal (a tee) with single delivery to the file" do
       sink = []
-      tee = Lain::CLI::JournalTee.new(journal, sink)
+      tee = Lain::Journal::Tee.new(journal, sink)
       routed = described_class.new(journal:, context:, toolset:, workspace:, message_journal: tee,
                                    sections: SessionSections.complete)
       writer = Lain::EventLog::ChainWriter.new(observer: routed)
@@ -787,7 +787,7 @@ RSpec.describe Lain::SessionRecord::Scribe do
     it "keeps turn records on the session journal even when a message_journal is injected" do
       sink = []
       routed = described_class.new(journal:, context:, toolset:, workspace:,
-                                   message_journal: Lain::CLI::JournalTee.new(journal, sink),
+                                   message_journal: Lain::Journal::Tee.new(journal, sink),
                                    sections: SessionSections.complete)
 
       routed.catch_up(timeline)

@@ -20,7 +20,7 @@ require "tmpdir"
 # NAMES. They cannot fail if the path is right and something else writes into the
 # project anyway, which is the whole finding. So this drives the real fan-out --
 # a real {Lain::Agent} over a scripted {Lain::Provider::Mock}, a real
-# {Lain::Journal}, a real {Lain::CLI::JournalTee}, a real {Lain::StatusFeed} on
+# {Lain::Journal}, a real {Lain::Journal::Tee}, a real {Lain::StatusFeed} on
 # its own DEFAULT path, a real {Lain::ProjectDir} over a real {Lain::Paths} --
 # against a real `git` in a real repository, and asks git.
 #
@@ -73,7 +73,7 @@ RSpec.describe "a session does not dirty the project it runs in", :seam do
   # journal leg first, the live-view sink after it.
   def run_a_turn
     feed = Lain::StatusFeed.new
-    journal = Lain::CLI::JournalTee.new(Lain::Journal.new(io: StringIO.new), feed)
+    journal = Lain::Journal::Tee.new(Lain::Journal.new(io: StringIO.new), feed)
     record_run([text_response("done", usage: Lain::Usage.new(input_tokens: 12, output_tokens: 3))],
                toolset: Lain::Toolset.new, context: Lain::Context.new(model: "sonnet", max_tokens: 256),
                instrumentation: Lain::Agent::Instrumentation.new(journal:), prompt: "say done")

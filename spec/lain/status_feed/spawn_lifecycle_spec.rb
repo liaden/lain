@@ -223,7 +223,7 @@ RSpec.describe Lain::StatusFeed::SpawnLifecycle do
       expect(described_class.new(bare).terminal?).to be(false)
     end
 
-    # Both consumers ride `CLI::JournalTee`, which re-raises a sink's failure
+    # Both consumers ride `Journal::Tee`, which re-raises a sink's failure
     # into the agent loop and costs a turn -- so a collaborator whose own
     # accessor raises must read the same as any other record this object
     # cannot make sense of, not propagate.

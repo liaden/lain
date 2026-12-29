@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 # The chronicle stand-in {Lain::CLI::LiveViews} wraps its tee onto: the REAL
-# {Lain::CLI::JournalTee} over a recording journal leg, so what a spec reads
+# {Lain::Journal::Tee} over a recording journal leg, so what a spec reads
 # back is the fan-out the run actually builds, with only the NDJSON file
 # swapped for an in-memory list. A double would have let the tee's shape drift.
 class LiveViewsSpecChronicle
@@ -9,14 +9,14 @@ class LiveViewsSpecChronicle
 
   def initialize = @journal = RecordingChannel.new
 
-  def wrap_tee(sink) = Lain::CLI::JournalTee.new(@journal, sink)
+  def wrap_tee(sink) = Lain::Journal::Tee.new(@journal, sink)
   def journal_path = "/sessions/this-chat.ndjson"
   def listen(_listener) = self
   def observe(_observer) = self
 end
 
 # A live-view leg that is neither closed nor healthy: the tee's review probe
-# (see {Lain::CLI::JournalTee}) established that ONE broken sink must not cost
+# (see {Lain::Journal::Tee}) established that ONE broken sink must not cost
 # the sinks after it their event, and the tool-output fan-out inherits that.
 class LiveViewsSpecBrokenChannel
   def push(_event) = raise(IOError, "sink is gone")
@@ -100,7 +100,7 @@ RSpec.describe Lain::CLI::LiveViews do
   # reaches channels only and never the journal.
   describe ".tool_output" do
     # The escalation trigger the card names: Sink::IOAdapter#emit calls `push`,
-    # and Channel aliases `<<` TO push, not the reverse -- a JournalTee dropped
+    # and Channel aliases `<<` TO push, not the reverse -- a Journal::Tee dropped
     # in here would raise NoMethodError on the first byte of tool output.
     it "answers the producer's `push` duck, not only `<<`" do
       fan = described_class.tool_output(tty, attached.views)
@@ -183,12 +183,12 @@ RSpec.describe Lain::CLI::LiveViews do
     end
 
     # Review, Jeremy Evans: raising only `failures.first` discards the other
-    # causes, which is the exact loss {JournalTee::SinkFailures} was grown to
+    # causes, which is the exact loss {Journal::Tee::SinkFailures} was grown to
     # stop. The error class is reused rather than restated.
     it "names every failing leg, not just the first" do
       fan = described_class::Fanout.new(LiveViewsSpecBrokenChannel.new, LiveViewsSpecOtherBrokenChannel.new)
 
-      expect { fan.push(hello) }.to raise_error(Lain::CLI::JournalTee::SinkFailures) { |error|
+      expect { fan.push(hello) }.to raise_error(Lain::Journal::Tee::SinkFailures) { |error|
         expect(error.failures.map(&:message)).to eq(["sink is gone", "the other leg is gone too"])
         expect(error.message).to include("sink is gone", "the other leg is gone too")
       }

@@ -50,13 +50,13 @@ module Lain
       # journal that refuses the record -- a carrier that cannot attribute it,
       # a closed file -- leaves the old mode in force, so the harness is never
       # in a mode the session file does not name. A live view that fails after
-      # the record landed ({CLI::JournalTee::Recorded}) cannot undo it: the
+      # the record landed ({Journal::Tee::Recorded}) cannot undo it: the
       # slot moves and the failure is raised afterwards, so a retry is a no-op
       # and the file's flips still chain.
       def switch(mode, surface:)
         return @current if mode == @current
 
-        failure = ::Lain::CLI::JournalTee.landed { @journal.record(flip(@current, mode, surface)) }
+        failure = ::Lain::Journal::Tee.landed { @journal.record(flip(@current, mode, surface)) }
         @current = mode
         raise failure if failure
 

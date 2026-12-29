@@ -432,6 +432,20 @@ RSpec.describe Lain::CLI::GoalDriver do
     end
   end
 
+  # The session file is the commit, so a lowered goal stops even when a live view raised after it.
+  describe "lowering the goal through the mode switch" do
+    it "stops the driver when a live view raises after the flip's record lands, then re-raises" do
+      failing = Object.new.tap { |sink| sink.define_singleton_method(:<<) { |_event| raise IOError, "live view gone" } }
+      teed = Lain::Journal::Tee.new(journal, failing)
+      switch = Lain::Mode::Switch.new(Lain::Mode.new(layers: [:goal]), journal: teed)
+      driver = described_class.new(journal:).start("make the specs green")
+      guard = described_class::Guard.new(switch:, driver:)
+
+      expect { guard.switch(Lain::Mode.new, surface: "tty") }.to raise_error(IOError, "live view gone")
+      expect(driver).not_to be_active
+    end
+  end
+
   # Whether the fleet is quiet is the wiring's to answer -- a parked approval or
   # a pending human question -- so the driver is handed the question, not the fleet.
   describe "quiescence" do

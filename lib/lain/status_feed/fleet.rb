@@ -230,7 +230,7 @@ module Lain
       end
 
       # Read the way {SpawnLifecycle} reads a body, and for its reason: this
-      # runs on a per-turn status sink riding `CLI::JournalTee`, where a raised
+      # runs on a per-turn status sink riding `Journal::Tee`, where a raised
       # sink is a lost turn, and a `:spawn` carrying no readable body is an
       # ordinary root rather than a failure.
       def spawned_from(event) = read(event, "spawned_from")

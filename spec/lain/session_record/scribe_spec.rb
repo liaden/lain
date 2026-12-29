@@ -224,13 +224,13 @@ RSpec.describe Lain::SessionRecord::Scribe do
   #
   # A real {StatusFeed} sits behind the tee here, not a stand-in: the fix is
   # that the record never ARRIVES, and only the live surface itself can say so.
-  # Note the trap -- a JournalTee sink is a `#<<` duck, and `Method#<<` is Proc
+  # Note the trap -- a Journal::Tee sink is a `#<<` duck, and `Method#<<` is Proc
   # COMPOSITION, so handing it `array.method(:push)` swallows every record in
   # silence. Sinks are an Array and a StatusFeed.
   describe "routing, with a tee injected" do
     let(:sink) { [] }
     let(:status) { Lain::StatusFeed.new(path: File.join(Dir.mktmpdir("scribe-tee"), "state.json")) }
-    let(:tee) { Lain::CLI::JournalTee.new(journal, sink, status) }
+    let(:tee) { Lain::Journal::Tee.new(journal, sink, status) }
     let(:scribe) do
       described_class.new(journal:, context:, toolset:, workspace:, message_journal: tee,
                           sections: SessionSections.complete)

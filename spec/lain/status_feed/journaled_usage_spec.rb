@@ -41,7 +41,7 @@ RSpec.describe Lain::StatusFeed::JournaledUsage do
   end
 
   # The reason this object reads with `to_i` rather than rebuilding a real
-  # Usage: StatusFeed rides CLI::JournalTee, which RE-RAISES a sink's failure
+  # Usage: StatusFeed rides Journal::Tee, which RE-RAISES a sink's failure
   # into the agent loop, so a malformed record must make the feed derive
   # nothing rather than cost the turn. Usage.from_anthropic_wire reads these
   # same four keys but goes through Integer(), which raises.

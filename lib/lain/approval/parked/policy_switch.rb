@@ -55,7 +55,7 @@ module Lain
           return policy if policy.equal?(@current)
 
           record = Telemetry::PolicySwitch.new(from: policy_name(@current), to: policy_name(policy), surface:)
-          failure = CLI::JournalTee.landed { @journal.record(record) }
+          failure = Journal::Tee.landed { @journal.record(record) }
           bind(policy)
           raise failure if failure
 

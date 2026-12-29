@@ -248,7 +248,7 @@ RSpec.describe Lain::Journal do
       journal.observe(observer)
 
       journal.record("type" => "direct")
-      Lain::CLI::JournalTee.new(journal).record("type" => "teed")
+      Lain::Journal::Tee.new(journal).record("type" => "teed")
 
       expect(observer.seen).to eq([{ "type" => "direct" }, { "type" => "teed" }])
       expect(on_disk).to eq([true, true])
@@ -335,7 +335,7 @@ RSpec.describe Lain::Journal do
     it "tells an observer records in file order under concurrent writers, direct and teed" do
       observer = observer_class.new { |_event| Thread.pass }
       journal.observe(observer)
-      tee = Lain::CLI::JournalTee.new(journal)
+      tee = Lain::Journal::Tee.new(journal)
 
       threads = Array.new(8) do |t|
         Thread.new { 100.times { |i| (t.even? ? journal : tee).record("type" => "w#{t}-#{i}") } }

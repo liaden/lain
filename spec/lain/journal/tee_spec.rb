@@ -2,12 +2,9 @@
 
 require "stringio"
 
-# JournalTee fans one event onto the durable Journal record and any number of
-# live-view sinks -- the frontend's Channel, {Lain::StatusFeed}, ... --
-# extracted from exe/lain (see Lain::CLI::Backend's precedent) so it carries a
-# spec the way lib/ does. Generalized from a fixed journal+channel pair to
-# 1->N sinks once StatusFeed needed the same fan-out with the same swallow
-# discipline.
+# Journal::Tee fans one event onto the durable Journal record and any number of
+# live-view sinks -- the frontend's Channel, {Lain::StatusFeed}, ... -- with
+# the same swallow discipline for every sink.
 #
 # A live-view sink is the one that dies: quitting nvim closes its
 # Channel::DropOldest (Frontend::Neovim's own contract -- see
@@ -17,7 +14,7 @@ require "stringio"
 # the whole chat. The journal leg must always land; only a closed SINK is
 # survivable, and only via ClosedQueueError -- nothing else is swallowed, no
 # matter how many sinks are wired in.
-RSpec.describe Lain::CLI::JournalTee do
+RSpec.describe Lain::Journal::Tee do
   let(:io) { StringIO.new }
   let(:journal) { Lain::Journal.new(io:, clock: -> { "T" }) }
 
@@ -196,14 +193,8 @@ RSpec.describe Lain::CLI::JournalTee do
     end
   end
 
-  # The first N-sink cut's `@sinks.each { tell }` let a
-  # non-ClosedQueueError raise from an EARLY sink abort the `each`, so every
-  # sink positioned AFTER the raiser silently never saw the event -- even a
-  # Channel, the exact leg the acceptance criterion names as one that "still
-  # completes". Two review probes (journal_tee_raise_ordering_probe_spec.rb,
-  # journal_tee_channel_after_raise_probe_spec.rb) demonstrated it; converted
-  # here into permanent specs pinning the FIXED behavior: every sink is
-  # attempted regardless of where a raiser sits, and sink order no longer
+  # A raise from an early sink must not cost a later sink its event: every
+  # sink is attempted regardless of where a raiser sits, so sink order never
   # decides who receives an event.
   describe "sink order does not affect delivery" do
     it "a sink positioned AFTER a raising sink still receives the event" do
@@ -303,7 +294,7 @@ RSpec.describe Lain::CLI::JournalTee do
       allow(second_raiser).to receive(:<<).and_raise(TypeError, "second boom")
       tee = described_class.new(journal, first_raiser, good_channel, second_raiser)
 
-      expect { tee << { "type" => "turn_usage" } }.to raise_error(Lain::CLI::JournalTee::SinkFailures) do |error|
+      expect { tee << { "type" => "turn_usage" } }.to raise_error(Lain::Journal::Tee::SinkFailures) do |error|
         expect(error.failures.map(&:class)).to eq([ArgumentError, TypeError])
         expect(error.message).to include("first boom").and include("second boom")
       end

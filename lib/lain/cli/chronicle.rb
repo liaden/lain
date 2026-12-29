@@ -108,7 +108,7 @@ module Lain
           journal = Journal.open(paths: @paths, root: @root)
           @observers.each { |observer| journal.observe(observer) }
           @tee_journal = journal
-          @tee = JournalTee.new(journal, channel)
+          @tee = Journal::Tee.new(journal, channel)
           @live = LiveLeg.new(channel, journal:)
           journal
         end
@@ -177,7 +177,7 @@ module Lain
       # The live views alone, for a record the scribe has already written and
       # followed: a rewind, a fold's retreat, a stopped run. The views are the
       # sinks {#wrap_tee} fans telemetry to, reached through a
-      # `JournalTee` over no journal, so a closed Channel is swallowed as it is
+      # `Journal::Tee` over no journal, so a closed Channel is swallowed as it is
       # everywhere else.
       #
       # A view that raises is NOT raised into the caller, and that is the one
@@ -196,13 +196,13 @@ module Lain
         # @param views [#<<] the sinks {#wrap_tee} fans telemetry to
         # @param journal [#<<] the session journal a view's fault is written to
         def initialize(views, journal:)
-          @views = JournalTee.new(Channel::Null.instance, views)
+          @views = Journal::Tee.new(Channel::Null.instance, views)
           @journal = journal
           freeze
         end
 
         def <<(record)
-          fault = JournalTee.landed { @views << record }
+          fault = Journal::Tee.landed { @views << record }
           report(fault, record) if fault
           self
         end
@@ -301,7 +301,7 @@ module Lain
       # nvim frontend's OWN `journal:` kwarg -- where a hand-edited resend lands
       # -- must be this identical instance.
       def wrap_tee(channel)
-        @tee = JournalTee.new(@journal, channel)
+        @tee = Journal::Tee.new(@journal, channel)
         @live = LiveLeg.new(channel, journal: @journal)
         @journal
       end

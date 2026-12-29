@@ -138,7 +138,7 @@ RSpec.describe Lain::Approval::Parked::PolicySwitch do
     it "binds the new policy when a live sink raises after the durable record, then re-raises" do
       sink = Object.new
       def sink.<<(_event) = raise(IOError, "state file write failed")
-      held = described_class.new(queue, journal: Lain::CLI::JournalTee.new(journal, sink))
+      held = described_class.new(queue, journal: Lain::Journal::Tee.new(journal, sink))
       approving = Lain::Middleware::Gate::ApproveAll.new
 
       expect { held.switch(approving, surface: "tty") }.to raise_error(IOError)

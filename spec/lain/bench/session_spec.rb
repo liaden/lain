@@ -278,7 +278,7 @@ RSpec.describe Lain::Bench::Session do
       stack = Lain::Middleware::Stack.new([Lain::Middleware::JournalRequests.new(journal:)])
       agent = Lain::Agent.new(provider:, toolset:, context:, workspace:, session:,
                               instrumentation: Lain::Agent::Instrumentation.new(
-                                pipeline_source: source, journal: Lain::CLI::JournalTee.new(journal, source),
+                                pipeline_source: source, journal: Lain::Journal::Tee.new(journal, source),
                                 model_middleware: stack
                               ))
       agent.ask("please echo a lot " * 20)

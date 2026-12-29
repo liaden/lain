@@ -93,7 +93,7 @@ RSpec.describe "compaction cuts on the HUD", :seam do
                       toolset: Lain::Toolset.new([]),
                       context: Lain::Context.new(model: "claude-opus-4-8", max_tokens: 1024, system: "a system prompt"),
                       instrumentation: Lain::Agent::Instrumentation.new(
-                        journal: Lain::CLI::JournalTee.new(chronicle.record_journal, source), pipeline_source: source
+                        journal: Lain::Journal::Tee.new(chronicle.record_journal, source), pipeline_source: source
                       ), session: live_session)
     end
 

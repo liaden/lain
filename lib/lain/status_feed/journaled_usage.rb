@@ -11,7 +11,7 @@ module Lain
     # feed is handed the RECORD, never the {Usage} value the record was built
     # from. {Usage.from_anthropic_wire} decodes these same four keys and would
     # remove the restatement -- but it goes through `Integer()`, and a raise is
-    # exactly what this object may not do: {StatusFeed} rides {CLI::JournalTee},
+    # exactly what this object may not do: {StatusFeed} rides {Journal::Tee},
     # which RE-RAISES a sink's failure into the agent loop, so a malformed
     # record costs the turn rather than costing a status line. Hence `to_i`
     # throughout, and hence the two "cannot drift apart" pins in this object's

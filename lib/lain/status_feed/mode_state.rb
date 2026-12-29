@@ -62,7 +62,7 @@ module Lain
 
       # A name this build does not declare falls back to the name ITSELF. Both
       # `.for` methods raise `ArgumentError` on an unknown name, and
-      # {StatusFeed} rides the {CLI::JournalTee}, which re-raises a sink's
+      # {StatusFeed} rides the {Journal::Tee}, which re-raises a sink's
       # failure -- so a record written by a newer lain, or replayed from an
       # older one, would cost the agent its turn over a status line. Falling
       # back to the raw name rather than to `""` is the half that matters: a

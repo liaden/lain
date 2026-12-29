@@ -18,7 +18,7 @@ module Lain
     #
     # Written to the shape of {Compaction::Boundary}: read once at
     # construction, frozen, and never raising -- both readers of this object
-    # are per-turn status sinks riding `CLI::JournalTee`, which turns a raised
+    # are per-turn status sinks riding `Journal::Tee`, which turns a raised
     # sink into a lost turn. A record this object cannot make sense of reads
     # as an ordinary, non-terminal one rather than blowing up the turn that
     # carried it.
@@ -103,7 +103,7 @@ module Lain
       # Both accessor calls are wrapped, narrowly: a collaborator whose own
       # `#body` or `#payload` raises must read the same as any other record
       # this object cannot make sense of, not propagate -- both consumers
-      # ride `CLI::JournalTee`, which turns a raised sink into a lost turn.
+      # ride `Journal::Tee`, which turns a raised sink into a lost turn.
       def read_body(record)
         return record.body if record.respond_to?(:body)
         return record.payload if record.respond_to?(:payload)

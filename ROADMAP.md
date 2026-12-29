@@ -884,7 +884,7 @@ on tmux-native placement, with the desktop-config findings kept as a historical 
 - **Scope is a frontend, not an approval remote** (ruled 2026-08-26). Visibility, history and remote
   chat are wanted too, and the two want different wires: an approval surface is request/response, a
   frontend is a durable subscription with backpressure and resume. Three tiers — **watch** (one more
-  sink on `CLI::JournalTee`, at `CLI::Watch`'s read-only-by-construction posture), **answer** (the
+  sink on `Journal::Tee`, at `CLI::Watch`'s read-only-by-construction posture), **answer** (the
   queue, plus a third producer on the rail `HumanReplies` and `Neovim::CommandInbox` already share),
   and **drive** (a `you>` line, which *extends* the Timeline and so routes as an inbox item that seeds
   a turn, never as a second prompt racing `Conductor`). Lain keeps the loop; the phone submits intent.
