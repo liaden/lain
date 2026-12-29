@@ -61,6 +61,18 @@ RSpec.describe Lain::CLI::EpicDriver::QaGate do
       expect(scribe.moved).to eq([%w[qa-gate-1 in_flight done]])
     end
 
+    it "releases an in-flight checkpoint through a real scribe, and the fold reads it done" do
+      io = StringIO.new
+      real = Lain::Epic::Scribe.new(epic_slug: "demo", journal: Lain::Journal.new(io:))
+      in_flight = graph_with(checkpoint_status: "in_flight")
+
+      described_class.new(check: ->(*) { report_of }, scribe: real, filing: ->(_) {})
+                     .call(in_flight.fetch("qa-gate-1"), in_flight)
+
+      expect(Lain::Epic::Progress.fold(io.string.lines, graph: in_flight, epic_slug: "demo").status("qa-gate-1"))
+        .to eq("done")
+    end
+
     it "answers a verdict nothing can mutate" do
       expect(gate.call(checkpoint, graph)).to be_deeply_frozen
     end

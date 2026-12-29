@@ -52,6 +52,25 @@ RSpec.describe Lain::Epic::Scribe do
     expect(io.string).to eq("")
   end
 
+  it "raises IllegalMove before a move the issue table lacks reaches the journal", :aggregate_failures do
+    expect { scribe.issue_moved("a", from: "done", to: "in_flight") }
+      .to raise_error(Lain::TransitionTable::IllegalMove) { |error|
+        expect([error.subject, error.state, error.to]).to eq(["a", :done, :in_flight])
+      }
+    expect(io.string).to eq("")
+  end
+
+  # At-least-once by design: 2 processes may both start an issue, and each
+  # start is journaled rather than refused.
+  it "journals the same start from 2 scribes, and the fold reads the issue in flight", :aggregate_failures do
+    other = described_class.new(epic_slug: "demo", journal:)
+    scribe.issue_moved("a", from: "pending", to: "in_flight")
+    other.issue_moved("a", from: "pending", to: "in_flight")
+
+    expect(journal_records(io, "issue_transition").size).to eq(2)
+    expect(fold.status("a")).to eq("in_flight")
+  end
+
   it "raises before an unknown stage reaches the journal", :aggregate_failures do
     expect { scribe.stage_started("planning") }.to raise_error(Lain::Epic::UnknownStage, /planning/)
     expect(io.string).to eq("")

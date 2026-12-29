@@ -53,8 +53,11 @@ module Lain
       # @param to [String] its new status
       # @return [self]
       # @raise [ArgumentError] for a status outside {STORED_STATUSES}, on either side
+      # @raise [TransitionTable::IllegalMove] for a move {IssueMoves::TABLE} lacks
       def issue_moved(id, from:, to:)
-        write(IssueTransition.new(epic_slug: @epic_slug, issue_id: id, from_status: from, to_status: to))
+        record = IssueTransition.new(epic_slug: @epic_slug, issue_id: id, from_status: from, to_status: to)
+        IssueMoves::TABLE.event_for(record.from_status.to_sym, record.to_status.to_sym, subject: record.issue_id)
+        write(record)
       end
 
       # One structural edit, journaled with the payload that replays it. A
