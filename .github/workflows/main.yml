@@ -144,7 +144,7 @@ jobs:
       - name: Compile the Rust extension
         run: bundle exec rake compile
       # ext/lain needs a macOS SDK to type-check, so only the pure crates are covered here.
-      # lain-daemon is absent on purpose: its rustls dependency ring needs the macOS SDK, so check it on the Mac.
+      # lain-daemon is absent on purpose: its rustls provider aws-lc-rs needs the macOS SDK, so check it on the Mac.
       - name: Type-check the Linux-gated crates for macOS
         run: bin/ci/check-macos-target
       # `ruby-checks` would run the suite a second time; rubocop, its other

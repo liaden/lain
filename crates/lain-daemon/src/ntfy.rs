@@ -195,11 +195,10 @@ fn tls_config_with(
     Ok(builder.root_certs(RootCerts::from(roots)).build())
 }
 
-/// ring has no post-quantum key exchange, which rustls now marks deprecated. aws-lc-rs has it, but
-/// brings a C build to the daemon and its macOS cross-build, which ring does not.
-#[expect(deprecated, reason = "ring is kept until the provider swap is decided")]
+/// aws-lc-rs over ring for its hybrid post-quantum key exchange: a topic is as good as a password,
+/// and recorded traffic should not give it up to a later quantum computer.
 fn crypto_provider() -> rustls::crypto::CryptoProvider {
-    rustls::crypto::ring::default_provider()
+    rustls::crypto::aws_lc_rs::default_provider()
 }
 
 fn post(url: &str, title: &str, action: Option<&str>, timeout: Duration) -> Result<(), String> {
@@ -482,7 +481,13 @@ mod tests {
     }
 
     /// An https topic on loopback under the fixture CA, which names 127.0.0.1 and whose key is gone.
-    fn tls_topic() -> (String, std::sync::mpsc::Receiver<String>) {
+    /// A request the TLS stub read, and the key exchange group its handshake agreed.
+    struct Heard {
+        text: String,
+        group: Option<rustls::NamedGroup>,
+    }
+
+    fn tls_topic() -> (String, std::sync::mpsc::Receiver<Heard>) {
         use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
         use std::io::{Read, Write};
         let certs: Vec<CertificateDer<'static>> =
@@ -525,7 +530,12 @@ mod tests {
                 let _ = tls.write_all(
                     b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
                 );
-                let _ = heard.send(String::from_utf8_lossy(&text).into_owned());
+                let _ = heard.send(Heard {
+                    text: String::from_utf8_lossy(&text).into_owned(),
+                    group: conn
+                        .negotiated_key_exchange_group()
+                        .map(|group| group.name()),
+                });
             }
         });
         (url, requests)
@@ -543,29 +553,32 @@ mod tests {
         assert_eq!(Ok(()), notice);
     }
 
+    const TEST_CA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/test_tls/ca.pem");
+
+    /// The test binary run as `ntfy::tests::tls_child` posting to `url`, trusting only `ca` if given.
+    fn post_over_tls(url: &str, ca: Option<&str>) -> std::process::Output {
+        let mut command = std::process::Command::new(std::env::current_exe().expect("exe"));
+        command
+            .args([
+                "--exact",
+                "--ignored",
+                "ntfy::tests::tls_child",
+                "--nocapture",
+            ])
+            .env("D12_TLS_URL", url)
+            .env_remove("SSL_CERT_FILE")
+            .env_remove("SSL_CERT_DIR");
+        if let Some(ca) = ca {
+            command.env("SSL_CERT_FILE", ca);
+        }
+        command.output().expect("run the child test")
+    }
+
     #[test]
     fn a_private_ca_named_in_ssl_cert_file_is_trusted_and_an_unnamed_one_is_not() {
         let (url, requests) = tls_topic();
-        let ca = concat!(env!("CARGO_MANIFEST_DIR"), "/src/test_tls/ca.pem");
-        let child = |ca: Option<&str>| {
-            let mut command = std::process::Command::new(std::env::current_exe().expect("exe"));
-            command
-                .args([
-                    "--exact",
-                    "--ignored",
-                    "ntfy::tests::tls_child",
-                    "--nocapture",
-                ])
-                .env("D12_TLS_URL", &url)
-                .env_remove("SSL_CERT_FILE")
-                .env_remove("SSL_CERT_DIR");
-            if let Some(ca) = ca {
-                command.env("SSL_CERT_FILE", ca);
-            }
-            command.output().expect("run the child test")
-        };
 
-        let named = child(Some(ca));
+        let named = post_over_tls(&url, Some(TEST_CA));
         assert!(
             named.status.success(),
             "{}",
@@ -575,11 +588,30 @@ mod tests {
             requests
                 .recv_timeout(STUB_WAIT)
                 .expect("a request over TLS")
+                .text
                 .starts_with("POST /qa ")
         );
         assert!(
-            !child(None).status.success(),
+            !post_over_tls(&url, None).status.success(),
             "a certificate no store names was trusted"
+        );
+    }
+
+    #[test]
+    fn the_handshake_agrees_a_post_quantum_key_exchange() {
+        let (url, requests) = tls_topic();
+        let posted = post_over_tls(&url, Some(TEST_CA));
+        assert!(
+            posted.status.success(),
+            "{}",
+            String::from_utf8_lossy(&posted.stdout)
+        );
+        assert_eq!(
+            Some(rustls::NamedGroup::X25519MLKEM768),
+            requests
+                .recv_timeout(STUB_WAIT)
+                .expect("a request over TLS")
+                .group
         );
     }
 

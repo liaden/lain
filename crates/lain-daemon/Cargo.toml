@@ -25,10 +25,10 @@ thiserror = "2"
 # The ntfy notice, from the main daemon only: the relay worker has no network. TLS roots are the
 # system's as OpenSSL finds them (`SSL_CERT_FILE` replaces only the default file, `SSL_CERT_DIR` only
 # the default directories): `openssl-probe` supplies the defaults and `rustls-native-certs` reads the
-# files, since it alone drops the defaults once a variable is set. `rustls` brings the `ring`
+# files, since it alone drops the defaults once a variable is set. `rustls` brings the `aws-lc-rs`
 # provider ureq is not given.
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 rustls-native-certs = "0.8"
 serde = { version = "1", features = ["derive"] }
 # The spawner's requests and replies are JSON lines.
