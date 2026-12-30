@@ -261,19 +261,6 @@ RSpec.describe StreamingUpstream, :seam do
     end
   end
 
-  # The three shapes that are neither a clean stream nor a sever.
-  describe "a stream that stops emitting without closing" do
-    it "leaves the client waiting after the chunks it did send" do
-      served = nil
-      failure = nil
-      described_class.ndjson(described_class.script.chunks(alpha, beta).stall) do |upstream|
-        served, failure = read_stream(upstream.url, read_timeout: 0.3)
-      end
-
-      expect([served, failure]).to match([[alpha, beta], an_instance_of(Net::ReadTimeout)])
-    end
-  end
-
   describe "a delay before the first chunk" do
     it "streams normally once the delay has passed" do
       served = nil

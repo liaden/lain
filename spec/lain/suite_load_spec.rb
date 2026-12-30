@@ -43,11 +43,10 @@ RSpec.describe "bin/suite-load and bin/suite-redrate" do
     path
   end
 
-  def alive?(pid)
-    Process.kill(0, pid)
-    true
-  rescue Errno::ESRCH
-    false
+  # A dead process its new parent has not reaped yet still answers signal 0.
+  def running?(pid)
+    state = IO.popen(["ps", "-o", "stat=", "-p", pid.to_s], &:read)
+    !state.empty? && !state.start_with?("Z")
   end
 
   def env_for(extra = {})
@@ -65,8 +64,9 @@ RSpec.describe "bin/suite-load and bin/suite-redrate" do
     before { load suite_load }
 
     def stop_signals(command, **)
-      group = SuiteLoad::Group.spawn({}, "sh", "-c", command)
-      sleep 0.2
+      ready = File.join(@dir, "ready")
+      group = SuiteLoad::Group.spawn({ "READY" => ready }, "sh", "-c", command)
+      sleep 0.01 until File.exist?(ready)
       sent = []
       allow(Process).to receive(:kill).and_wrap_original do |original, name, *rest|
         sent << name
@@ -87,12 +87,12 @@ RSpec.describe "bin/suite-load and bin/suite-redrate" do
       nil
     end
 
-    it "sends only TERM to a group that exits on TERM, without waiting out the grace" do
-      expect(stop_signals("exec sleep 30", grace: 60)).to eq(["TERM"])
+    it "sends only TERM to a group that exits on TERM" do
+      expect(stop_signals(%(: > "$READY"; exec sleep 30), grace: 60)).to eq(["TERM"])
     end
 
     it "sends TERM then KILL to a group that ignores TERM" do
-      expect(stop_signals("trap '' TERM; while :; do sleep 1; done", grace: 0.2)).to eq(%w[TERM KILL])
+      expect(stop_signals(%(trap '' TERM; : > "$READY"; while :; do sleep 1; done), grace: 0.2)).to eq(%w[TERM KILL])
     end
   end
 
@@ -199,7 +199,10 @@ RSpec.describe "bin/suite-load and bin/suite-redrate" do
         Process.kill(signal, pid)
         Timeout.timeout(10) { Process.wait(pid) }
 
-        expect(File.readlines(pids).map(&:to_i).select { |p| alive?(p) }).to be_empty
+        # A KILL is delivered after the sender has gone on, so the group may still be ending.
+        started = File.readlines(pids).map(&:to_i)
+        sleep 0.01 while started.any? { running?(_1) }
+        expect(started.size).to be >= 4
       end
     end
 

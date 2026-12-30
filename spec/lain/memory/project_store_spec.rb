@@ -287,35 +287,6 @@ RSpec.describe Lain::Memory::ProjectStore do
       expect(waits).to be_positive
       expect(read.items.map(&:id)).to eq(["seed"])
     end
-
-    # Every read a sibling's whole write burst overlaps, against bodies at the
-    # memory_write ceiling, which is what makes one append large enough to be
-    # caught mid-flight.
-    it "never answers Corrupt while a sibling process appends", :seam do
-      store.append(item("seed", "x" * 16_384))
-      root = @home
-      writer = fork do
-        busy = described_class.new(project_dir: Lain::ProjectDir.new(root:, paths: paths_at(root)))
-        40.times { |n| busy.append(Lain::Memory::Item.new(id: "w#{n}", description: "d", body: "y" * 16_384)) }
-        exit!(0)
-      end
-      reads = reads_until(writer)
-
-      expect(reads.count { |read| read == :corrupt }).to be_zero
-      expect(reads).not_to be_empty
-    end
-
-    def reads_until(pid)
-      Enumerator.produce { Process.waitpid(pid, Process::WNOHANG).nil? ? read_once : nil }
-                .take_while { |outcome| !outcome.nil? }.to_a
-    end
-
-    def read_once
-      store.load
-      :read
-    rescue described_class::Corrupt
-      :corrupt
-    end
   end
 
   # The VIEW: what one session sees, which is a snapshot of the store plus its

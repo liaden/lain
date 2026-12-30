@@ -397,15 +397,9 @@ RSpec.describe Lain::Tools::ReadFile do
       end
     end
 
-    # Fix 2: `offset: 1` with no limit IS the whole file, so it must take the
-    # whole-file path rather than materialise every line as its own String.
-    # Left routed to Window it was strictly worse than the File.read it is
-    # equivalent to -- and, once the whole-artifact bound covers the unwindowed
-    # read, it would have been a one-keyword bypass of that bound at the highest
-    # memory cost of the three spellings.
+    # A window from line 1 with no limit is the whole file, so it must not become
+    # a second route with its own answer for a file over the bound.
     describe "an offset of one with no limit" do
-      # As many lines as fit under the ceiling, so the whole read is served and
-      # a line-by-line walk would still allocate visibly more.
       let(:many) { numbered(1700) }
 
       it "returns bytes identical to the unwindowed read" do
@@ -423,13 +417,13 @@ RSpec.describe Lain::Tools::ReadFile do
         expect(session.read?(path)).to be(true)
       end
 
-      it "allocates like a whole read, not like a line-by-line one" do
-        path = write("many.txt", many)
-        whole = objects_allocated { tool.call(path:) }
+      it "serves a file over the bound as the unwindowed read does, not as a refused window" do
+        path = write("over.txt", numbered(5000))
 
-        windowed = objects_allocated { tool.call(path:, offset: 1) }
+        windowed = tool.call(path:, offset: 1)
 
-        expect(windowed).to be < whole + 1000
+        expect(windowed).to eq(tool.call(path:))
+        expect(windowed).to have_attributes(is_error: false)
       end
     end
   end
@@ -783,13 +777,6 @@ RSpec.describe Lain::Tools::ReadFile do
   ensure
     writer.close
     exit!(0)
-  end
-
-  def objects_allocated
-    GC.start
-    before = GC.stat(:total_allocated_objects)
-    yield
-    GC.stat(:total_allocated_objects) - before
   end
 
   # The whole-artifact bound. A file's contents have no partial form, so an

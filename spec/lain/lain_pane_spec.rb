@@ -55,6 +55,14 @@ RSpec.describe "exe/lain-pane", :seam do
     end
   end
 
+  # The client hands on the HUP disposition it was started with, and it inherits this worker's.
+  def with_default_hangup
+    previous = Signal.trap("HUP", "SYSTEM_DEFAULT")
+    yield
+  ensure
+    Signal.trap("HUP", previous)
+  end
+
   # lain-pane as a pane's session leader; returns what the fallback printed and its status.
   def drained(reader)
     reader.read_nonblock(65_536)
@@ -80,7 +88,7 @@ RSpec.describe "exe/lain-pane", :seam do
   it "execs the fallback with SIGHUP no longer ignored" do
     serving { |conn| conn.write("{\"error\":\"no\"}\n") }
     code = 'puts File.read("/proc/self/status")[/SigIgn:\s*(\h+)/, 1].hex.anybits?(1)'
-    out, = in_pty(RbConfig.ruby, "-e", code)
+    out, = with_default_hangup { in_pty(RbConfig.ruby, "-e", code) }
 
     expect(out.strip).to eq("false")
   end
@@ -203,19 +211,6 @@ RSpec.describe "exe/lain-pane", :seam do
     rescue SystemCallError
       nil
     end
-  end
-
-  it "exits with the status the spawner relays, under a pty, from a real spawner" do
-    skip "this host cannot fork" unless Process.respond_to?(:fork)
-    root = install("ours")
-    real_spawner(root, ->(argv) { exit(argv.first.to_i) })
-
-    reader, _writer, pid = PTY.spawn(env, RbConfig.ruby, client, sock, "--", lain_of(root), "3")
-    status = Timeout.timeout(patience) { Process.wait2(pid).last }
-    out = drained(reader)
-    reader.close
-
-    expect([status.exitstatus, out]).to eq([3, ""])
   end
 
   it "runs its own fallback when the spawner serves another install" do

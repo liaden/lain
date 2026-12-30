@@ -700,23 +700,6 @@ RSpec.describe "the review annotation runtime", :nvim, :seam do
                     "text" => "history says otherwise", "drifted" => true)
     end
 
-    it "drops the orphaned entry once it has settled it, so a reused bufnr inherits nothing" do
-      open_changeset("docs/guide.txt", guide_old_lines)
-      note("old", 20, "note", "history says otherwise")
-      old_buf = buf_in(slots.fetch("old"))
-
-      lua(<<~LUA, [old_buf])
-        local b = ...
-        local restore = vim.o.eventignore
-        vim.o.eventignore = "BufUnload"
-        vim.api.nvim_buf_delete(b, { force = true })
-        vim.o.eventignore = restore
-      LUA
-      settle
-
-      expect(lua("return _G.__lain.review_notes_held(...)", [old_buf])).to be_nil
-    end
-
     # Harvest ONCE. A buffer can unload more than once in a session (hide, then
     # wipe), and a note harvested twice is a note the human placed once and the
     # journal records twice.

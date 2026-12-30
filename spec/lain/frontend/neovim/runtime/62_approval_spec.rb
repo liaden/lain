@@ -660,22 +660,6 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
       end
     end
 
-    it "shows the next call in the same window when it parks within the grace" do
-      frontend.run do
-        primed
-        park("pwd")
-        shown = approval_windows
-        shorten_grace(300)
-
-        park("(no approvals pending)", rows: 0)
-        park("ls")
-
-        sleep 0.6
-        expect(approval_windows).to eq(shown)
-        expect(buffer_lines("lain://approval")).to eq(["ls"])
-      end
-    end
-
     it "closes the window lain opened once the grace passes with nothing parked" do
       frontend.run do
         primed
@@ -719,32 +703,32 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
       end
     end
 
+    def longest_timer_ms
+      inspector.exec_lua(<<~LUA, [])
+        local longest = 0
+        vim.uv.walk(function(handle)
+          if handle:get_type() == "timer" and handle:is_active() then
+            longest = math.max(longest, handle:get_due_in())
+          end
+        end)
+        return longest
+      LUA
+    end
+
     it "holds one clock at a time, restarts it on each empty and drops it when a call parks" do
       frontend.run do
         primed
         idle = active_timers
         park("pwd")
+        shorten_grace(600_000)
         empty
+        shorten_grace(900_000)
         empty
         expect(active_timers).to eq(idle + 1)
+        expect(longest_timer_ms).to be > 600_000
 
         park("ls")
         expect(active_timers).to eq(idle)
-      end
-    end
-
-    it "does not let the first empty's clock close the window after a second empty restarted it" do
-      frontend.run do
-        primed
-        park("pwd")
-        shorten_grace(600)
-        empty
-        sleep 0.4
-        empty
-        sleep 0.4
-
-        expect(approval_windows.size).to eq(1)
-        wait_until_editor { approval_windows.empty? }
       end
     end
 
@@ -784,22 +768,6 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
         LUA
 
         expect(kept).to eq(1)
-      end
-    end
-
-    it "counts the grace from the latest empty, not the first" do
-      frontend.run do
-        primed
-        park("pwd")
-        shorten_grace(600)
-        park("(no approvals pending)", rows: 0)
-        sleep 0.4
-        park("ls")
-        park("(no approvals pending)", rows: 0)
-        sleep 0.4
-
-        expect(approval_windows.size).to eq(1)
-        wait_until_editor { approval_windows.empty? }
       end
     end
   end

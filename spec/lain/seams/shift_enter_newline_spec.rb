@@ -39,9 +39,10 @@ RSpec.describe "Shift+Enter in a pane", :seam do
 
   def start_pane
     File.write(File.join(dir, "pane.rb"), script)
-    tmux("new-session", "-d", "-x", "100", "-y", "20", "-c", repo,
+    # One command: tmux ignores a pane's key-reporting request while the option is off.
+    tmux("start-server", ";", "set-option", "-s", "extended-keys", "on", ";",
+         "new-session", "-d", "-x", "100", "-y", "20", "-c", repo,
          "ruby -I lib #{File.join(dir, "pane.rb")} #{submitted}")
-    tmux("set-option", "-s", "extended-keys", "on")
     wait_for { tmux("capture-pane", "-p").first.include?("you>") }
   end
 

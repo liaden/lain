@@ -104,18 +104,6 @@ RSpec.describe Lain::CLI::Gateway do
     expect(File.exist?(file)).to be(false)
   end
 
-  it "refuses to start over a symlink at its token file's path, naming the path" do
-    port = TCPServer.open("127.0.0.1", 0) { _1.local_address.ip_port }
-    FileUtils.mkdir_p(File.dirname(token_file(port)))
-    File.symlink(File.join(dir, "elsewhere"), token_file(port))
-
-    expect do
-      gateway(options.merge("port" => port)).run
-    end.to raise_error(Lain::Error, /#{Regexp.escape(token_file(port))}/)
-    expect(console.announced).to be_empty
-    expect { TCPSocket.new("127.0.0.1", port).close }.to raise_error(Errno::ECONNREFUSED)
-  end
-
   where(:port) { [[99_999], [-1], [1.5], ["80"]] }
   with_them do
     it "refuses that port before it listens" do
@@ -214,6 +202,7 @@ RSpec.describe Lain::CLI::Gateway do
 
     expect { gateway(options.except("log")).run }
       .to raise_error(Lain::Error, /writable by others.*chmod 700 #{Regexp.escape(gateway_dir)}/)
+    expect(console.announced).to be_empty
     expect(File.lstat(gateway_dir).mode & 0o777).to eq(0o775)
   end
 

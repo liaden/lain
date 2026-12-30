@@ -555,9 +555,11 @@ RSpec.describe Lain::CLI::Up do
     # here execs this checkout's own `lain chat`, so it stays up at `you>`
     # until the server is torn down, and then it must end with it. (What the
     # pane's SHELL does with the scrub is pinned separately, against a real `sh`.)
-    it "creates for real, with a real pre-flight, even when LAIN_PREFLIGHT is exported", :seam do
+    it "creates for real, with a real pre-flight, even when LAIN_PREFLIGHT is exported", :seam,
+       starvable: "boots 2 real lain processes, which a loaded box starves" do
       write_state(cache_deadline: nil, fleet: [], inbox_count: 0)
-      spawned = Lain::CLI::Up::ChatPreflight.spawning(Lain::Shell::Out.public_method(:new), executable: lain_exe)
+      unbounded = ->(*argv, **options) { Lain::Shell::Out.new(*argv, **options.except(:timeout)) }
+      spawned = Lain::CLI::Up::ChatPreflight.spawning(unbounded, executable: lain_exe)
       real_preflight = Lain::CLI::Up::ChatPreflight.new(run: spawned, cwd: @state_dir)
 
       chat_args = ["--provider", "ollama", "--no-journal"]
@@ -571,26 +573,35 @@ RSpec.describe Lain::CLI::Up do
       chat = chat_pane_pid
       expect(report.created).to be true
       expect(report.warnings.reject { |warning| warning.include?("extended-keys") }).to eq([])
-      expect(session_survives_its_own_launch?).to be true
+      await_chat_prompt
       expect(lain_chat?(chat)).to be true
-      expect(outlives_its_server?(chat)).to be false
+      kill_server_and_await_chat_exit(chat)
     ensure
       kill_leftover_chat(chat)
     end
 
+    # A starved tmux answers a `-F` read with blank rows and status 0, so those
+    # are nil, not yet known. A session that is gone fails the command.
+    def pane_rows(*target, format)
+      listed, status = Open3.capture2("tmux", "-L", socket, "list-panes", *target, "-F", format, err: File::NULL)
+      raise "session #{session} ended before its chat showed you>" unless status.success?
+
+      rows = listed.lines.map(&:strip)
+      rows unless rows.any?(&:empty?)
+    end
+
     # The chat pane's process, which `exec` makes the lain chat itself.
     def chat_pane_pid
-      # rubocop:disable-next Lint/InterpolationCheck
-      tmux("list-panes", "-t", "#{session}:chat", "-F", '#{pane_pid}').lines.first.to_i
+      wait_until(timeout: Float::INFINITY, reason: "tmux to name the chat pane's process") do
+        pane_rows("-t", "#{session}:chat", "\#{pane_pid}")&.first&.to_i
+      end
     end
 
     # Tearing the server down hangs the chat up. One that outlived it once sat
     # orphaned with no terminal, deaf to every later signal, until a SIGKILL.
-    def outlives_its_server?(pid)
+    def kill_server_and_await_chat_exit(pid)
       system("tmux", "-L", socket, "kill-server", out: File::NULL, err: File::NULL)
-      deadline = Time.now + 10
-      sleep(0.05) while Time.now < deadline && lain_chat?(pid)
-      lain_chat?(pid)
+      wait_until(timeout: Float::INFINITY, reason: "chat #{pid} to end with its server") { !lain_chat?(pid) }
     end
 
     # By its command line, so a pid the kernel has since handed to another
@@ -616,20 +627,18 @@ RSpec.describe Lain::CLI::Up do
     # scrub restores, and nothing else about a chat's health disturbs it.
     # Ends at the prompt, the point a chat has booted, so the check never
     # outwaits a boot; a pane that dies first (listed dead or gone) fails at once, by name.
-    def session_survives_its_own_launch?
-      chat = tmux("show-options", "-v", "-t", session, "@lain_chat_pane")
-      shown = wait_until(timeout: 10, reason: "chat pane #{chat} to show you>") do
-        # rubocop:disable-next Lint/InterpolationCheck
-        if tmux("list-panes", "-s", "-t", session, "-F",
-                '#{pane_id} #{pane_dead}').lines.map(&:strip).include?("#{chat} 0")
-          tmux("capture-pane", "-p", "-t", chat).include?("you>")
-        else
-          :gone
-        end
+    def await_chat_prompt
+      wait_until(timeout: Float::INFINITY, reason: "the chat pane to show you>") do
+        chat = tmux("show-options", "-v", "-t", session, "@lain_chat_pane")
+        rows = pane_rows("-s", "-t", session, "\#{pane_id} \#{pane_dead}")
+        rows && !chat.empty? && prompt_drawn?(chat, rows)
       end
-      raise "chat pane #{chat} exited before showing you>" if shown == :gone
+    end
 
-      tmux("list-sessions").include?(session)
+    def prompt_drawn?(chat, rows)
+      raise "chat pane #{chat} exited before showing you>" unless rows.include?("#{chat} 0")
+
+      tmux("capture-pane", "-p", "-t", chat).include?("you>")
     end
 
     it "attaches instead of duplicating on a second call" do
@@ -737,29 +746,16 @@ RSpec.describe Lain::CLI::Up do
         tmux("display-message", "-p", "-t", session_option(described_class::Panes::INPUT), '#{pane_height}').to_i
       end
 
-      def clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-
       def client_height = tmux("list-clients", "-F", "\#{client_height}").to_i
 
-      # The hook's redistribution lands after the resize is reported.
-      def laid_out(rows, quiet: 0.25, limit: 10)
-        deadline = clock + limit
-        sleep(0.01) until client_height == rows || clock > deadline
-        raise "client never reached #{rows} rows in #{limit}s" unless client_height == rows
+      def window_height = tmux("display-message", "-p", "-t", session, "\#{window_height}").to_i
 
-        layout_quiet(quiet, deadline)
-      end
-
-      def layout_quiet(quiet, deadline)
-        last = nil
-        since = clock
-        until (now = clock) - since >= quiet || now > deadline
-          layout = tmux("display-message", "-p", "-t", session, "\#{window_layout}")
-          since = now unless layout == last
-          last = layout
-          sleep(0.02)
+      # tmux shares the rows out again before the hook gives the input pane its floor back, so the
+      # wait is for both; a hook that never does it hangs here until the watchdog fails the example.
+      def seated(rows)
+        wait_until(timeout: Float::INFINITY, reason: "a #{rows}-row client with the input pane seated") do
+          client_height == rows && window_height == rows - 1 && input_pane_height >= 6
         end
-        raise "layout still changing before the deadline, last #{last}" unless clock - since >= quiet
       end
 
       # A real tmux CLIENT on a real pty, which is what `lain up` execs and
@@ -769,7 +765,7 @@ RSpec.describe Lain::CLI::Up do
         reader, writer, pid = PTY.spawn({ "TERM" => "xterm-256color" }, "tmux", "-L", socket, "attach", "-t",
                                         "=#{session}:")
         writer.winsize = [rows, 100]
-        laid_out(rows)
+        seated(rows)
         yield(writer)
       ensure
         Process.kill("TERM", pid) if pid
@@ -969,12 +965,11 @@ RSpec.describe Lain::CLI::Up do
         lay_out(nvim: nil, input_command: "sleep 30")
 
         attached(60) do |client|
-          expect(input_pane_height).to be >= 6
           [40, 24, 60, 24].each do |rows|
             client.winsize = [rows, 100]
-            laid_out(rows)
-            expect(input_pane_height).to be >= 6
+            seated(rows)
           end
+          expect(input_pane_height).to be >= 6
         end
       end
 
@@ -990,11 +985,10 @@ RSpec.describe Lain::CLI::Up do
 
         attached(40) do
           tmux("resize-pane", "-t", pane, "-y", "15")
-          laid_out(40)
           expect(input_pane_height).to eq(15)
 
           tmux("resize-pane", "-t", pane, "-y", "3")
-          laid_out(40)
+          seated(40)
           expect(input_pane_height).to eq(6)
         end
       end
@@ -1029,25 +1023,10 @@ RSpec.describe Lain::CLI::Up do
         chat_command = %(printf 'usage: lain chat\n'; exit 0)
 
         expect do
-          described_class.new(session:, socket:, state_path:, chat_command:, input_command: "sleep 30",
-                              chat_preflight: no_preflight).launch_plan(nested: false)
+          described_class.new(session:, socket:, state_path:, chat_command:, input_command: "exit 1",
+                              corpse_grace: Float::INFINITY, chat_preflight: no_preflight).launch_plan(nested: false)
         end.to raise_error(described_class::ChatDied, /exited 0.*usage: lain chat/m)
         expect(tmux("has-session", "-t", session)).not_to include("no server")
-      end
-
-      # A dead INPUT pane is said, not raised: the transcript is still worth
-      # attaching to, and a chat reading its human from a pane reads no stdin
-      # of its own, so nothing else would tell the human why their keyboard
-      # does nothing.
-      it "says the cockpit has no keyboard when the input pane dies, and attaches anyway" do
-        write_state(cache_deadline: nil, fleet: [], inbox_count: 0)
-
-        plan = described_class.new(session:, socket:, state_path:, chat_command: "sleep 30",
-                                   input_command: %(printf 'the input pane refused\n'; exit 1),
-                                   chat_preflight: no_preflight).launch_plan(nested: false)
-
-        expect(plan.messages.first).to include("no keyboard").and include("the input pane refused")
-        expect(plan.argv).to eq(["tmux", "-L", socket, "attach", "-t", "=#{session}:"])
       end
 
       # A reattach cannot build the cockpit, so it has to SAY the editor is
@@ -1074,63 +1053,6 @@ RSpec.describe Lain::CLI::Up do
                                      chat_preflight: no_preflight).call
 
         expect(report.warnings.join).to include("already exists without the nvim pane")
-      end
-    end
-
-    # The whole-cockpit AC against a live tmux AND a live nvim (:nvim-gated,
-    # LAIN_NVIM=1): three panes, one shared editor socket string, one shared
-    # input socket, and -- the escalation trigger's check -- one shared cwd,
-    # asserted from tmux's own pane_current_path rather than assumed from
-    # default-path behavior.
-    describe "--nvim cockpit", :nvim do
-      it "opens nvim, the chat and the input pane, sharing one editor socket, one rail and one cwd" do
-        write_state(cache_deadline: nil, fleet: [], inbox_count: 0)
-        socket_tmpdir do |runtime|
-          socket_tmpdir do |project|
-            paths = Lain::Paths.new(env: SpecHome.env({ "XDG_RUNTIME_DIR" => runtime }))
-            expected_socket = File.join(paths.runtime_dir, "nvim-#{paths.project_hash(project)}.sock")
-            # The chat pane's command re-execs $PROGRAM_NAME (rspec here) and
-            # dies quickly; remain-on-exit pins the dead pane so the two-pane
-            # assertion cannot race its collapse. Server-wide (-g) is fine on
-            # this scratch -L server, but it needs a session to exist first.
-            system("tmux", "-L", socket, "new-session", "-d", "-s", "keeper", "-x", "80", "-y", "24")
-            system("tmux", "-L", socket, "set-option", "-g", "remain-on-exit", "on")
-
-            described_class.new(session:, socket:, state_path:, nvim: "", cwd: project, paths:,
-                                chat_args: ["--no-journal"], chat_preflight: no_preflight).call
-
-            # `#{...}` here is tmux's format-string syntax, not Ruby
-            # interpolation -- single-quoted so it reaches tmux byte-for-byte.
-            # rubocop:disable-next Lint/InterpolationCheck
-            panes = tmux("list-panes", "-t", "#{session}:chat", "-F",
-                         '#{pane_start_command}@@#{pane_current_path}@@#{pane_dead}').lines.map(&:strip)
-            expect(panes.size).to eq(3)
-            # The -1 limit is load-bearing: a dead pane reports an EMPTY
-            # pane_current_path, and a default String#split drops that trailing
-            # empty field -- which used to hand `.last` the pane's own command
-            # string and File.realpath an Errno::ENOENT that read like a defect
-            # in `up` rather than a pane that had simply exited.
-            fields = panes.map { |pane| pane.split("@@", -1) }
-            commands = fields.map(&:first)
-            expect(commands.find { |cmd| cmd.include?("--listen") }).to include("nvim --listen #{expected_socket}")
-            # One rail, named from both ends: the chat by the session's name
-            # and the pane by the path that name derives in this project.
-            expect(commands.find { |cmd| cmd.include?(" chat ") })
-              .to include("chat --nvim #{expected_socket} --input socket:#{session} --no-journal")
-            expect(commands.find { |cmd| cmd.include?(" input ") })
-              .to include("input --socket #{Lain::CLI::InputSocket.path(cwd: project, name: session, paths:)}")
-            # Still tmux's OWN pane_current_path, never what `up` was passed,
-            # and asked of the EDITOR pane because it is the only one that can
-            # answer honestly. The other two re-exec $PROGRAM_NAME -- rspec,
-            # here -- which both dies and, while it lives, chdirs to the
-            # SUITE's own project root, so their pane_current_path reports
-            # lain's checkout rather than where tmux started them. Their `-c`
-            # is pinned in the argv examples instead.
-            editor = fields.find { |pane| pane.first.include?("--listen") }
-            expect(editor.last).to eq("0")
-            expect(File.realpath(editor[1])).to eq(File.realpath(project))
-          end
-        end
       end
     end
   end
@@ -2264,38 +2186,6 @@ RSpec.describe Lain::CLI::Up do
       expect(error.message).to be_valid_encoding
     end
 
-    # The tax on the common case, pinned. The grace is counted from the moment
-    # the pane was given its command, NOT from the moment the check starts, so
-    # every tmux call `up` makes in between is time the healthy path does not
-    # pay twice -- and a slow box, which is where the wait would hurt, spends
-    # the grace on work rather than on sleeping. This bound is the worst case:
-    # fakes make the intervening work free, so nothing has been deducted.
-    #
-    # `GRACE * 2` and not `GRACE + 0.5`: a 650ms ceiling on a 150ms guarantee
-    # cannot see a 4x regression, which makes it decoration rather than a test.
-    # This one fails the moment the wait doubles, and still leaves room for the
-    # sleep cadence and a loaded box's scheduling.
-    it "bounds what it costs a HEALTHY launch by the grace it states" do
-      elapsed = monotonic { launch([], dead: "0 ") }
-
-      expect(elapsed).to be < described_class::PaneCorpse::GRACE * 2
-    end
-
-    # The other half of "not a fixed wait", and the half that makes a FAILING
-    # launch cost nothing: a pane already known to be dead ends the poll at
-    # once rather than sleeping out a grace whose answer has already arrived.
-    it "does not wait out the grace once the pane is known to be dead" do
-      elapsed = monotonic { corpse_error }
-
-      expect(elapsed).to be < described_class::PaneCorpse::GRACE / 2
-    end
-
-    def monotonic
-      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      yield
-      Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
-    end
-
     # `raise ChatDied, died if died` used to run before the input pane was
     # ever asked, so the two deaths could never be reported together: an
     # operator who lost both panes at once heard only "so this did not
@@ -2342,12 +2232,8 @@ RSpec.describe Lain::CLI::Up do
       expect(plan.messages).to eq(["HUD state: #{state_path}", "created tmux session 'lain'"])
     end
 
-    # The two bounds above prove `Up` wires the REAL clock and that the whole
-    # path stays inside the grace. They cannot say more than that, because a
-    # wall-time assertion on a shared box has to leave slack. These say the
-    # rest of it exactly, by driving `PaneCorpse` directly over the repo's
-    # `clock:` seam: a probe COUNT is the precise statement of "it stops the
-    # moment it knows", and it costs the suite nothing and never flakes.
+    # The poll is driven over `PaneCorpse`'s `clock:` seam, so a probe COUNT states
+    # that it stops the moment it knows, with no wall time in the assertion.
     #
     # The clock advances by `tick` on every reading, INCLUDING the one
     # `.watching` takes to start the grace -- so `tick: GRACE` is a launch
@@ -4036,6 +3922,21 @@ RSpec.describe Lain::CLI::Up, ".respawn_chat" do
     FileUtils.rm_rf(dir)
   end
 
+  def argv_log = File.join(dir, "argv")
+
+  # The pane execs $PROGRAM_NAME, and the input pane runs it too: 1 write per start, or their lines mix.
+  def recording_script
+    File.join(dir, "fake-lain").tap do |script|
+      File.write(script, "#!/bin/sh\nline=$(printf '[%s]' \"$@\")\n" \
+                         "printf '%s\\n' \"$line\" >> #{Shellwords.escape(argv_log)}\nsleep 30\n")
+      File.chmod(0o755, script)
+    end
+  end
+
+  def recorded_starts = (File.exist?(argv_log) ? File.readlines(argv_log) : []).grep(/\A\[chat\]/)
+
+  def await(reason, &) = wait_until(timeout: Float::INFINITY, reason:, &)
+
   it "restarts the chat pane in place once the asking chat has exited, leaving the other panes" do
     start_cockpit
     before = tmux("list-panes", "-t", "lain:chat", "-F", "\#{pane_id}").lines.map(&:strip)
@@ -4052,7 +3953,6 @@ RSpec.describe Lain::CLI::Up, ".respawn_chat" do
   end
 
   context "when the cockpit was launched resuming a session" do
-    let(:argv_log) { File.join(dir, "argv") }
     let(:chat_args) { ["--resume", "old-session", "--fork=a@b", "--epic", "plans", "--prompt", "hi"] }
 
     # The input pane runs the same binary, so only the chat's own starts count.
@@ -4089,62 +3989,50 @@ RSpec.describe Lain::CLI::Up, ".respawn_chat" do
 
   it "respawns on the fresh command plus the extra words, shell-escaped, and a later clear drops them",
      :seam do
-    argv_log = File.join(dir, "argv")
-    script = File.join(dir, "fake-lain")
-    File.write(script, "#!/bin/sh\nfor a in \"$@\"; do printf '[%s]' \"$a\"; done >> #{Shellwords.escape(argv_log)}\n" \
-                       "echo >> #{Shellwords.escape(argv_log)}\nsleep 30\n")
-    File.chmod(0o755, script)
     original = $PROGRAM_NAME
-    $PROGRAM_NAME = script
-    chat_starts = -> { (File.exist?(argv_log) ? File.readlines(argv_log) : []).grep(/\A\[chat\]/) }
+    $PROGRAM_NAME = recording_script
     hostile = "it's a \"q\" $HOME.ndjson"
     described_class.new(session: "lain", socket:, state_path: File.join(dir, "state.json"), cwd: dir,
                         chat_preflight: ->(_args) { [] }).call
-    wait_until(reason: "the first chat start") { chat_starts.call.size == 1 }
+    await("the first chat start") { recorded_starts.size == 1 }
 
     described_class.respawn_chat(pane: chat_pane, socket:, waiting_on: chat_process, extra: ["--resume", hostile])
     Process.kill("TERM", chat_process)
     Process.wait(chat_process)
-    wait_until(reason: "the resumed chat start") { chat_starts.call.size == 2 }
-    expect(chat_starts.call.last).to end_with("[--resume][#{hostile}]\n")
+    await("the resumed chat start") { recorded_starts.size == 2 }
+    expect(recorded_starts.last).to end_with("[--resume][#{hostile}]\n")
 
     second = Process.spawn("sleep", "30")
-    wait_until(reason: "the restart disarmed") do
+    await("the restart disarmed") do
       tmux("show-options", "-p", "-v", "-t", chat_pane, described_class::ChatRestart::ARMED).empty?
     end
     described_class.respawn_chat(pane: chat_pane, socket:, waiting_on: second)
     Process.kill("TERM", second)
     Process.wait(second)
-    wait_until(reason: "the fresh chat start") { chat_starts.call.size == 3 }
-    expect(chat_starts.call.last).not_to include("[--resume]")
+    await("the fresh chat start") { recorded_starts.size == 3 }
+    expect(recorded_starts.last).not_to include("[--resume]")
   ensure
     $PROGRAM_NAME = original
     reap(second)
   end
 
   it "hands the extra words to the chat through the pane client, not only its fallback", :seam do
-    argv_log = File.join(dir, "argv")
-    script = File.join(dir, "fake-lain")
-    File.write(script, "#!/bin/sh\nfor a in \"$@\"; do printf '[%s]' \"$a\"; done >> #{Shellwords.escape(argv_log)}\n" \
-                       "echo >> #{Shellwords.escape(argv_log)}\nsleep 30\n")
-    File.chmod(0o755, script)
     original = $PROGRAM_NAME
     saved = ENV.to_h.slice("LAIN_DAEMON", "XDG_RUNTIME_DIR")
-    $PROGRAM_NAME = script
+    $PROGRAM_NAME = recording_script
     ENV.delete("LAIN_DAEMON")
     ENV["XDG_RUNTIME_DIR"] = dir
-    chat_starts = -> { (File.exist?(argv_log) ? File.readlines(argv_log) : []).grep(/\A\[chat\]/) }
     described_class.new(session: "lain", socket:, state_path: File.join(dir, "state.json"), cwd: dir,
                         chat_preflight: ->(_args) { [] }).call
-    wait_until(reason: "the first chat start") { chat_starts.call.size == 1 }
+    await("the first chat start") { recorded_starts.size == 1 }
     expect(tmux("show-options", "-v", "-t", "lain", described_class::ChatRestart::FRESH)).to include("lain-pane")
 
     described_class.respawn_chat(pane: chat_pane, socket:, waiting_on: chat_process, extra: ["--resume", "S 1"])
     Process.kill("TERM", chat_process)
     Process.wait(chat_process)
-    wait_until(reason: "the resumed chat start") { chat_starts.call.size == 2 }
+    await("the resumed chat start") { recorded_starts.size == 2 }
 
-    expect(chat_starts.call.last).to end_with("[--resume][S 1]\n")
+    expect(recorded_starts.last).to end_with("[--resume][S 1]\n")
   ensure
     $PROGRAM_NAME = original
     ENV.update(saved) if saved

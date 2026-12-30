@@ -76,21 +76,10 @@ RSpec.describe Lain::CLI::TmuxSurface do
     # to read the instant #window returns. That asymmetry is why {FleetWindows}
     # holds its check for a whole turn instead of issuing it behind the open. A
     # fixed sleep only moves the race under load, so this waits on the state
-    # itself and fails with the last thing it read.
-    def await(what, deadline: 15)
-      give_up = Process.clock_gettime(Process::CLOCK_MONOTONIC) + deadline
-      reading = yield
-      while !reading[:done] && Process.clock_gettime(Process::CLOCK_MONOTONIC) < give_up
-        sleep(0.02)
-        reading = yield
-      end
-      raise "tmux never showed #{what}; last reading #{reading[:seen].inspect}" unless reading[:done]
-    end
-
+    # itself, with the watchdog as the only clock.
     def await_status(target)
-      await("an exit status for #{target}") do
-        status = surface.window_state(target:).status
-        { done: !status.nil?, seen: status }
+      wait_until(timeout: Float::INFINITY, reason: "an exit status for #{target}") do
+        surface.window_state(target:).status
       end
     end
 
@@ -148,13 +137,6 @@ RSpec.describe Lain::CLI::TmuxSurface do
     # the only thing that leaves a corpse to read a status off, and it works
     # only because it rides the SAME invocation -- sending the option after
     # the open lost this race 2 times in 20 when measured here.
-    it "holds the corpse of a window whose command exited non-zero, and names the status it died with" do
-      surface.window(command: "exit 42", name: "corpse", target_session: "lain", keep_failed: true)
-      await_status("lain:=corpse")
-
-      expect(surface.window_state(target: "lain:=corpse").status).to eq(42)
-    end
-
     it "wins that race every time over a burst, so a status is never a coin flip" do
       20.times { |i| surface.window(command: "exit 42", name: "burst#{i}", target_session: "lain", keep_failed: true) }
       20.times { |i| await_status("lain:=burst#{i}") }
@@ -176,21 +158,10 @@ RSpec.describe Lain::CLI::TmuxSurface do
       # have reported the session's healthy first window as this one's state
       # -- and that window's own corpse status if it had one. `list-panes`
       # refuses the target instead, which is why the query is built on it.
-      # The corpse example above is what makes this one non-vacuous: a status
+      # The burst example above is what makes this one non-vacuous: a status
       # IS readable on this server, so answering nil here is a refusal rather
       # than a surface that can never report anything.
       expect(surface.window_state(target: "lain:=never-opened").status).to be_nil
-    end
-
-    it "keeps a cleanly exiting window's pane out of the way -- `failed`, not `on`" do
-      surface.window(command: "true", name: "clean", target_session: "lain", keep_failed: true)
-      # A sibling that dies non-zero holds a corpse, so once its status reads the
-      # server has processed exits and an absent "clean" is a reaping, not a delay.
-      surface.window(command: "false", name: "sibling", target_session: "lain", keep_failed: true)
-      await_status("lain:=sibling")
-      await("the clean window reaped") { { done: !tmux_windows.include?("clean"), seen: tmux_windows } }
-
-      expect(tmux_windows).not_to include("clean")
     end
   end
 

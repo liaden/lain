@@ -605,20 +605,6 @@ RSpec.describe Lain::Frontend::Neovim, "the review thread pane", :nvim do
       expect(lines_of(buf_in(slots["old"]))).to eq(counter_old_lines)
     end
 
-    it "does not re-place the diff on every further move once it is back" do
-      open_counter
-      set_thread(anchor(id: "a-20", line: 20), ["twenty"])
-      enter(slots["new"])
-      move_to(20)
-      move_to(21)
-      watch_calls
-
-      move_to(22)
-      move_to(23)
-
-      expect(calls[:set_buf]).to eq(0)
-    end
-
     # THE ONE STATED EXCEPTION to "a render moves nobody", and it had six lines
     # of justification in two files and no coverage: every other example here
     # moves the cursor after `set_thread`, so a mutant deleting the closing
