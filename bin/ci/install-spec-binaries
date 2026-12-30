@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 # Installs and asserts the binaries the suite drives: nvim, tmux, jq, bwrap, strace, getfattr.
 #
-#   bin/ci/install-spec-binaries [--persist] [--overlay] [--print-url] [neovim-version]
+#   bin/ci/install-spec-binaries [--persist] [--overlay] [--nested] [--print-url] [neovim-version]
 #
 # Works as root or through sudo, on x86_64 and aarch64. --persist keeps the
 # user-namespace sysctl across reboots, and applies only when this run lifts it; --overlay also asserts that
 # bwrap mounts an overlay in a user namespace, which the sandbox seam specs need;
+# --nested also makes a user namespace possible inside bwrap, for the specs that run lain's own suite in the sandbox.
+# It takes a distribution's bwrap profile away, so it is for a throwaway runner and refuses --persist;
 # --print-url prints the neovim tarball URL and exits, installing nothing. The
 # version defaults to "stable".
 set -euo pipefail
 
 persist=0
 overlay=0
+nested=0
 print_url=0
 # A moving "stable" on purpose: the :nvim specs drive nvim over msgpack-RPC, so
 # tracking the release a developer has beats a pinned tag that drifts from dev boxes.
@@ -20,10 +23,16 @@ for arg in "$@"; do
   case "$arg" in
     --persist) persist=1 ;;
     --overlay) overlay=1 ;;
+    --nested) nested=1 ;;
     --print-url) print_url=1 ;;
     *) version=$arg ;;
   esac
 done
+
+if [ "$nested" -eq 1 ] && [ "$persist" -eq 1 ]; then
+  echo "--nested weakens a host that --persist says is kept" >&2
+  exit 64
+fi
 
 nvim_arch() {
   case "$(uname -m)" in
@@ -171,15 +180,21 @@ bwrap_overlay_works() {
   bwrap_run_as_user bwrap --unshare-user --disable-userns --ro-bind / / --overlay-src /usr --tmp-overlay /mnt -- true
 }
 
-# A box that keeps nested namespaces open runs bwrap inside bwrap, which a distribution's bwrap profile can refuse
-# while allowing the outer one.
 bwrap_nesting_works() {
   bwrap_run_as_user bwrap --unshare-user --ro-bind / / --dev /dev --proc /proc -- unshare -Ur true
 }
 
-# The namespaces, and the overlay when --overlay asks for it.
+# Ubuntu's bwrap profile strips every capability from what bwrap starts, which no sysctl changes. Without the profile
+# bwrap is held to the sysctl like any program, so both go.
+allow_nesting() {
+  local profile=/etc/apparmor.d/bwrap-userns-restrict
+  if [ -e "$profile" ]; then as_root apparmor_parser -R "$profile"; fi
+  as_root sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+}
+
+# The namespace, and the overlay when --overlay asks for it.
 sandbox_ready() {
-  bwrap_namespace_works && bwrap_nesting_works && { [ "$overlay" -eq 0 ] || bwrap_overlay_works; }
+  bwrap_namespace_works && { [ "$overlay" -eq 0 ] || bwrap_overlay_works; }
 }
 
 assert_bwrap_namespace() {
@@ -188,6 +203,9 @@ assert_bwrap_namespace() {
     return 1
   fi
   echo "bwrap reader namespace: ok"
+}
+
+assert_bwrap_nesting() {
   if ! bwrap_nesting_works; then
     echo "::error::bwrap nesting assert failed: no user namespace can be made inside the sandbox" >&2
     return 1
@@ -207,7 +225,9 @@ install_missing
 # The restriction still protects unconfined calls, so lift it only on a host where bwrap needs that.
 # --overlay: the same sysctl fix applies when only the overlay is refused.
 sandbox_ready || allow_userns
+if [ "$nested" -eq 1 ]; then bwrap_nesting_works || allow_nesting; fi
 install_nvim
 assert_binaries
 assert_bwrap_namespace
 if [ "$overlay" -eq 1 ]; then assert_bwrap_overlay; fi
+if [ "$nested" -eq 1 ]; then assert_bwrap_nesting; fi

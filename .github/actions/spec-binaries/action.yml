@@ -16,6 +16,10 @@ inputs:
     description: Also assert that bwrap mounts an overlay in a user namespace, which the sandbox seam specs need.
     required: false
     default: 'false'
+  nested:
+    description: Also let a user namespace be made inside bwrap, which the specs that run the suite in the sandbox need.
+    required: false
+    default: 'false'
 
 runs:
   using: composite
@@ -25,7 +29,9 @@ runs:
       env:
         NEOVIM_VERSION: ${{ inputs.neovim-version }}
         OVERLAY: ${{ inputs.overlay }}
+        NESTED: ${{ inputs.nested }}
       run: |
         flags=()
         if [ "$OVERLAY" = true ]; then flags+=(--overlay); fi
+        if [ "$NESTED" = true ]; then flags+=(--nested); fi
         bin/ci/install-spec-binaries "${flags[@]}" "$NEOVIM_VERSION"

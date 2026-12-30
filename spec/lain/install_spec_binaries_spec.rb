@@ -31,7 +31,9 @@ RSpec.describe "bin/ci/install-spec-binaries" do
           healthy) exit 0 ;;
           broken) exit 1 ;;
           no-nesting)
-            case " $* " in *" unshare -Ur true "*) [ "$(cat "$FAKE_BOX/limit")" = 0 ] ;; esac
+            case " $* " in
+              *" unshare -Ur true "*) [ ! -e "$FAKE_BOX/etc/apparmor.d/bwrap-userns-restrict" ] ;;
+            esac && { [ -e "$FAKE_BOX/etc/apparmor.d/bwrap-userns-restrict" ] || [ "$(cat "$FAKE_BOX/limit")" = 0 ]; }
             ;;
           denied)
             [ "$FAKE_UID" = 0 ] && exit 0
@@ -39,6 +41,7 @@ RSpec.describe "bin/ci/install-spec-binaries" do
             ;;
         esac
       SH
+      "apparmor_parser" => '[ "$1" = -R ] && rm "$2"',
       "nvim" => "echo NVIM v0.0.0",
       "tmux" => "echo fake",
       "jq" => "echo fake",
@@ -59,13 +62,13 @@ RSpec.describe "bin/ci/install-spec-binaries" do
 
   after { FileUtils.rm_rf(box) }
 
-  def install(host:, uid: 1000, limit: "1", key_exists: !limit.nil?, failing: [])
+  def install(host:, uid: 1000, limit: "1", key_exists: !limit.nil?, failing: [], flags: ["--persist"])
     File.write(File.join(box, "limit"), "#{limit}\n") if limit
     env = { "PATH" => "#{box}/bin:#{ENV.fetch("PATH")}", "FAKE_BOX" => box, "FAKE_HOST" => host,
             "FAKE_UID" => uid.to_s, "FAKE_PERSIST_FAILS" => failing.include?(:persist) ? "1" : "",
             "FAKE_RESTORE_FAILS" => failing.include?(:restore) ? "1" : "",
             "FAKE_MOVE_FAILS" => failing.include?(:move) ? "1" : "" }
-    @output, status = Open3.capture2e(env, "bash", script_on_fake_host(key_exists), "--persist", "v0.0.0")
+    @output, status = Open3.capture2e(env, "bash", script_on_fake_host(key_exists), *flags, "v0.0.0")
     [status.exitstatus, read_limit, persisted]
   end
 
@@ -74,7 +77,8 @@ RSpec.describe "bin/ci/install-spec-binaries" do
     FileUtils.mkdir_p(File.join(box, "proc/sys/kernel"))
     FileUtils.touch(File.join(box, "proc/sys/kernel/apparmor_restrict_unprivileged_userns")) if key_exists
     File.join(box, "install-spec-binaries").tap do |copy|
-      File.write(copy, File.read(script).gsub(%r{/(proc/sys|etc/sysctl\.d)/}) { "#{box}#{Regexp.last_match(0)}" })
+      host_dirs = %r{/(proc/sys|etc/sysctl\.d|etc/apparmor\.d)/}
+      File.write(copy, File.read(script).gsub(host_dirs) { "#{box}#{Regexp.last_match(0)}" })
     end
   end
 
@@ -106,9 +110,25 @@ RSpec.describe "bin/ci/install-spec-binaries" do
     expect(persisted_text).to eq("kernel.apparmor_restrict_unprivileged_userns = 0\n")
   end
 
-  # A distribution's bwrap profile can allow bwrap itself while still refusing a user namespace made inside it.
-  it "lifts the limit when only a user namespace nested in the box is denied" do
-    expect(install(host: "no-nesting")).to eq([0, "0", [persist_file]])
+  describe "a distribution's bwrap profile, which allows bwrap and refuses a user namespace made inside it" do
+    let(:profile) { File.join(box, "etc/apparmor.d/bwrap-userns-restrict") }
+
+    before { FileUtils.mkdir_p(File.dirname(profile)) && FileUtils.touch(profile) }
+
+    it "is left loaded, and the limit on, for a host that did not ask for nesting" do
+      expect(install(host: "no-nesting")).to eq([0, "1", []])
+      expect(File).to exist(profile)
+    end
+
+    it "is unloaded, and the limit lifted, under --nested" do
+      expect(install(host: "no-nesting", flags: ["--nested"])).to eq([0, "0", []])
+      expect(File).not_to exist(profile)
+    end
+
+    it "is never unloaded on a host that is kept" do
+      expect(install(host: "no-nesting", flags: %w[--nested --persist])).to eq([64, "1", []])
+      expect(File).to exist(profile)
+    end
   end
 
   it "restores the limit and persists nothing when both probes fail" do

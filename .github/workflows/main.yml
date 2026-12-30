@@ -92,6 +92,7 @@ jobs:
         uses: ./.github/actions/spec-binaries
         with:
           overlay: 'true'
+          nested: 'true'
       # Why nproc and not a pin or the Rakefile fallback: docs/devs/spec-suite-performance.md, "CI worker count".
       - name: Size the parallel suite from the runner's own cores
         run: echo "LAIN_SPEC_WORKERS=$(nproc)" >> "$GITHUB_ENV"
