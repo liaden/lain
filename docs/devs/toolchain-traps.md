@@ -176,18 +176,11 @@ A second `-A` specimen: `Lint/UselessDefaultValueArgument`'s correction deletes 
 
 ### Known load-induced flakes, by name
 
-These were recorded 2026-08-18. All pass in isolation, all are driven by real `git`/`tmux`/`nvim` under a loaded box. See the TMPDIR note above before believing any of them:
-
-- `Lain::Frontend::Neovim the review thread pane following the cursor does not re-place the diff on every further move once it is back`
-- `isolation/worktree_handback_spec`'s `Dir.mktmpdir` teardown racing git maintenance
-
 Added 2026-09-11, from a run with 2 to 5 agents running rspec at once. Each of these went red in a pre-commit or `pspec` run while another suite was live, and passed alone. Run the named example by itself on a quiet box before believing any of them:
 
-- `Lain::CLI::Up against a real tmux server --nvim cockpit splits the chat window into an nvim pane and a chat pane sharing one socket and one cwd`
 - `lain.rb without the compiled extension keeps Ruby's own LoadError message rather than replacing it`
-- `the review annotation runtime a buffer that goes away drops the orphaned entry once it has settled it, so a reused bufnr inherits nothing`
 
-Added 2026-10-06, a wall-clock example red under a load average of about 12 (agents running specs beside a suite) and green alone each time: `a chat whose terminal is gone ends at its prompt once the terminal is closed`. The walk-budget example that was on this list is retired below.
+Added 2026-10-06, 2 wall-clock examples red under load. Both are retired below.
 
 Added 2026-10-21, a thread count red once in a pre-commit suite at load 11 beside another rspec run (5 threads against 4), green alone (37 of 37) and green in a full suite on the base and on the change: `Lain::CLI::InputSocket serving a pane reaps a closed pane's reader, so it owns every thread it started`. Retired 2026-11-01 on its second red: a reader whose pane closed at once removed itself before `spawn` added it, and stayed in the registry dead. `spawn` now starts the thread inside the lock. Red a third time on 2026-11-23 (5 threads against 4, 1 of 20 loaded runs), and this time the race was in the spec: the 30 panes it closed at once could still wait in the accept backlog when the thread count settled, so readers started after the settle and before the registry was read. Each pane now reads its context frame before it closes, and the registry is read only inside the settle. A red under this name again is a regression.
 
@@ -204,7 +197,6 @@ Added 2026-10-28, from landing suites run beside 4 to 8 agents (load 17 to 34). 
 
 - `SecretSurface the audit sample of confident approves samples 5 percent by default` (Async timeout)
 - `Lain::Tools::Subagent a one-shot child that does not finish when the ceiling stops a child that had read files and written notes stays within the bound however the lists land against it` (watchdog STUCK)
-- `Lain::CLI::Up a chat pane that dies at once bounds what it costs a HEALTHY launch by the grace it states` (0.43s against a 0.3s wall-clock bound, a threshold the 2026-10-27 ruling bans)
 
 The CoreGraph descriptor count above went red again the same day (10 against 8).
 
@@ -224,17 +216,11 @@ Added 2026-10-31, from landing suites in one plan run. Each went red once in a p
 
 `two cockpits on one machine` went red twice more the same day. All 4 examples failed once (a `you>` line never held in the input pane within 15s), and once `keeps one status feed per project, each with its own run's tokens` was STUCK and STARVED at a load of 28.5 with a game running beside the suite. Each time the file passed 3 of 3 with the failing seed on the base and on the card. That is 4 recorded reds of one launch that outruns its waits under load, so it is a card, not a flake to budget a retry for.
 
-Added 2026-10-09, red once (watchdog STUCK at 30s) in a pre-commit suite under a load of about 11 on 16 cores with a reviewer's probes running beside it, and green 3 of 3 runs of its file alone: `a line typed while an ask is in flight on the chat's own terminal keeps a line typed mid-ask for the next prompt, once`.
-
 Added 2026-09-29, red once in a whole-suite run (seed 59509) and green 3 of 3 alone. It counts every descriptor in `/proc/self/fd`, so anything else live in the same worker process moves the count: `Lain::Agent the graph CoreGraph hands out by default runs to completion holding no file descriptor of its own`.
 
 Added 2026-09-21, from 10 hook-verified landings on a box with one core pinned by an unrelated job. Each of these reddened at least one pre-commit suite and then passed 3 of 3 serial runs of its file. Two more, the subagent fan-out order and the TTY's "loses and repeats nothing typed while notes keep arriving", are retired below.
 
 - `Lain::Frontend::InputPane a pane with no chat to talk to says what it is waiting for without claiming the screen, and leaves when told to` (twice; the 2026-10-02 join did not reproduce its cause, so it stays here)
-- `plain_chat_prompt_guards_spec.rb`'s `a plain chat's inline prompts over a real terminal Ctrl-C at human> offers stop, and s ends the ask while the session carries on`, on the final count run (its sibling there, "ends its line with who decided it and how", is retired below)
-
-Since 2026-10-02 that file waits on events (the echo, a held note, a parked marker, PTY EOF) and takes its children from a warm pool. Five named 0.3s negative windows and the Ctrl-C readiness sleep remain, the last because a Ctrl-C within about 30ms of `you>` drawing can be lost. The Ctrl-C name stays live.
-
 The 62_approval examples (now retired, below) reddened twice more in the same run. One timing flake per hook run was the norm that day, so budget a retry per landing, and check a retry's red against this list by name before believing it.
 
 Added 2026-08-23: the 2026-08-19 `worktree_handback_spec` entry still under-describes that file. Two MORE of its examples have been observed red and green on the same box within minutes, both in the `#continue refuses a resolution that is not one` describe block that no entry here names:
@@ -248,9 +234,7 @@ The unit to treat as flaky is the FILE, and no single example in it. A red examp
 
 It builds its own repository under `Dir.mktmpdir` and never touches lain's own git admin dir, so the number of worktrees registered in this repo is NOT the cause. That hypothesis was tested and rejected 2026-08-23.
 
-Added 2026-10-15, from a pre-commit run and a reviewer's run beside about 10 agents running specs (load 13). Each passed alone, and each reads terminal bytes before a write that is still in flight lands, so a red under load is timing. Two LineEditor names, 1 InputPane name and the plain chat's "ends its line with who decided it and how" from this run are retired below.
-
-- `Shift+Enter in a pane inserts a newline and submits the whole draft on Enter` (load 14, passed alone and 3 of 3 with its seed on the base commit)
+Added 2026-10-15, from a pre-commit run and a reviewer's run beside about 10 agents running specs (load 13). Each passed alone, and each reads terminal bytes before a write that is still in flight lands, so a red under load is timing. Two LineEditor names, 1 InputPane name and the plain chat's "ends its line with who decided it and how" from this run are retired below, and so is the Shift+Enter name.
 
 Added 2026-10-19, from a landing hook beside about 20 agents running specs: `Lain::Agent the graph CoreGraph hands out by default runs to completion holding no file descriptor of its own` saw 9 open descriptors where it counted 10 (another example in the same worker closed one mid-count). It passed alone, and 3 of 3 with its worker's seed on the base commit and on the card's tree.
 
@@ -264,10 +248,8 @@ Added 2026-11-04, from the nyotes landing suites, run at loads of 17 to 52 on 16
 - `typing in a real cockpit while the model is busy stops an ask parked on an approval when /stop is typed, without running the call or closing the session` (STUCK at load 17; 5 of 5 alone, on a card with no Ruby or runtime change).
 - Repeats of the entries above: `a project's own tests inside the workspace profile passes one spec file with the example count an unconfined run reports` (STARVED at its 30s watchdog at load 28.3 and again at 24.5, so 2 more reds; fixed 2026-11-10, see below) and the same group's `passes the fence crate's tests, none of them skipped`; and all 4 examples of `two cockpits on one machine` (STUCK at load 21.5).
 - `cockpit_approval_spec`'s `when the human approves the call shows a fleet line above a you> line in an input pane at its floor height` (the hint line was showing, not the fleet line; seed 30101, 5 of 5 alone). It is also a repeat of a sighting in an earlier plan's log, not recorded here until now.
-- `read_file_spec`'s `an offset of one with no limit allocates like a whole read, not like a line-by-line one` (30434 allocations against a bound of 21666, seed 17987). The allocation count is process-wide, and the likely cause is a git-priming thread of an earlier example's board still running in the same worker; not reproduced in 3 tries.
 - From one landing at a load of 51.6, each green alone: `review_spec`'s `answers 2 asks sent at once`; `child_env`'s `passes the names LAIN_ENV_PASS lists`; `qa_sandbox_pane_resolution`'s `sends to the pane the cockpit records`; `Lain::CLI::EpicSubmit`'s `journals the fail-closed decision for a stop landing` (a sibling of the retired Ctrl-C entry below); and 2 examples of the `cockpit_question` e2e.
-- From one landing whose suite alone reached a load of 66.9 on 16 cores (load 1.2 when it started), all STARVED at a 30s watchdog and green alone: `Landing calls in lib finds the calls it polices`; `Lain::RunClock MONOTONIC is named once even inside run_clock.rb, so RunClock's own default reads the constant too`; `a plain chat's inline prompts over a real terminal a line typed across the moment the prompt opens holds the whole line and asks again, when its end is typed at a human's pace, unseen`; `a chat fed by an input pane completes a skill named in the chat's context frame when Tab is pressed in the pane`; `CommentCensus third-party identifiers carries no project-scheme citation anywhere the checker scans`; and a repeat, `two cockpits on one machine leaves the second cockpit's editor answering after the first stops`.
-- `Lain::CLI::Gateway refuses to start over a symlink at its token file's path, naming the path` (seed 13238): its last check connected where it expected a refusal. The spec opens and closes a server to pick a free port, so another worker can bind that port before the check. Three of 3 green alone.
+- From one landing whose suite alone reached a load of 66.9 on 16 cores (load 1.2 when it started), all STARVED at a 30s watchdog and green alone: `Landing calls in lib finds the calls it polices`; `Lain::RunClock MONOTONIC is named once even inside run_clock.rb, so RunClock's own default reads the constant too`; `a chat fed by an input pane completes a skill named in the chat's context frame when Tab is pressed in the pane`; `CommentCensus third-party identifiers carries no project-scheme citation anywhere the checker scans`; and a repeat, `two cockpits on one machine leaves the second cockpit's editor answering after the first stops`.
 
 Several of these wait on a wall-clock bound a loaded box starves, which the 2026-10-27 ruling forbids new specs to carry, so they stay cards to rewrite and not flakes to budget a retry for.
 
@@ -281,14 +263,9 @@ Repeats of entries above, red again in this run:
 - `the review records' journal discriminators answers for every includer, including the ones no generic dummy constructs` read `Expected 143 to eq 145` in 1 hook with no `STARVED` line; the 2026-10-28 entry saw 136 against 138, also 2 short. Green alone 3 of 3 on the base commit and once on the card's tree. Fixed 2026-11-10: a class `stub_const` left in `ObjectSpace` kept its name and its discriminator until GC ran, so the sweep saw 2 records under 1 name. The spec now counts only classes a constant names. The 2026-10-28 entry for this example is the same flake.
 - `Lain::Bench::CLI#arms_report` (2 examples, the 2026-10-28 name), `the deletion map booting without a capability` (4 examples) and `a chat fed by an input pane completes a skill named in the chat's context frame when Tab is pressed in the pane` (both 2026-11-04 names), each `STARVED`.
 
-New by name, no `STARVED` line: `bin/suite-load and bin/suite-redrate SuiteLoad::Group#stop returns as soon as a group that exits on TERM has ended` read 0.44 s against its 0.15 s wall-clock bound at load 12. It took 0.21 s alone, 3 of 3 on the base commit and once on the card's tree. The bound is a wall-clock threshold of the kind the 2026-10-27 ruling forbids, so it is a card to rewrite. The same file's `suite-load leaves no loop or run process after TERM from a start that ignored it` went red in another hook (not re-run alone).
+Red once. Most carry a `STARVED` line; these do not: 3 of the 7 `Up` examples, 1 of the 2 `Exec::Local`, the `ApprovalView` `an item longer than one line`.
 
-Red once. Most carry a `STARVED` line; these do not: 3 of the 4 `StdinPump` examples, 3 of the 7 `Up` examples, 1 of the 2 `Exec::Local`, the `ApprovalView` `an item longer than one line`, and 7 of the 8 plain chat prompt examples.
-
-- `Lain::Frontend::StdinPump` over a real terminal (4 examples)
-- `Lain::Frontend::LineEditor#read on a real terminal` (7)
-- `plain_chat_prompt_guards_spec.rb` (8: the Ctrl-C at a [y/N] pair, `prose typed at a [y/N]`, `/approve typed while the watcher's [y/N]`, `an arrow key typed before a prompt`, `Ctrl-C at an idle you> ends the chat over an empty line` and the 2 parked-call ordering examples)
-- `Lain::CLI::Up against a real tmux server` (7)
+- `Lain::CLI::Up against a real tmux server` (7; the 2 whose causes are known are retired below, and `turns mouse mode on for the session only` failed on the empty format answer described under tmux traps)
 - `seams/input_pane_socket_spec.rb` (4)
 - `seams/tool_text_boundary_spec.rb` (3)
 - `seams/approval_cycle_key_spec.rb` (1)
@@ -325,11 +302,7 @@ Fixed 2026-11-11, by user ruling: both repeats now wait on a property with the w
 
 Also fixed the same day: `Lain::Shell::Pipeline a stop from outside ...` read `/proc/self/task/<tid>/children` after the thread exited (the 2026-11-02 entry, red again in this run). The spec's helper now skips a vanished task.
 
-Added 2026-11-12, from the landing hooks of a later plan run. Each went red once in a landing suite, passed alone in the card's tree, and passed 3 of 3 runs of its file on the base commit:
-
-- Two examples of `Lain::CLI::TmuxSurface against a real tmux server`, red together in one suite: `keeps a cleanly exiting window's pane out of the way` and `holds the corpse of a window whose command exited non-zero`
-
-Added 2026-11-16, from the review queue run's landing hooks. Red once in a landing suite, green alone, and 3 of 3 runs of its file on the base commit: `Lain::Ext::Timeline#messages re-entering Ruby frees the render state when the fiber is dropped inside Canonical.adopt` (leaked 1001401 bytes against its 1000000 limit, seed 30242).
+Added 2026-11-16, from the review queue run's landing hooks. Red once in a landing suite, green alone, and 3 of 3 runs of its file on the base commit: `Lain::Ext::Timeline#messages re-entering Ruby frees the render state when the fiber is dropped inside Canonical.adopt` (leaked 1001401 bytes against its 1000000 limit, seed 30242). The figure is exactly 1 round's chain left alive (keeping 1 by hand reads 1001401 too), where a real leak keeps all 20. 150 rounds of the measure alone on 2026-12-30 each read 0, so it is not fixed.
 
 Added 2026-11-17, from the lain-daemon run: `Lain::Approval::RemoteSurface through the built daemon's relay takes back what it published when it stops, so the phone stops showing it` timed out in the phone's wait for the item to open (20 s, `Async::TimeoutError` in `Phone#until_open`) in a landing hook at load1 1.2, after a reviewer saw it red 2 times in about 22 runs. It repeated, so it is a fix card in that run, not a flake to budget a retry for.
 
@@ -345,7 +318,8 @@ Two other hook runs that day went red on 13 and 36 starved examples across unrel
 Added 2026-11-20, from the round 30 fix run. Each was red once and green on a re-run:
 
 - `Lain::CLI::HumanReplies a run interrupted while a question is outstanding closes the ghost's read on the next surface without waiting for a line`: STUCK at 30 s in a landing suite at load1 8.3. Green alone, and its file with the failing seed (59294) green 3 of 3 on the base and on the card.
-- The Rust test `supervisor::two_starts_at_a_stale_spawner_both_fork_from_1_fresh_spawner` (crates/lain-daemon): red once in a reviewer's mutation run under load, green in every other run that day.
+- The Rust test `supervisor::two_starts_at_a_stale_spawner_both_fork_from_1_fresh_spawner` (crates/lain-daemon): red once in a reviewer's mutation run under load, green in every other run that day. On 2026-12-30 it was red in 1 of 85 runs under a 4-way loop, "a start fell back to exec", after its script stopped failing to start (below).
+- The Rust test `supervisor::a_fork_answered_after_the_start_gave_up_is_killed_and_only_the_exec_run_lists` (crates/lain-daemon), 2026-12-30: red in 3 of the same 85 runs, "the fork its start gave up on still runs" after 5 s. Cause not found.
 
 Not a flake, from the same run, and fixed in it: `Lain::CLI::Wiring` "sends a finished agent's notice after the delay, through the terminal and the feed" was red whenever the runner sat in kitty, because the notifier picks its escape from `KITTY_WINDOW_ID` and `TERM_PROGRAM` in the real `ENV`. `spec/support/terminal_env.rb` now drops both before the suite, and a spec that wants a terminal stubs `ENV`. A red under that name again is a regression.
 
@@ -358,12 +332,10 @@ Added 2026-11-23, from the bottleneck fixes run's landing hooks. Each was red on
 
 - `answering a subagent's question in a real cockpit reports none open in the chat pane when /inbox is typed in the input pane`
 - `answering a subagent's question in a real cockpit lists the parked question in lain://inbox and counts it in state.json`
-- `Lain::Memory::ProjectStore a read while another process writes never answers Corrupt while a sibling process appends`
 - `Lain::CLI::Consolidate.from_options reads the lineages from the file it resolved, not from a second resolution`
 - `E2E::Cassette a request naming a sandbox keeps 2 projects that share a state dir apart`
 - `Lain::Frontend::Neovim one lain per editor leaves the owner's marker and its rendered views exactly as they were`
 - `the review thread pane a layout the human has clobbered does not leave a conversation behind as the diff slot's remembered content`
-- `Lain::CLI::Up.respawn_chat respawns on the fresh command plus the extra words, shell-escaped, and a later clear drops them` (the start line was read before its trailing newline, at load1 about 12)
 
 Two other hook runs that day went red on 18 and 11 starved examples across unrelated files, at load1 42 to 165, one of them while the kernel OOM-killed desktop helpers. Both landed green on the next run, unchanged.
 
@@ -378,13 +350,10 @@ Added 2026-11-25, from the phase 6 fixes run's landing hooks. Each was red in a 
 
 - `Identity aliased on the way out and restored on the way in journals the session's turns with the real values` and `... keeps a file's real contents when the model reads it, edits one line and writes it back` (2026-11-24, red under 12 workers and green serially, so contention)
 - `cockpit answer surfaces an idle chat's child park is listed in lain://approval without any line being typed` (2026-11-25 at a high load, a `command> ` prompt opened; not reproduced in 3 runs, so 1 sighting)
-- `exe/lain-pane exits with the status the spawner relays, under a pty, from a real spawner` (spec/lain/lain_pane_spec.rb; 2026-11-25, got `[0, "fallback 3"]` because the real spawner did not answer in time; green alone in the card's tree and 3 of 3 alone on the base)
-- `StreamingUpstream a stream that stops emitting without closing leaves the client waiting after the chunks it did send` (spec/lain/seams/streaming_upstream_spec.rb; 2026-11-25, `Net::ReadTimeout` expected; green alone and 3 of 3 on the base)
 
 Added 2026-12-25, from the spec clean-up run's closing suite at 12 workers. Each was red there, green alone, and 3 of 3 green
 by file on the same tree, which no card of that run touched:
 
-- `exe/lain-pane execs the fallback with SIGHUP no longer ignored` (spec/lain/lain_pane_spec.rb)
 - `bin/lain-vm passes group 1 of 6 of its host test against real git with fake limactl and ssh` and `... group 3 of 6 ...`
   (spec/lain/lain_vm_spec.rb, 1 worker)
 
@@ -402,17 +371,62 @@ worker's seed on the base, which the card being landed did not touch:
   the guard is asked` (spec/lain/isolation/clone/guard_spec.rb; STARVED, 1% of a core at load 38 on 16 cores, while the
   desktop screensaver drew at 380% CPU beside the suite)
 
-Added 2026-12-29, from a landing hook in the lifecycle tables run. It was red there, green alone, and 3 of 3 green at its
-worker's seed on both the base and the card's tree, which did not touch it:
-
-- `Lain::Frontend::Neovim showing the list without taking the cursor does not let the first empty's clock close the
-  window after a second empty restarted it` (spec/lain/frontend/neovim/runtime/62_approval_spec.rb; it read 0 approval
-  windows where it expected 1)
-
 ### Retired flakes, with the fix that ended each
 
 Keep a retired name here so a later red under it reads as a regression, not as a known flake.
 
+- 2026-12-30: `Lain::CLI::Gateway refuses to start over a symlink at its token file's path, naming the path`, deleted, not fixed. It picked a port and freed it before using it. `Gateway::TokenFile`'s symlink example covers the refusal, and the group-writable directory example now also checks that nothing is announced.
+- 2026-12-30: `bin/suite-load and bin/suite-redrate SuiteLoad::Group#stop returns as soon as a group that exits on TERM has ended`. Its 0.15 s bound had already gone. Its successor, `sends only TERM to a group that exits on TERM`, is the only guard against a needless KILL. It and the TERM-ignoring example beside it now wait for the command to say it is ready, not 0.2 s.
+- 2026-12-30: `suite-load leaves no loop or run process after TERM from a start that ignored it`. The check ran once, at once, with signal 0, which a killed group's processes still answer until they are gone and reaped. It now waits until none of them is running. Making the worker a subreaper failed all 4 variants every time before and none after.
+- 2026-12-30: `exe/lain-pane exits with the status the spawner relays, under a pty, from a real spawner`, deleted, not fixed: the spawner had to fork within the client's 2 s. `relays the program's exit status to the client` (pane_listener_spec), `acknowledges the pid before it waits on the status` and the forked-panes e2e cover the relay.
+- 2026-12-30: `exe/lain-pane execs the fallback with SIGHUP no longer ignored`. The client hands on the HUP disposition it started with, so a worker with HUP ignored failed it every time (`trap '' HUP` reproduces it). The example now sets the default around its spawn. What left HUP ignored in the recorded run is not known.
+- 2026-12-30: `read_file_spec`'s `an offset of one with no limit allocates like a whole read, not like a line-by-line one`. It counted every thread's allocations. It is replaced by the behaviour it stood for: a file over the bound answers at offset 1 as the unwindowed read does.
+- 2026-12-30: `Lain::Memory::ProjectStore a read while another process writes never answers Corrupt while a sibling process appends`, deleted, not fixed. A half-written line does not parse and is skipped, so it could not see `Corrupt` and passed with the shared lock removed. `waits for the writer rather than reading a half-written line` and the torn-line example cover the read.
+- 2026-12-30: `StreamingUpstream a stream that stops emitting without closing leaves the client waiting after the chunks it did send`, deleted, not fixed: a 0.3 s read timeout raced the upstream's own chunks. The stall-protection and stall-under-reactor specs fail if a stall ever closes the stream.
+- 2026-12-30: `Lain::Frontend::Neovim showing the list without taking the cursor does not let the first empty's clock
+  close the window after a second empty restarted it`, deleted, not fixed. It gave a real 600 ms grace 200 ms of slack
+  over 2 sleeps and their RPC calls; "holds one clock at a time, restarts it on each empty and drops it when a call parks"
+  now reads the restarted timer's own due time, with no sleep. Two unlisted siblings with the same race went with it
+  ("shows the next call in the same window when it parks within the grace", "counts the grace from the latest empty").
+- 2026-12-30: `Lain::Frontend::Neovim the review thread pane following the cursor does not re-place the diff on every
+  further move once it is back`, deleted, not fixed. Its race (CursorMoved dispatched after the motion returned) was
+  fixed on 2026-08-23, and "stops naming a thread the cursor has left, even with the diff buffer gone" counts the same
+  redundant placement.
+- 2026-12-30: `the review annotation runtime a buffer that goes away drops the orphaned entry once it has settled it,
+  so a reused bufnr inherits nothing`, deleted, not fixed. nvim does not reuse buffer numbers, and "settles a note whose
+  buffer died without its BufUnload firing" goes red when the entry is kept.
+- 2026-12-30: `Shift+Enter in a pane inserts a newline and submits the whole draft on Enter`. The spec turned tmux
+  `extended-keys` on after the pane started, and tmux ignores a key-reporting request while the option is off, so a
+  pane that drew first got a plain Enter. One tmux command now sets the option before it starts the pane.
+- 2026-12-30: `Lain::CLI::Up.respawn_chat respawns on the fresh command plus the extra words, shell-escaped, and a later clear drops them`, and its sibling `hands the extra words to the chat through the pane client, not only its fallback`. The input pane runs the same recording script, which wrote a line in 2 appends, so a reader saw half a line or 2 panes' lines mixed. It now writes each line in 1 write, and the waits have no deadline of their own.
+- 2026-12-30: 2 of the 7 names recorded for `Lain::CLI::Up against a real tmux server`, and 1 unlisted example. `creates for real, with a real pre-flight, even when LAIN_PREFLIGHT is exported` waited 10 s for `you>` and gave the pre-flight 15 s; both clocks are gone from the spec and it is `starvable:`. It also read a blank answer from a starved tmux as a chat that had exited; blank rows now mean not yet, and only a failed command means the session is gone. `the input pane never falls under its rows ...` had a 10 s limit on a quiet layout; it now waits for the resized window with the input pane seated. `reports a chat that exits CLEANLY as a death, quoting what it printed` shared the cause of a death slower than the 0.15 s grace, and now waits for the death.
+- 2026-12-30, deleted, not fixed: `--nvim cockpit opens nvim, the chat and the input pane, sharing one editor socket, one rail and one cwd` (first listed as `... splits the chat window into an nvim pane and a chat pane ...`). The `cockpit_approval` and `cockpit_question` e2e journeys drive a real `lain up` with nvim, and the `--nvim cockpit composition` examples pin the socket, rail and cwd.
+- 2026-12-30, deleted, not fixed: `a chat pane that dies at once bounds what it costs a HEALTHY launch by the grace it states`, with its sibling `does not wait out the grace once the pane is known to be dead`. Both only timed the wait; `the poll, counted rather than timed` states both properties by probe count.
+- 2026-12-30, deleted, not fixed: `the input pane says the cockpit has no keyboard when the input pane dies, and attaches anyway`. It raced the 0.15 s grace, and `still only warns, and still attaches, when the input pane alone dies` covers it.
+- 2026-12-30, deleted, not fixed: `Lain::CLI::TmuxSurface against a real tmux server keeps a cleanly exiting window's pane out of the way` and `holds the corpse of a window whose command exited non-zero`. `wins that race every time over a burst` holds 20 such corpses, and `chains the pane-holding request into the SAME invocation as the open` pins `failed`. The burst's status wait lost its 15 s deadline too.
+- 2026-12-30: the chat's own-terminal examples (`Lain::Frontend::StdinPump` over a real terminal, `Lain::Frontend::LineEditor#read on a real terminal`, `plain_chat_prompt_guards_spec`'s 8, `a line typed while an ask is in flight on the chat's own terminal keeps a line typed mid-ask for the next prompt, once` and `a chat whose terminal is gone ends at its prompt once the terminal is closed`). Each wait carried its own 8 to 30s deadline, which failed with no `STARVED` line; the watchdog is now the only clock, and the groups are `starvable:`. The StdinPump, LineEditor, mid-ask and terminal-gone names did not reproduce (25 loops of `typed_during_ask_spec` and `terminal_gone_spec` at load 13 to 16; the first 2 were not looped), so a red under one of them now is a `STUCK` to read.
+  - Product bug found on the way: a Ctrl-C between a prompt drawing and the pump's 50ms-later trap went to Reline's flag, and was lost if the read was withdrawn first. The trap is now claimed as Reline installs its own. `a Ctrl-C as a drawn prompt is withdrawn` reaches it every run, and the chat example's 0.3s readiness sleep and random 8ms race are deleted with it.
+  - A deep checkout's path wrapped the approval question at 200 columns, which failed the plain chat and `a standing goal over a real terminal` examples every run in a worktree. Their ptys are 1000 wide.
+  - Deleted, not fixed: `Ctrl-C at human> offers stop, and s ends the ask while the session carries on` (the `gives you> back after Ctrl-C then s` sibling, `stop_ask_spec` and `conductor_spec` cover it); `a line typed across the moment the prompt opens ... typed at a human's pace, unseen` (a 40ms sleep landed in no particular window; `... when its end is typed after the prompt drew` and the examples that type while the prompt waits on the cursor query cover both sides); `still ends the chat on a Ctrl-C at the idle you> itself` (the same steps as `ends the chat over an empty line`); `loses no Ctrl-C that lands as the [y/N] takes the terminal` (passed on either outcome of a random race; the pump example above and `conductor_spec`'s signals at `you>` cover it); `fires a Tab handler on byte 9` (the input pane's skill completion example presses Tab for real, and the C-x example covers a handler leaving the draft); `still reads a line on the dumb gate` (the plain chat's dumb terminal examples read one).
+- 2026-12-30: `a --num-ctx window self-corrects once its runner is resident an over-window refusal, over a guessed window marks the
+  HUD's occupancy as measured against a guess` (STUCK in `Sandbox::Caches`). The wiring copied the developer's own 2.1 GB pre-commit cache
+  in each of several examples. The spec now names empty caches, and the file takes 1.3 s where it took 12.5 s.
+- 2026-12-30: `a chat whose terminal is gone ends on a TERM that arrives after the terminal has gone`, red once in a landing hook with a
+  status it did not print, then green in 122 runs. The likely cause, not proven, is a TERM that lands after Ruby put the default handler
+  back, so the example takes a clean exit or a death by that signal. Any other status is still red, and is now printed.
+- 2026-12-30: `Lain::Daemon::Spawner`, 19 of its 23 examples in 1 worker (ECONNRESET at the answer). The spec's own `open_journals`
+  asked every `Journal` in the process whether it was closed, and one whose constructor raised in `journal_spec` has no lock to
+  take, so the forked host ended before it answered. It was red only until that object was collected. The helper now reads the field.
+- 2026-12-30: the Rust test `supervisor::a_herdr_sync_that_hangs_is_killed_at_its_bound_and_a_later_request_syncs_again`
+  (crates/lain-daemon), "never had more than 0 lines". Its 200 ms bound, now 2 s, could kill the stand-in shell before it wrote its
+  line. The cause below fits the same words, and neither was caught in the act.
+- 2026-12-30: `supervisor::starts_that_saw_the_same_spawner_fail_boot_1_spawner_between_them` and 11 more in the same Rust file
+  (crates/lain-daemon), red in 28 of 106 runs under a 4-way loop. Each test wrote a script and ran it at once, and another test's
+  fork could hold it open for writing, so its exec failed with ETXTBSY. A child process now writes the script.
+- 2026-12-30, fixed by 3d9bd1003 and 5dbf86a19: `isolation/worktree_handback_spec`'s `Dir.mktmpdir` teardown
+  racing git maintenance. `git commit` and `git merge` left a detached `git maintenance run --auto` writing under
+  the repo while the teardown removed it. The seeded repo and then the spec-owned global git config turn it off,
+  and a traced run of the file starts none (390 maintenance processes with both settings taken out).
 - 2026-12-29: `a chat fed by an input pane fails a chat that never binds with the stage it was in and the chat's
   stderr, not the watchdog` (spec/lain/seams/input_pane_socket_spec.rb; 2 landing hooks). Its 0.5 s wait for the
   "bound" stage could end before the chat had printed "no socket yet"; the example now waits for that line first.
@@ -537,6 +551,9 @@ Keep a retired name here so a later red under it reads as a regression, not as a
   `SeedRepo::PINS` now sets `maintenance.auto=false` and `gc.auto=0` in every seeded repo, so no second process exists to race. Measured on one box, same minute, with a standalone reproducer: 101 teardown failures in 400 unpinned cycles, 0 in 400 pinned. Either pin alone suffices, and both are kept because `maintenance.auto` is git 2.29+. `rerere.enabled=false` is pinned with them for hermeticity: it is a common `~/.gitconfig` setting, and leaving it ambient made this suite's behaviour depend on whose box it ran on.
 
   This retires the teardown shape only. The `we\nird.txt` example below and the `#continue refuses a resolution that is not one` pair above are separate observations that this fix does not explain, so the FILE rule above still stands for them.
+
+  2026-12-30: neither reproduced. The file alone ran green 33 times in a row (106 examples each, load 3 to 17).
+  No failure output was kept for either, so nothing shows whether they were the teardown shape under another name.
 - Added 2026-08-19, a SECOND example in that same file and not the teardown shape above, which is why the entry above was not enough to recognise it: `Lain::Isolation::Worktree::Handback a conflicted path git would otherwise quote names "we\nird.txt" as it is on disk, and can conclude it`. Reproduced deliberately (2 of 2 full `rake pspec` runs at 14490 examples, 11 `nvim` processes live from other worktrees; run 2 red, green in isolation).
 
   It surfaced during a chunk that never touched isolation, and cost a card an unexplained red it recorded and did not smooth over. That was the cheapest possible outcome, but only because the count reconciled (+5, exactly the examples that card added), so truncation was ruled out first.
@@ -587,6 +604,7 @@ Keep a retired name here so a later red under it reads as a regression, not as a
 
 ## tmux traps
 
+- tmux gives a format expansion about 100 ms of wall time and answers an empty string past it (`reached time limit` in its log). `set-option` expands the option name as a format, so a starved server can fail a literal call with `ambiguous option: `, and a `-F` read can come back empty. Poll loops must read an empty answer as "not yet".
 - `remain-on-exit` sent as a SECOND tmux invocation loses the race against a pane that dies immediately: 6 losses in 20. tmux answers `new-window` the moment its SERVER accepts the request, and it reaps a pane on its own event loop afterwards, so a `set-window-option -t ... remain-on-exit failed` sent after the open arrives at a window that is sometimes already gone.
 
   Measured 2026-08-28 on tmux 3.7b through the real `Mixlib::ShellOut` path, 20 windows running `exit 42`: the open took 8-16ms and the option another 8-18ms, and 6 of 20 read back no corpse at all. Chained into the SAME command list, `new-window ... <command> ';' set-window-option -t =name remain-on-exit failed` as one argv, the loss is 0 in 30, because tmux runs a command list to completion before it processes the pane's death.
