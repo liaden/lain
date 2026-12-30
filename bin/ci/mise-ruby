@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Puts the later CI steps on a Ruby mise built, with its gems inside it, as a developer's box has it.
+#
+#   bin/ci/mise-ruby    needs mise on PATH, and GITHUB_PATH and GITHUB_ENV
+#
+# The setup action's Ruby finds its libruby only through LD_LIBRARY_PATH, which lain does not hand a child, and the
+# sandbox neither runs a program under /opt nor shows gems kept in the checkout's vendor/bundle.
+set -euo pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+# .ruby-version carries a "ruby-" prefix that mise does not accept.
+ruby_version=$(sed 's/^ruby-//' "$repo/.ruby-version" | tr -d '[:space:]')
+unset LD_LIBRARY_PATH
+
+# 1. what ruby-build links against
+sudo apt-get update -q
+sudo apt-get install -y -q libffi-dev libgmp-dev libreadline-dev libssl-dev libyaml-dev zlib1g-dev
+
+# 2. the Ruby, compiled so it finds its own libruby; a restored cache makes this a no-op
+MISE_RUBY_COMPILE=1 mise install "ruby@$ruby_version"
+bin=$(mise where "ruby@$ruby_version")/bin
+export PATH="$bin:$PATH"
+
+# 3. the bundle, in that Ruby's own gem dir
+"$bin/gem" update --system "$RUBYGEMS_VERSION"
+cd "$repo"
+BUNDLE_FROZEN=true "$bin/bundle" install --jobs "$(nproc)"
+
+# 4. the later steps
+echo "$bin" >> "$GITHUB_PATH"
+echo "LD_LIBRARY_PATH=" >> "$GITHUB_ENV"

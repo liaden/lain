@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs and asserts the binaries the suite drives: nvim, tmux, jq, bwrap, strace.
+# Installs and asserts the binaries the suite drives: nvim, tmux, jq, bwrap, strace, getfattr.
 #
 #   bin/ci/install-spec-binaries [--persist] [--overlay] [--print-url] [neovim-version]
 #
@@ -57,7 +57,7 @@ apt_install() {
 
 install_missing() {
   local pkgs=() tool pkg
-  for pair in bwrap:bubblewrap tmux:tmux jq:jq strace:strace curl:curl; do
+  for pair in bwrap:bubblewrap tmux:tmux jq:jq strace:strace getfattr:attr curl:curl; do
     tool=${pair%%:*}
     pkg=${pair##*:}
     command -v "$tool" >/dev/null 2>&1 || pkgs+=("$pkg")
@@ -135,7 +135,7 @@ install_nvim() {
 # and just stops testing the editor and the multiplexer. Assert instead.
 assert_binaries() {
   local missing=() tool
-  for tool in nvim tmux jq bwrap strace; do
+  for tool in nvim tmux jq bwrap strace getfattr; do
     command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
   done
   if [ ${#missing[@]} -ne 0 ]; then
@@ -147,6 +147,7 @@ assert_binaries() {
   echo "jq:     $(jq --version)"
   echo "bwrap:  $(bwrap --version)"
   echo "strace: $(strace -V | head -1)"
+  echo "getfattr: $(getfattr --version | head -1)"
 }
 
 # Mirrors the argv in lib/lain/sandbox/argv.rb (with --disable-userns) and lib/lain/confine/bwrap.rb, not just
@@ -170,9 +171,15 @@ bwrap_overlay_works() {
   bwrap_run_as_user bwrap --unshare-user --disable-userns --ro-bind / / --overlay-src /usr --tmp-overlay /mnt -- true
 }
 
-# The namespace, and the overlay when --overlay asks for it.
+# A box that keeps nested namespaces open runs bwrap inside bwrap, which a distribution's bwrap profile can refuse
+# while allowing the outer one.
+bwrap_nesting_works() {
+  bwrap_run_as_user bwrap --unshare-user --ro-bind / / --dev /dev --proc /proc -- unshare -Ur true
+}
+
+# The namespaces, and the overlay when --overlay asks for it.
 sandbox_ready() {
-  bwrap_namespace_works && { [ "$overlay" -eq 0 ] || bwrap_overlay_works; }
+  bwrap_namespace_works && bwrap_nesting_works && { [ "$overlay" -eq 0 ] || bwrap_overlay_works; }
 }
 
 assert_bwrap_namespace() {
@@ -181,6 +188,11 @@ assert_bwrap_namespace() {
     return 1
   fi
   echo "bwrap reader namespace: ok"
+  if ! bwrap_nesting_works; then
+    echo "::error::bwrap nesting assert failed: no user namespace can be made inside the sandbox" >&2
+    return 1
+  fi
+  echo "bwrap nested namespace: ok"
 }
 
 assert_bwrap_overlay() {

@@ -1,7 +1,7 @@
 name: Install spec binaries
 description: >
   Installs and asserts the binaries the suite drives (nvim, tmux, jq, bwrap,
-  strace), and asserts that bwrap can build lain's reader namespace.
+  strace, getfattr), and asserts that bwrap can build lain's reader namespace.
 
 inputs:
   neovim-version:

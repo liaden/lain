@@ -30,6 +30,9 @@ RSpec.describe "bin/ci/install-spec-binaries" do
         case "$FAKE_HOST" in
           healthy) exit 0 ;;
           broken) exit 1 ;;
+          no-nesting)
+            case " $* " in *" unshare -Ur true "*) [ "$(cat "$FAKE_BOX/limit")" = 0 ] ;; esac
+            ;;
           denied)
             [ "$FAKE_UID" = 0 ] && exit 0
             case " $* " in *" --unshare-net "*) [ "$(cat "$FAKE_BOX/limit")" = 0 ] ;; esac
@@ -40,6 +43,7 @@ RSpec.describe "bin/ci/install-spec-binaries" do
       "tmux" => "echo fake",
       "jq" => "echo fake",
       "strace" => "echo fake",
+      "getfattr" => "echo getfattr 0",
       "curl" => "exit 1"
     }
   end
@@ -87,6 +91,12 @@ RSpec.describe "bin/ci/install-spec-binaries" do
     File.read(File.join(box, "etc/sysctl.d", persist_file))
   end
 
+  it "asserts getfattr, without which no lease gets an overlay" do
+    install(host: "healthy")
+
+    expect(@output).to include("getfattr: getfattr 0")
+  end
+
   it "leaves the limit on when the first probe passes" do
     expect(install(host: "healthy")).to eq([0, "1", []])
   end
@@ -94,6 +104,11 @@ RSpec.describe "bin/ci/install-spec-binaries" do
   it "lifts and persists the limit when only a private network namespace is denied" do
     expect(install(host: "denied")).to eq([0, "0", [persist_file]])
     expect(persisted_text).to eq("kernel.apparmor_restrict_unprivileged_userns = 0\n")
+  end
+
+  # A distribution's bwrap profile can allow bwrap itself while still refusing a user namespace made inside it.
+  it "lifts the limit when only a user namespace nested in the box is denied" do
+    expect(install(host: "no-nesting")).to eq([0, "0", [persist_file]])
   end
 
   it "restores the limit and persists nothing when both probes fail" do

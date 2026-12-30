@@ -40,11 +40,36 @@ jobs:
         uses: oxidize-rb/actions/setup-ruby-and-rust@v1
         with:
           ruby-version: '.ruby-version'
-          bundler-cache: true
+          # The suite's Ruby and its bundle come from the mise steps below.
+          bundler-cache: false
           # The action's own save runs before anything is built and then owns
           # the key, so target/ was never cached; the steps below replace it.
           cargo-cache: false
           rubygems: ${{ env.RUBYGEMS_VERSION }}
+      - uses: jdx/mise-action@v3
+        with:
+          install: false
+          cache: false
+          # A sandboxed call never runs a mise shim, so only the installed Ruby's own bin goes on PATH.
+          add_shims_to_path: false
+      # ImageOS is the runner's own variable, which an expression cannot read; a Ruby built on one image breaks on another.
+      - name: Name the runner image
+        id: image
+        run: echo "os=$ImageOS" >> "$GITHUB_OUTPUT"
+      - name: Restore the mise Ruby and its gems
+        id: mise-ruby-restore
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.local/share/mise/installs/ruby
+          key: mise-ruby-${{ steps.image.outputs.os }}-${{ hashFiles('.ruby-version', 'Gemfile.lock') }}
+      - name: Build the suite's Ruby and bundle as a developer's box has them
+        run: bin/ci/mise-ruby
+      - name: Save the mise Ruby and its gems
+        if: github.ref == 'refs/heads/main' && steps.mise-ruby-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.local/share/mise/installs/ruby
+          key: mise-ruby-${{ steps.image.outputs.os }}-${{ hashFiles('.ruby-version', 'Gemfile.lock') }}
       # Cargo's fingerprints decide what rebuilds; the key only scopes a
       # restore to the image and Ruby the C objects and rb-sys bindings saw.
       - name: Name the compiled-build cache
@@ -70,6 +95,9 @@ jobs:
       # Why nproc and not a pin or the Rakefile fallback: docs/devs/spec-suite-performance.md, "CI worker count".
       - name: Size the parallel suite from the runner's own cores
         run: echo "LAIN_SPEC_WORKERS=$(nproc)" >> "$GITHUB_ENV"
+      # The fence crate's own tests run offline inside the sandbox, so their dev-dependencies are fetched here.
+      - name: Fetch every crate the lock file names
+        run: cargo fetch --locked
       # rubocop runs in the lint job so it is off this job's critical path.
       - name: Compile the extension and the fence
         run: bundle exec rake compile
@@ -243,7 +271,7 @@ jobs:
           tool: ${{ env.DIOXUS_CLI }}
       - name: Build the APK
         working-directory: ${{ env.APP }}
-        run: bin/ci/build-apk
+        run: '"$GITHUB_WORKSPACE/bin/ci/build-apk"'
       - uses: actions/upload-artifact@v4
         with:
           name: lain-remote-debug-apk
