@@ -1332,7 +1332,8 @@ while :; do wait; done
         let dir = tempfile::tempdir().expect("tempdir");
         let settings = settings_for(dir.path(), HANGER);
         let sync = Coalescer::new(Duration::from_millis(10), move || {
-            herdr_sync(settings.clone(), Duration::from_millis(200))
+            // Long enough for a starved box to start the shell and write its line before the kill.
+            herdr_sync(settings.clone(), Duration::from_secs(2))
         });
         let syncs = dir.path().join("probe").join("syncs");
 

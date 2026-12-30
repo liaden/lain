@@ -87,8 +87,11 @@ RSpec.describe Lain::Daemon::Spawner, :seam do
   end
 
   # By identity, so a Journal an earlier example left open, closed or collected while the
-  # spawner served, cannot change the answer.
-  def open_journals = ObjectSpace.each_object(Lain::Journal).reject(&:closed?).map(&:object_id)
+  # spawner served, cannot change the answer. By the field, since a Journal whose constructor
+  # raised stays listed until it is collected and has no lock for `closed?` to take.
+  def open_journals
+    ObjectSpace.each_object(Lain::Journal).select { _1.instance_variable_get(:@closed) == false }.map(&:object_id)
+  end
 
   def ask(socket, argv: [], env: { "PATH" => path }, cwd: @dir, log: File.join(@dir, "run.log"))
     socket.puts(JSON.generate("argv" => argv, "env" => env, "cwd" => cwd, "log" => log))
