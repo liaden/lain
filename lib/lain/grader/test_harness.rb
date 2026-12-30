@@ -35,6 +35,8 @@ module Lain
       # naming the command and the limit, so a caller catches one type here.
       class Timeout < Lain::Error; end
 
+      STDERR_KEPT = 2000
+
       # A hung or runaway suite (an infinite loop in a test, a wedged child) must
       # not stall the bench that grades it, so the child is always bounded. 300s
       # is generous enough for a substantial real suite yet finite; a spec injects
@@ -122,6 +124,14 @@ module Lain
       def outcome(out_path, shell)
         document = @adapter.stdout? ? shell.stdout.to_s : file_document(out_path)
         Run.new(**@adapter.parse(document, shell.exitstatus), stderr: shell.stderr)
+      rescue Adapter::Unparseable => e
+        raise Adapter::Unparseable, "#{e.message}#{last_words(shell.stderr)}"
+      end
+
+      # Bounded and escaped, since the suite writes these bytes and the message reaches a terminal and the Journal.
+      def last_words(stderr)
+        tail = Utf8.legible(stderr).strip
+        tail.empty? ? "" : "\nstderr:\n#{Utf8.escaped(tail[-STDERR_KEPT..] || tail, keep: "\n")}"
       end
 
       def file_document(out_path) = File.exist?(out_path) ? File.read(out_path) : ""

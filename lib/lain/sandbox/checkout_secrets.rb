@@ -31,6 +31,8 @@ module Lain
       REFUSED = "%<path>s is a secret file the sandbox shows as a decoy, so the write to it was refused and the file " \
                 "on disk is unchanged."
       REFUSALS = [*RunLaterBinds::REFUSALS, "Permission denied"].freeze
+      # GNU sed 4.9's `-i` names only the file it staged the edit in, beside the one it could not replace.
+      SED_STAGED = /\Ased: cannot rename (.*sed\w{6}): Device or resource busy$/
       OVERMASK = "it lands on the checkout or above it, and a decoy there would empty the checkout"
       UNFOUND = "%<path>s is a secret file with %<links>d hard links, %<found>d of them in the checkout, where lain " \
                 "shows each as a decoy; another would read its bytes, so lain ran nothing. Remove the other links, " \
@@ -162,7 +164,8 @@ module Lain
         snapshot = @held.synchronize { @snapshots.delete(call.call_id) }
         return [] unless snapshot
 
-        [*settled(snapshot.guard), *refused(snapshot, capture), *named(snapshot, command, cwd)]
+        typed = typed_paths(command, cwd)
+        [*settled(snapshot.guard), *refused(snapshot, capture, typed, cwd), *named(snapshot, typed)]
       ensure
         snapshot&.layer&.remove
         RECORDS.leave(top, Confine::DecoyGuard.stamps(top)) if snapshot
@@ -317,15 +320,20 @@ module Lain
 
       def top = @top ||= Landing.real(@root)
 
-      def refused(snapshot, capture)
-        return [] unless capture
-
-        lines = capture.stderr.dup.force_encoding(Encoding::UTF_8).scrub.each_line
-                       .select { |line| REFUSALS.any? { line.include?(_1) } }
+      def refused(snapshot, capture, typed, cwd)
+        lines = refusal_lines(capture)
         return [] if lines.empty?
 
-        snapshot.decoyed.keys.select { |path| named?(lines, path, snapshot.parents) }
+        beside = beside_staged(lines, snapshot.decoyed, typed, cwd)
+        snapshot.decoyed.keys.select { |path| named?(lines, path, snapshot.parents) || beside.include?(path) }
                 .map { |path| format(REFUSED, path: Utf8.escaped(relative(path))) }
+      end
+
+      def refusal_lines(capture)
+        return [] unless capture
+
+        capture.stderr.dup.force_encoding(Encoding::UTF_8).scrub.each_line
+               .select { |line| REFUSALS.any? { line.include?(_1) } }
       end
 
       def named?(lines, path, parents)
@@ -333,11 +341,23 @@ module Lain
         lines.any? { |line| spelled.any? { line.match?(_1) } }
       end
 
-      # Only a path the command typed is told, so the note shows the model nothing it did not already type.
-      def named(snapshot, command, cwd)
+      # Only where every path typed in that directory is a decoy, since the line could be about any of them.
+      def beside_staged(lines, decoyed, typed, cwd)
+        dirs = lines.filter_map { _1[SED_STAGED, 1] }.map { File.dirname(File.expand_path(_1, cwd)) }
+        dirs.flat_map do |dir|
+          there = typed.select { File.dirname(_1) == dir }
+          there.all? { decoyed.key?(_1) } ? there : []
+        end
+      end
+
+      def typed_paths(command, cwd)
         return [] unless command.is_a?(String) && cwd
 
-        typed = Shell::Named.of(command, cwd:, home: nil).paths.map(&:resolved).uniq
+        Shell::Named.of(command, cwd:, home: nil).paths.map(&:resolved).uniq
+      end
+
+      # Only a path the command typed is told, so the note shows the model nothing it did not already type.
+      def named(snapshot, typed)
         snapshot.decoyed.slice(*typed).map do |path, bytes|
           template = bytes.empty? ? ::Lain::Exec::Sandboxed::NAMED_EMPTY : ::Lain::Exec::Sandboxed::NAMED_DECOY
           format(template, path: Utf8.escaped(relative(path)))

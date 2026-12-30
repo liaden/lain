@@ -437,4 +437,34 @@ RSpec.describe Lain::Grader::TestHarness do
       end
     end
   end
+
+  describe "a child that dies before writing its result", :seam do
+    def dying_project(dir, said)
+      FileUtils.mkdir_p(File.join(dir, "spec"))
+      File.write(File.join(dir, "Gemfile"), "")
+      File.write(File.join(dir, ".rspec"), "--pattern spec/**/*_check.rb\n")
+      File.write(File.join(dir, "spec", "dies_check.rb"), "$stderr.write(#{said.dump})\nexit! 3\n")
+    end
+
+    def refusal(said)
+      in_tmpdir do |dir|
+        dying_project(dir, said)
+        described_class.new(dir).run(worker_env_for(dir, Lain::WorkerEnv))
+      rescue Lain::Grader::TestHarness::Adapter::Unparseable => e
+        e.message
+      end
+    end
+
+    it "says what the child wrote to stderr" do
+      expect(refusal("cannot open libwhatever\n"))
+        .to include("no parseable JSON result (exit 3)", "stderr:\ncannot open libwhatever")
+    end
+
+    it "keeps only the end of a long stderr, with its terminal controls escaped" do
+      message = refusal("#{"early " * 2000}\e[2Jlast words")
+
+      expect([message.include?("last words"), message.include?("\e"), message.bytesize < 3000])
+        .to eq([true, false, true])
+    end
+  end
 end

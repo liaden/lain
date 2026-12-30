@@ -237,6 +237,32 @@ RSpec.describe Lain::Sandbox::CheckoutSecrets, :seam do
     end
   end
 
+  # GNU sed 4.9 names only the file it staged the edit in, never the decoy it could not replace.
+  describe "sed -i refused in words that name no target" do
+    def noted(command, stderr)
+      unit.start
+      part.arm(call)
+      capture = Lain::Exec::Capture.new(exit_status: 4, stdout: "", stderr:, size: stderr.bytesize, ceiling: 10_000)
+      part.after(call, capture:, command:, cwd: checkout, journal:).grep(/the write to it was refused/)
+    end
+
+    def busy(dir) = "sed: cannot rename #{dir}/sedT90x82: Device or resource busy\n"
+
+    def refusal_of(path) = format(described_class::REFUSED, path:)
+
+    it "names the decoy the command named beside the staged file" do
+      expect(noted("sed -i s/a/b/ keys/server.pem", busy("keys"))).to eq([refusal_of("keys/server.pem")])
+    end
+
+    it "names none where the command also named another file there, which the refusal may be about" do
+      expect(noted("sed -i s/a/b/ .env.local README", busy("."))).to eq([])
+    end
+
+    it "names none where the staged file is not beside a decoy the command named" do
+      expect(noted("sed -i s/a/b/ .env.local", busy("keys"))).to eq([])
+    end
+  end
+
   describe "a masked path the command names" do
     it "says once that each one reads as a decoy, and asks nothing" do
       unit.start
