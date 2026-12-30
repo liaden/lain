@@ -220,7 +220,7 @@ fn a_connect_inside_reaches_the_unix_socket() {
     }
     let server = echo_server();
 
-    let out = forwarded(&server.socket, &["sh", "-c", ECHO_THROUGH]);
+    let out = forwarded(&server.socket, &["bash", "-c", ECHO_THROUGH]);
 
     assert_eq!(text(&out.stdout), "hi\n", "{out:?}");
     assert!(out.status.success(), "{out:?}");
@@ -234,7 +234,7 @@ fn the_listener_is_up_before_the_command_starts() {
     let server = echo_server();
 
     for run in 0..50 {
-        let out = forwarded(&server.socket, &["sh", "-c", ECHO_THROUGH]);
+        let out = forwarded(&server.socket, &["bash", "-c", ECHO_THROUGH]);
 
         assert_eq!(text(&out.stdout), "hi\n", "run {run}: {out:?}");
     }
@@ -247,7 +247,7 @@ fn the_forwarder_ends_with_the_command() {
     }
     let server = echo_server();
 
-    let out = forwarded(&server.socket, &["sh", "-c", ECHO_THROUGH]);
+    let out = forwarded(&server.socket, &["bash", "-c", ECHO_THROUGH]);
 
     assert_eq!(text(&out.stdout), "hi\n", "{out:?}");
     assert_eq!(survivors_naming(&server.needle()), Vec::<String>::new());
@@ -310,7 +310,7 @@ fn the_forwarder_holds_no_fd_but_its_listener() {
     let mut run = Bounded::spawn(forwarded_command(
         &[],
         &server.socket,
-        &["sh", "-c", &script],
+        &["bash", "-c", &script],
     ));
     let deadline = Instant::now() + DEADLINE;
     while run.stdout_so_far().is_empty() && Instant::now() < deadline {

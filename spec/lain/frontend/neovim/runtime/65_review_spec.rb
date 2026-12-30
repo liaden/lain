@@ -345,7 +345,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
         sleep 0.02
         modes << inspector.session.request(:nvim_get_mode)
       end
-      modes.find { |mode| mode["blocking"] } || modes.last
+      modes.find { |mode| mode["blocking"] } || NvimPrompt.read(modes.last)
     end
 
     def delivering(sentence)

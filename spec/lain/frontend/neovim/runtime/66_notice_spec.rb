@@ -31,7 +31,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
   def mode_after(sentence)
     inspector.session.notify(:nvim_exec_lua, "_G.__lain.notice(...)", [sentence])
     sleep 0.3
-    inspector.session.request(:nvim_get_mode)
+    NvimPrompt.read(inspector.session.request(:nvim_get_mode))
   ensure
     inspector.session.request(:nvim_input, "\r")
   end

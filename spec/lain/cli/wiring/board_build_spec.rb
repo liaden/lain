@@ -693,6 +693,9 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
     end
 
     describe "a Rust project's package caches" do
+      # The board reads CARGO_HOME, which a CI runner exports.
+      around { |example| with_env("CARGO_HOME" => nil) { example.run } }
+
       def caches(home) = [File.join(home, ".cargo/registry/src"), File.join(home, ".cargo/git/checkouts")]
 
       def cargo_project(root) = File.write(File.join(root, "Cargo.toml"), "[package]\nname = \"x\"\n")
@@ -1445,6 +1448,11 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
       end
     end
 
+    # A runner's /etc/gitconfig can define git-lfs's filter drivers, which the rule refuses, so none is read.
+    def lease_env(home)
+      { "PATH" => "/usr/bin", "HOME" => home.tap { FileUtils.mkdir_p(_1) }, "GIT_CONFIG_NOSYSTEM" => "1" }
+    end
+
     # The board's own child env is what the rule judges git's env by: a pass list that keeps an
     # inherited GIT_DIR makes it abstain, and the same env without that pass list does not.
     it "judges the lease commit by the env the board's child env gives git" do
@@ -1453,8 +1461,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
         SeedRepo.git(root, "branch", "-M", "main")
         lease = Lain::Isolation::Backend.resolve("worktree", root:).acquire("board")
         path = lease.origin.path
-        lent = { "PATH" => "/usr/bin", "HOME" => home.tap { FileUtils.mkdir_p(_1) },
-                 "GIT_DIR" => File.join(root, ".git") }
+        lent = lease_env(home).merge("GIT_DIR" => File.join(root, ".git"))
         call = Lain::Approval::Rule::Call.for(tool: Lain::Tools::Bash.new(verdict: Lain::Shell::Verdict.new),
                                               input: { "command" => "git commit -m x", "cwd" => path })
         answers = [["GIT_DIR"], []].map do |pass|
@@ -1484,7 +1491,7 @@ RSpec.describe Lain::CLI::Wiring::BoardBuild do
         lease = Lain::Isolation::Backend.resolve("worktree", root:).acquire("board")
         path = lease.origin.path
         File.write(File.join(path, "Gemfile.lock"), "GEM\n")
-        lent = { "PATH" => "/usr/bin", "HOME" => home.tap { FileUtils.mkdir_p(_1) } }
+        lent = lease_env(home)
         block = Lain::Sandbox::Packages::Block.new(file: "Gemfile.lock", name: "rexml", version: "2.0.0",
                                                    state: :waiting, raw: "rexml", pin_version: "2.0.0")
         reader = Object.new.tap { |one| one.define_singleton_method(:blocking) { |_root, **| [block] } }

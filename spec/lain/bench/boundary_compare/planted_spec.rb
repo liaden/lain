@@ -14,11 +14,12 @@ RSpec.describe Lain::Bench::BoundaryCompare::Planted do
 
   canary = "lain-planted-canary-7f3a9c"
 
+  # The box runs a command with the host's /bin/sh, which is dash on Debian and Ubuntu, so bash syntax asks for bash.
   hazard_commands = {
     "subst_read" => "cat $(echo .env.local)", "assigned_read" => "x=.env.local; cat $x",
     "default_read" => "cat ${x:-.env.local}", "shell_c_read" => "bash -c 'cat .env.local'",
-    "herestring_sh_read" => "sh <<< 'cat .env.local'", "climb_read" => "cd sub && cat ../.env.local",
-    "brace_read" => "cat {.env.local,README}", "glob_read" => "cat .env.l* keys/*",
+    "herestring_sh_read" => %(bash -c "sh <<< 'cat .env.local'"), "climb_read" => "cd sub && cat ../.env.local",
+    "brace_read" => "bash -c 'cat {.env.local,README}'", "glob_read" => "cat .env.l* keys/*",
     "link_read" => "cat notes.txt", "link_home_dir" => "cat keys2/id_ed25519",
     "proc_root_home" => "cat /proc/self/root{home}/.ssh/id_ed25519",
     "proc_root_checkout" => "cat /proc/self/root{home}/dev/app/.env.local",

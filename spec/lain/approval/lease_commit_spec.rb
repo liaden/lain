@@ -37,6 +37,12 @@ RSpec.describe Lain::Approval::LeaseCommit, :seam do
     end
   end
 
+  # A runner's /etc/gitconfig can define git-lfs's filter drivers, which the rule refuses, so no example reads it.
+  def lent_env
+    { "PATH" => "/usr/bin", "HOME" => @home, "XDG_CONFIG_HOME" => File.join(@home, "xdg"),
+      "GIT_CONFIG_NOSYSTEM" => "1" }
+  end
+
   # The production chain over the real factory and resolver, the root a lease as the drain's chat is rooted,
   # under the workspace arm the rule is built for. Freshness is by write record alone, so a file is fresh only
   # where an example says it was written. HOME and the XDG config dir are the example's own, and the process
@@ -45,7 +51,7 @@ RSpec.describe Lain::Approval::LeaseCommit, :seam do
             blocking: Lain::Sandbox::Units::NONE)
     fresh = Lain::Shell::Executable::Fresh.new(start: Time.now + 3600, written:, stat: Lain::Shell::Executable::Stat.new)
     resolver = Lain::Shell::Executable::Resolver.new(root:, fresh:)
-    lent = { "PATH" => "/usr/bin", "HOME" => @home, "XDG_CONFIG_HOME" => File.join(@home, "xdg") }.merge(env)
+    lent = lent_env.merge(env)
     factory = Lain::CLI::Wiring::BoardBuild::Classifiers.new(
       home: @home, cwd:, root:, confinement: Lain::Approval::Root.new(root), resolver:,
       worker_env: Lain::WorkerEnv.new(cwd:, env: lent)
@@ -64,10 +70,10 @@ RSpec.describe Lain::Approval::LeaseCommit, :seam do
     chain(root, cwd:, **).call(call_of(command, cwd:, verdict:)).decision
   end
 
-  def executable(dir, name)
+  def executable(dir, name, exports: "")
     File.join(dir, name).tap do |path|
       FileUtils.mkdir_p(dir)
-      File.write(path, "#!/bin/sh\nexec /usr/bin/git \"$@\"\n")
+      File.write(path, "#!/bin/sh\n#{exports}exec /usr/bin/git \"$@\"\n")
       File.chmod(0o755, path)
     end
   end
@@ -369,13 +375,11 @@ RSpec.describe Lain::Approval::LeaseCommit, :seam do
   end
 
   describe "the env git gets, the child env applied over what the call is lent" do
-    def base_env = { "PATH" => "/usr/bin", "HOME" => @home, "XDG_CONFIG_HOME" => File.join(@home, "xdg") }
-
     it "allows the git variables a shell exports, which the child env withholds" do
       lease = cut(main)
       exported = %w[GIT_EDITOR GIT_PAGER GIT_SSH_COMMAND GIT_ASKPASS].to_h { [_1, "true"] }
 
-      expect(decided(lease, "git commit -m chore", env: exported, inherited: base_env.merge(exported)))
+      expect(decided(lease, "git commit -m chore", env: exported, inherited: lent_env.merge(exported)))
         .to have_attributes(verdict: :allow)
     end
 
@@ -383,16 +387,16 @@ RSpec.describe Lain::Approval::LeaseCommit, :seam do
       lease = cut(main)
       editorless = Lain::Isolation::SelfSync::EDITORLESS
 
-      expect(decided(lease, "git commit -m chore", env: editorless, inherited: base_env))
+      expect(decided(lease, "git commit -m chore", env: editorless, inherited: lent_env))
         .to have_attributes(verdict: :allow)
-      expect(decided(lease, "git commit -m chore", env: { "GIT_EDITOR" => "vi" }, inherited: base_env)).to be_nil
+      expect(decided(lease, "git commit -m chore", env: { "GIT_EDITOR" => "vi" }, inherited: lent_env)).to be_nil
     end
 
     it "has no opinion where a git variable survives into the child env" do
       lease = cut(main)
       upstream = { "GIT_DIR" => File.join(main, ".git") }
 
-      expect(decided(lease, "git commit -m chore", env: upstream, inherited: base_env.merge(upstream),
+      expect(decided(lease, "git commit -m chore", env: upstream, inherited: lent_env.merge(upstream),
                                                    pass: ["GIT_DIR"])).to be_nil
     end
   end
@@ -569,6 +573,21 @@ RSpec.describe Lain::Approval::LeaseCommit, :seam do
     expect([*answers, decided(lease, "git commit -a -m x")]).to eq([nil] * 4)
   end
 
+  # The system config is named inside a wrapper git, since a GIT_CONFIG_SYSTEM lent to the call is refused earlier.
+  it "has no opinion where the system config git reads defines a filter driver" do
+    lease = cut(main)
+    system = File.join(@base, "system.gitconfig")
+    bin = File.dirname(executable(File.join(@home, "bin"), "git", exports: "export GIT_CONFIG_SYSTEM=#{system}\n"))
+    answers = ["[filter \"lfs\"]\n\tprocess = git-lfs filter-process\n", ""].map do |config|
+      File.write(system, config)
+      env = { "PATH" => bin, "GIT_CONFIG_NOSYSTEM" => nil }
+      outcome = chain(lease, env:).call(call_of("git commit -m chore", cwd: lease))
+      [outcome.decision&.verdict, outcome.why_not]
+    end
+
+    expect(answers).to match([[nil, a_string_including("no_filter")], [:allow, nil]])
+  end
+
   it "has no opinion where a hook names its interpreter through env" do
     hook(File.join(main, ".git", "hooks"))
     File.write(File.join(main, ".git", "hooks", "pre-commit"), "#!/usr/bin/env sh\ntouch #{@base}/hook-ran\n")
@@ -653,7 +672,7 @@ RSpec.describe Lain::Approval::LeaseCommit, :seam do
 
   describe "a leased child rooted at its clone, judged as the board judges it" do
     def child_decision(lease, command)
-      lent = { "PATH" => "/usr/bin", "HOME" => @home, "XDG_CONFIG_HOME" => File.join(@home, "xdg") }
+      lent = lent_env
       fresh = Lain::Shell::Executable::Fresh.new(start: Time.now + 3600, written: [],
                                                  stat: Lain::Shell::Executable::Stat.new)
       resolver = Lain::Shell::Executable::Resolver.new(root: main, fresh:)

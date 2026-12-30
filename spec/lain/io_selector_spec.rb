@@ -53,6 +53,7 @@ RSpec.describe Lain::IoSelector do
   end
 
   it "is in force for the process that loaded lain" do
-    expect(IO::Event::Selector.default).not_to eq(IO::Event::Selector::URing)
+    # By name, since an io-event built without liburing defines no URing to compare with.
+    expect(IO::Event::Selector.default.name).not_to end_with("URing")
   end
 end

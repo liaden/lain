@@ -199,7 +199,9 @@ RSpec.describe Lain::Confine::Sandbox do
 
       def linter_runs?(**)
         linter = StaticLinter.write(@bin)
-        stub_const("ENV", ENV.to_h.merge("PATH" => "#{@bin}:/usr/bin:/bin"))
+        # No system dir: a linter installed there would be shadowed by this one, and a shadowing one is not granted.
+        probe # it looks for its own tools on the PATH as it was
+        stub_const("ENV", ENV.to_h.merge("PATH" => @bin))
         request = Lain::Confine::Request.new(ruling:, executables: [], cwd: @repo, root: @repo, tool_use_id: "toolu_1")
         described_class.new(root: @repo, home: @home, masks:, probe:, fence:, journal:,
                             tmpdir: @scratch, **).wrap(inner, requirer: "Spec")

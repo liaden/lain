@@ -135,6 +135,8 @@ RSpec.describe "A spawned child in the XDG epic home", :seam do
 
   # The cargo caches are read roots of a Rust project's session, as the epic home is of every session.
   it "reads a crate's source with read_file, asking no approval" do
+    # The session reads CARGO_HOME, which a CI runner exports.
+    stub_const("ENV", ENV.to_h.except("CARGO_HOME"))
     File.write(File.join(@root, "Cargo.toml"), "[package]\nname = \"x\"\n")
     source = File.join(@home, ".cargo/registry/src/index.crates.io-1949cf8c6b5b557f/whisper-rs-0.16.0/src/lib.rs")
     FileUtils.mkdir_p(File.dirname(source))

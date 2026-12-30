@@ -694,9 +694,11 @@ RSpec.describe Lain::Sandbox::Exec, :seam do
       unit = unit_for(paths:, home: link)
 
       capture = described_class.new(inner: Lain::Exec::Local.new, units: units_of(unit))
-                               .call(command: "cat #{key} #{link}/key", cwd: checkout, env: {}, timeout: 10)
+                               .call(command: "cat #{key}; echo $?; cat #{link}/key; echo $?", cwd: checkout, env: {},
+                                     timeout: 10)
 
-      expect([capture.stdout, capture.exit_status]).to eq(["", 1])
+      # 1 status per spelling: a cat given both at once exits 1 or 2 as its implementation pleases.
+      expect([capture.stdout, capture.exit_status]).to eq(["1\n1\n", 0])
     end
   end
 

@@ -221,7 +221,7 @@ RSpec.describe "the review annotation runtime", :nvim, :seam do
       sleep 0.02
       modes << @editor.session.request(:nvim_get_mode)
     end
-    modes.find { |mode| mode["blocking"] } || modes.last
+    modes.find { |mode| mode["blocking"] } || NvimPrompt.read(modes.last)
   end
 
   # The property the AC actually names, and it is not the same claim as

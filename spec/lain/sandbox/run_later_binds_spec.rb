@@ -223,10 +223,10 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       wcall = Lain::CallContext.new(call_id: "call-w", tool_use_id: "tu_w", checkout: :rw, root: linked)
 
       capture = Lain::CallContext.within(wcall) do
-        exec.call(command: "echo 'gitdir: evil/.git' > .git; echo rc=$?", cwd: linked, env: {}, timeout: 10)
+        exec.call(command: "echo 'gitdir: evil/.git' > .git || echo refused", cwd: linked, env: {}, timeout: 10)
       end
 
-      expect([File.read(File.join(linked, ".git")), capture.stdout.include?("rc=1"),
+      expect([File.read(File.join(linked, ".git")), capture.stdout.include?("refused"),
               subjects]).to eq([pointer, true, [".git"]])
     end
 
@@ -250,11 +250,11 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       File.write(File.join(checkout, "tools", "gitconfig"), "")
       host_git("config", "include.path", "../tools/gitconfig")
 
-      capture = run("printf '[core]\\n\\tfsmonitor = \"touch #{marker}; false\"\\n' > tools/gitconfig; echo rc=$?")
+      capture = run("printf '[core]\\n\\tfsmonitor = \"touch #{marker}; false\"\\n' > tools/gitconfig || echo refused")
 
       host_git("status")
       expect([capture.stdout, File.empty?(File.join(checkout, "tools", "gitconfig")), File.exist?(marker), subjects])
-        .to eq(["rc=1\n", true, false, ["tools/gitconfig"]])
+        .to eq(["refused\n", true, false, ["tools/gitconfig"]])
     end
 
     it "removes an included config the call made where the repository's config names one" do
@@ -1305,10 +1305,10 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
       FileUtils.mkdir_p(File.join(checkout, "tools", "hooks"))
       host_git("config", "core.hooksPath", "tools/hooks")
 
-      capture = run("echo x > tools/hooks/pre-commit; echo rc=$?")
+      capture = run("echo x > tools/hooks/pre-commit || echo refused")
 
       expect([capture.stdout, File.exist?(File.join(checkout, "tools", "hooks", "pre-commit")), subjects])
-        .to eq(["rc=1\n", false, ["tools/hooks"]])
+        .to eq(["refused\n", false, ["tools/hooks"]])
     end
 
     it "removes a config.worktree the call made where extensions.worktreeConfig reads one" do
@@ -1467,11 +1467,11 @@ RSpec.describe Lain::Sandbox::RunLaterBinds, :seam do
                                        grants: ["write:#{checkout}/.github"])
 
       capture = Lain::CallContext.within(granting) do
-        exec.call(command: "echo x > .github/ci.yml; echo rc=$?", cwd: checkout, env: {}, timeout: 10)
+        exec.call(command: "echo x > .github/ci.yml || echo refused", cwd: checkout, env: {}, timeout: 10)
       end
 
       expect([capture.stdout, File.exist?(File.join(checkout, ".github", "ci.yml")), records.map(&:subject)])
-        .to eq(["rc=1\n", false, [".github"]])
+        .to eq(["refused\n", false, [".github"]])
     end
   end
 end

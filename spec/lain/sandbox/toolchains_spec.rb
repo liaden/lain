@@ -29,6 +29,14 @@ RSpec.describe Lain::Sandbox::Toolchains do
     end
   end
 
+  # A part binds the host's linuxbrew wherever it is, so what these examples bind would depend on the box. The
+  # seams run the host's real toolchains, and linuxbrew may be where they are.
+  before do |example|
+    unless example.metadata[:seam] || example.metadata[:host_prefix]
+      stub_const("#{described_class}::LINUXBREW", File.join(@home, "linuxbrew", ".linuxbrew"))
+    end
+  end
+
   def put(path, text) = File.join(@home, path).tap { FileUtils.mkdir_p(File.dirname(_1)) && File.write(_1, text) }
 
   def program(*path) = put(File.join(*path), "#!/bin/sh\necho ran\n").tap { File.chmod(0o755, _1) }
@@ -94,7 +102,7 @@ RSpec.describe Lain::Sandbox::Toolchains do
     it "binds nothing of a rust the host has not got" do
       FileUtils.rm_rf([cargo, rustup])
 
-      expect(bound - [ruby]).to eq([]).or eq(["/home/linuxbrew/.linuxbrew"])
+      expect(bound - [ruby]).to eq([])
       expect(discover.env(call)).not_to include("RUSTUP_TOOLCHAIN")
     end
 
@@ -150,7 +158,7 @@ RSpec.describe Lain::Sandbox::Toolchains do
       expect(path(host.merge("PATH" => "#{brew}/bin"))).to include(File.join(brew, "bin"))
     end
 
-    it "names the real home that linuxbrew is in" do
+    it "names the real home that linuxbrew is in", :host_prefix do
       expect(described_class::LINUXBREW).to eq("/home/linuxbrew/.linuxbrew")
     end
 

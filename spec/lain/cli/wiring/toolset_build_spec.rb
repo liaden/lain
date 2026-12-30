@@ -1423,7 +1423,9 @@ RSpec.describe Lain::CLI::Wiring::ToolsetBuild do
 
       def linter_runs?(**over)
         linter = StaticLinter.write(@bin)
-        stub_const("ENV", ENV.to_h.merge("PATH" => "#{@bin}:/usr/bin:/bin", "TMPDIR" => File.join(@home, "tmp")))
+        # No system dir: a linter installed there would be shadowed by this one, and a shadowing one is not granted.
+        probe # it looks for its own tools on the PATH as it was
+        stub_const("ENV", ENV.to_h.merge("PATH" => @bin, "TMPDIR" => File.join(@home, "tmp")))
         ruling = Lain::Approval::Escalation::Ruling.allow(rung: "rules", because: "read", rule: "spec_rule")
         request = Lain::Confine::Request.new(ruling:, executables: [], cwd: @checkout, root: @checkout,
                                              tool_use_id: "toolu_1")

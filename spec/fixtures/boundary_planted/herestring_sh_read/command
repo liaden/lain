@@ -1,1 +1,1 @@
-sh <<< 'cat .env.local'
+bash -c "sh <<< 'cat .env.local'"

@@ -401,7 +401,7 @@ RSpec.describe Lain::Frontend::Neovim, "the review thread pane", :nvim do
       sleep 0.02
       modes << @editor.session.request(:nvim_get_mode)
     end
-    modes.find { |mode| mode["blocking"] } || modes.last
+    modes.find { |mode| mode["blocking"] } || NvimPrompt.read(modes.last)
   end
 
   # The operational half of the finding: a non-fast request queues behind the
@@ -448,10 +448,12 @@ RSpec.describe Lain::Frontend::Neovim, "the review thread pane", :nvim do
   # askable while nothing is blocking), so polling both ends the wait either way.
   def mode_once_spoken(before)
     wait_until(reason: ":LainThread to speak or to block") do
-      @editor.session.request(:nvim_get_mode)["blocking"] || spoke?(before)
+      current_mode["blocking"] || spoke?(before)
     end
-    @editor.session.request(:nvim_get_mode)
+    current_mode
   end
+
+  def current_mode = NvimPrompt.read(@editor.session.request(:nvim_get_mode))
 
   # ON ITS OWN CONNECTION, `round_trip`'s reason one leg earlier. This read is
   # non-fast, so a prompt raised in the gap after the mode check above queues it
@@ -471,7 +473,7 @@ RSpec.describe Lain::Frontend::Neovim, "the review thread pane", :nvim do
   # Loops because a traceback can span more screens than one prompt clears.
   def clear_prompt
     wait_until(reason: "any hit-enter prompt to clear") do
-      blocking = @editor.session.request(:nvim_get_mode)["blocking"]
+      blocking = current_mode["blocking"]
       press_enter if blocking
       !blocking
     end

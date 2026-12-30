@@ -1490,7 +1490,7 @@ RSpec.describe Lain::Frontend::Neovim, "the thread pane's write refusal", :nvim 
       sleep 0.02
       modes << @editor.session.request(:nvim_get_mode)
     end
-    modes.find { |mode| mode["blocking"] } || modes.last
+    modes.find { |mode| mode["blocking"] } || NvimPrompt.read(modes.last)
   end
 
   def round_trip(timeout: 2) = Timeout.timeout(timeout) { lua("return 1 + 1") }

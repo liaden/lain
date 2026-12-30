@@ -44,12 +44,12 @@ RSpec.describe Lain::Notices::Feed do
     let(:kept_env) { { "DISPLAY" => ":9", "DBUS_SESSION_BUS_ADDRESS" => "unix:path=/nowhere", "HOME" => "/home/x" } }
 
     it "hands the program none of the loader names and keeps the display and home ones" do
-      File.write(program, "#!/bin/sh\nenv > #{capture}.env\n")
+      File.write(program, "#!/bin/sh\nenv -0 > #{capture}.env\n")
       File.chmod(0o755, program)
 
       with_env(loader_env.merge(kept_env)) { described_class.new(program:, notes:).call("lain", "t", "b") }
 
-      seen = File.read("#{capture}.env").lines(chomp: true).to_h { |line| line.split("=", 2) }
+      seen = File.read("#{capture}.env").split("\0").to_h { |line| line.split("=", 2) }
       expect(seen).to include(kept_env).and(satisfy { |env| !loader_env.keys.intersect?(env.keys) })
     end
 

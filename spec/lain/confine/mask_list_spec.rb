@@ -1989,6 +1989,9 @@ RSpec.describe Lain::Confine::MaskList, :seam do
     end
     let(:scratch) { File.join(@base, "scratch").tap { FileUtils.mkdir_p(_1) } }
 
+    # The session reads CARGO_HOME, which a CI runner exports.
+    around { |example| with_env("CARGO_HOME" => nil) { example.run } }
+
     before do
       write("Cargo.toml", "[package]\nname = \"x\"\n")
       crate = File.join(registry_src, "index.crates.io-1949cf8c6b5b557f/whisper-rs-0.16.0")

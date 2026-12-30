@@ -222,7 +222,8 @@ RSpec.describe Lain::Sandbox::GhShim, :seam do
   it "reaches the shim and the proxy at once, 2 forwards under 1 fence" do
     probe = "for port in 3128 3129; do (exec 3<>/dev/tcp/127.0.0.1/$port) 2>/dev/null && echo open-$port; done"
 
-    expect(run(probe).stdout.split).to eq(%w[open-3128 open-3129])
+    # /dev/tcp is bash's own, and the command runs under /bin/sh, which is dash on some hosts.
+    expect(run("bash -c '#{probe}'").stdout.split).to eq(%w[open-3128 open-3129])
   end
 
   it "gives the command no Unix socket of its own beside the shim" do
