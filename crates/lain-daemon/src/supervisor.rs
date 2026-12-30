@@ -1075,8 +1075,7 @@ fn clip(text: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::os::unix::fs::PermissionsExt;
+pub(crate) mod tests {
     use std::path::{Path, PathBuf};
     use std::time::Duration;
 
@@ -1142,8 +1141,7 @@ while :; do wait; done
         std::fs::create_dir(&probe).expect("probe");
         std::fs::create_dir_all(project.join(".git")).expect("project");
         let ruby = dir.path().join("ruby");
-        std::fs::write(&ruby, STUBBORN).expect("script");
-        std::fs::set_permissions(&ruby, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        write_script(&ruby, STUBBORN);
         let supervisor = Supervisor::new(Some(Settings {
             ruby,
             lain: dir.path().join("lain"),
@@ -1296,10 +1294,24 @@ while :; do wait; done
     /// A stand-in ruby that waits for `release` in the probe dir, so a run stays live as long as a test needs.
     const SLEEPER: &str = "#!/bin/sh\n[ \"$2\" = daemon ] && exit 0\nwhile [ ! -e \"$PROBE/release\" ]; do sleep 0.05; done\n";
 
+    /// Writes an executable script through a child, so this process never holds it open for writing: another
+    /// test's fork would inherit that descriptor, and exec of a file open for writing fails with ETXTBSY.
+    pub(crate) fn write_script(path: &Path, text: &str) {
+        let mut writer = std::process::Command::new("/bin/sh")
+            .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+            .arg(path)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .expect("start the script's writer");
+        let mut stdin = writer.stdin.take().expect("the writer's stdin");
+        std::io::Write::write_all(&mut stdin, text.as_bytes()).expect("send the script");
+        drop(stdin);
+        assert!(writer.wait().expect("the script's writer").success());
+    }
+
     fn settings_for(dir: &Path, script: &str) -> Settings {
         let ruby = dir.join("ruby");
-        std::fs::write(&ruby, script).expect("script");
-        std::fs::set_permissions(&ruby, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        write_script(&ruby, script);
         std::fs::create_dir_all(dir.join("probe")).expect("probe");
         Settings {
             ruby,

@@ -136,11 +136,25 @@ async fn daemon_with_relay(mode: &str, env: &[(&str, &str)]) -> Daemon {
     spawned(mode, env, true, &[]).await
 }
 
+/// Writes an executable script through a child, so this process never holds it open for writing: another
+/// test's fork would inherit that descriptor, and exec of a file open for writing fails with ETXTBSY.
+fn write_script(path: &Path, text: &str) {
+    let mut writer = std::process::Command::new("/bin/sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .expect("start the script's writer");
+    let mut stdin = writer.stdin.take().expect("the writer's stdin");
+    std::io::Write::write_all(&mut stdin, text.as_bytes()).expect("send the script");
+    drop(stdin);
+    assert!(writer.wait().expect("the script's writer").success());
+}
+
 async fn spawned(mode: &str, env: &[(&str, &str)], relay: bool, extra: &[&str]) -> Daemon {
     let dir = tempfile::tempdir().expect("tempdir");
     let ruby = dir.path().join("ruby");
-    std::fs::write(&ruby, FAKE_RUBY).expect("write the fake ruby");
-    std::fs::set_permissions(&ruby, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    write_script(&ruby, FAKE_RUBY);
     std::fs::create_dir(dir.path().join("probe")).expect("the probe dir");
     std::fs::create_dir_all(dir.path().join("project").join(".git")).expect("a project");
     let probe = dir.path().join("probe");

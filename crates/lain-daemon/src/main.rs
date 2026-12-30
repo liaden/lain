@@ -1166,13 +1166,10 @@ mod tests {
     async fn the_daemons_supervisor_has_a_spawner_running_before_any_run() {
         let dir = tempfile::tempdir().expect("tempdir");
         let ruby = dir.path().join("ruby");
-        std::fs::write(
+        crate::supervisor::tests::write_script(
             &ruby,
             "#!/bin/sh\n[ \"$3\" = spawner ] && echo $$ > \"$PROBE/spawner\" && exec sleep 25\nexit 0\n",
-        )
-        .expect("script");
-        std::fs::set_permissions(&ruby, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .expect("chmod");
+        );
         std::fs::create_dir(dir.path().join("probe")).expect("probe");
         let env = vec![
             ("PATH".into(), std::env::var_os("PATH").unwrap_or_default()),
