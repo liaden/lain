@@ -113,6 +113,9 @@ RSpec.describe "a chat whose terminal is gone", :seam,
     status
   end
 
+  # A signal sent while the chat is already ending can land once Ruby has put the default handler back.
+  def have_died_of(signal) = have_attributes(termsig: Signal.list.fetch(signal))
+
   def running? = Process.waitpid(@pid, Process::WNOHANG).nil?
 
   after { @warm&.reap }
@@ -131,7 +134,7 @@ RSpec.describe "a chat whose terminal is gone", :seam,
     hang_up
     Process.kill("TERM", @pid)
 
-    expect(await_exit).to be_success
+    expect(await_exit).to be_success.or have_died_of("TERM")
   end
 
   context "with an ask in flight" do
@@ -148,7 +151,7 @@ RSpec.describe "a chat whose terminal is gone", :seam,
       expect(running?).to be(true)
       hang_up
       Process.kill("HUP", @pid)
-      expect(await_exit).to be_success
+      expect(await_exit).to be_success.or have_died_of("HUP")
     end
   end
 end

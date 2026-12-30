@@ -25,6 +25,13 @@ require "tmpdir"
 RSpec.describe "a --num-ctx window self-corrects once its runner is resident", :seam do
   around { |example| with_short_runtime_dir { example.run } }
 
+  # The wiring seeds the sandbox's package caches from these, and a developer's own hold gigabytes.
+  around do |example|
+    Dir.mktmpdir("lain-no-caches") do |empty|
+      with_env("PRE_COMMIT_HOME" => empty, "CARGO_HOME" => empty) { example.run }
+    end
+  end
+
   in_tmpdir(:@root)
 
   let(:model) { "qwen3:4b" }
