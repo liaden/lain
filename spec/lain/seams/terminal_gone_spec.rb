@@ -80,10 +80,9 @@ module TerminalGone
   end
 end
 
-RSpec.describe "a chat whose terminal is gone", :seam do
+RSpec.describe "a chat whose terminal is gone", :seam,
+               starvable: "waits on a booted ruby chat, which a loaded box starves" do
   warm_pool(:chats, expected: { [] => 2, %w[--grace 60] => 1 }) { |flags| TerminalGone::Warm.boot(flags) }
-
-  def monotonic = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
   let(:ollama) { @warm.ollama }
 
@@ -94,14 +93,10 @@ RSpec.describe "a chat whose terminal is gone", :seam do
     @pid = @warm.pid
   end
 
-  def await_prompt(timeout: 30)
+  # The watchdog is the only clock, here and in {#await_exit}.
+  def await_prompt
     seen = +""
-    deadline = monotonic + timeout
-    until seen.include?("you>")
-      raise "no you> within #{timeout}s: #{(seen[-400..] || seen).inspect}" if monotonic > deadline
-
-      seen << @output.read_nonblock(4096) if @output.wait_readable(0.2)
-    end
+    seen << @output.readpartial(4096) until seen.include?("you>")
   rescue Errno::EIO, EOFError
     raise "the chat ended before you>, having printed: #{(seen[-400..] || seen).inspect}"
   end
@@ -111,13 +106,14 @@ RSpec.describe "a chat whose terminal is gone", :seam do
     @input.close
   end
 
-  # Reaps the chat if it ends within `bound` seconds; false while it is still there.
-  def ends_within?(bound)
-    deadline = monotonic + bound
-    sleep(0.05) until (reaped = Process.waitpid(@pid, Process::WNOHANG)) || monotonic > deadline
-    @warm.pid = @pid = nil if reaped
-    !reaped.nil?
+  # Reaps the chat; a chat that never ends is the watchdog's to report.
+  def await_exit
+    status = Process.wait2(@pid).last
+    @warm.pid = @pid = nil
+    status
   end
+
+  def running? = Process.waitpid(@pid, Process::WNOHANG).nil?
 
   after { @warm&.reap }
 
@@ -126,7 +122,7 @@ RSpec.describe "a chat whose terminal is gone", :seam do
     await_prompt
     hang_up
 
-    expect(ends_within?(10)).to be(true)
+    expect(await_exit).to be_success
   end
 
   it "ends on a TERM that arrives after the terminal has gone" do
@@ -135,7 +131,7 @@ RSpec.describe "a chat whose terminal is gone", :seam do
     hang_up
     Process.kill("TERM", @pid)
 
-    expect(ends_within?(10)).to be(true)
+    expect(await_exit).to be_success
   end
 
   context "with an ask in flight" do
@@ -145,13 +141,14 @@ RSpec.describe "a chat whose terminal is gone", :seam do
       chat("--grace", "60")
       await_prompt
       @input.write("hello\r")
-      ollama.parked.pop(timeout: 30) or raise "the ask never reached the provider"
+      ollama.parked.pop
       Process.kill("TERM", @pid)
 
-      expect(ends_within?(1)).to be(false)
+      sleep(1) # a negative window: a chat that ended on the first signal would be gone inside it
+      expect(running?).to be(true)
       hang_up
       Process.kill("HUP", @pid)
-      expect(ends_within?(10)).to be(true)
+      expect(await_exit).to be_success
     end
   end
 end

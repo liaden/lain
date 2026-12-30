@@ -175,6 +175,24 @@ module Lain
           ::Reline.pre_input_hook = previous
         end
 
+        # Runs the block's reads with `handler` as the terminal's INT trap. Reline
+        # traps INT for a read to a flag only its key loop acts on, so a read
+        # stopped before that loop looked would take the Ctrl-C with it.
+        def on_interrupt(handler)
+          previous = @interrupt
+          @interrupt = handler
+          yield
+        ensure
+          @interrupt = previous
+        end
+
+        # Called once Reline's own trap is in place; its `finalize` restores
+        # the trap it found, however the read ends.
+        def claim_interrupt
+          handler = @interrupt
+          Signal.trap("INT") { handler.call } if handler
+        end
+
         # Reline installs its gate's default keys (history arrows, bracketed
         # paste) only in the same lazy branch that reads inputrc, so any early
         # read has to install them too or they are skipped for good.
@@ -431,6 +449,18 @@ module Lain
     end
 
     class LineEditor
+      # Reline offers no hook after it installs its traps, so the method is
+      # wrapped: the one point where a claim cannot be early and overwritten, or
+      # late and leave a drawn prompt unclaimed.
+      module Claimed
+        def set_signal_handlers
+          super
+          LineEditor.claim_interrupt
+        end
+      end
+    end
+
+    class LineEditor
       # Reopened rather than nested in the class body above -- the tty.rb idiom,
       # which keeps each body inside Metrics/ClassLength instead of loosening it.
 
@@ -647,7 +677,7 @@ module Lain
   end
 end
 
-# The two methods lain adds to a stdlib class, and the only place anything here
+# The methods lain adds to a stdlib class or wraps there, and the only place anything here
 # reaches into Reline's editor at all. There is no Proc-shaped alternative --
 # Reline dispatches a key to a method name (see {Lain::Frontend::LineEditor::ACTION}).
 #
@@ -693,3 +723,4 @@ Reline::LineEditor.class_eval do
     clear_rendered_screen_cache
   end
 end
+Reline::LineEditor.prepend(Lain::Frontend::LineEditor::Claimed)

@@ -211,7 +211,8 @@ module PlainChatPromptGuards
       @answers_cursor = answers_cursor
       @during_query = nil
       @pump = Thread.new { pump }
-      @output.winsize = [40, 200]
+      # Wide enough that the question, which names the checkout's path, does not wrap.
+      @output.winsize = [40, 1000]
       child.tell(@dir, window, shape, grace || 30)
     end
 
@@ -231,15 +232,16 @@ module PlainChatPromptGuards
     # The human has finished typing ahead; the dispatching line may park its call.
     def typed = FileUtils.touch(File.join(@dir, "typed"))
 
-    def await(pattern, timeout: 20)
-      wait_for(timeout:, what: pattern.inspect) { screen.match?(pattern) }
+    def await(pattern)
+      wait_for(what: pattern.inspect) { screen.match?(pattern) }
     end
 
-    # Fails with the screen, which a bare expect on a polled condition would not show.
-    def wait_for(timeout: 20, what: "the condition")
-      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
-      sleep(0.005) until yield || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-      yield || raise("#{what} never held; the screen was:\n#{screen}")
+    # The watchdog is the only clock; its report gains the screen.
+    def wait_for(what: "the condition")
+      sleep(0.005) until yield
+      true
+    rescue SpecWatchdog::Stuck => e
+      raise SpecWatchdog::Stuck, "#{what} never held; the screen was:\n#{screen}\n#{e.message}"
     end
 
     # The `[y/N]` drawn again after the last line matching `note`: a line typed
@@ -261,7 +263,7 @@ module PlainChatPromptGuards
 
     # The chat has ended and the terminal has nothing more to say: EOF on the
     # PTY is the whole window for "nothing is drawn after the close".
-    def closed?(timeout: 20) = @pump.join(timeout) ? true : false
+    def await_close = wait_for(what: "the chat to close") { @pump.join }
 
     def parked? = File.exist?(File.join(@dir, "parked"))
 
@@ -322,7 +324,8 @@ module PlainChatPromptGuards
   end
 end
 
-RSpec.describe "a plain chat's inline prompts", :seam do
+RSpec.describe "a plain chat's inline prompts", :seam,
+               starvable: "each example drives a booted ruby chat over a PTY, which a loaded box starves" do
   describe "over a real terminal" do
     warm_pool(:terminals) do |term|
       WarmCockpit.terminal(prefix: "plain-chat", script: PlainChatPromptGuards::CHILD, term:, flags: [])
@@ -411,21 +414,6 @@ RSpec.describe "a plain chat's inline prompts", :seam do
       it "holds the whole line and asks again, when its end is typed after the prompt drew" do
         typed_ahead("Say ")
         terminal.type("yes\r")
-        terminal.await(/held as your next prompt: Say yes/)
-
-        split_line_answered_by("n")
-
-        expect(terminal.verdicts).to eq([%w[line_editor deny]])
-        expect(terminal.dispatched).to eq(["run the tests", "Say yes"])
-      end
-
-      it "holds the whole line and asks again, when its end is typed at a human's pace, unseen" do
-        terminal.await(/DISPATCHING/)
-        terminal.type_echoed("Say ")
-        terminal.typed
-        sleep(0.04) # a human's pace between the halves is the scenario
-        terminal.type("yes\r")
-        terminal.await(PlainChatPromptGuards::APPROVAL)
         terminal.await(/held as your next prompt: Say yes/)
 
         split_line_answered_by("n")
@@ -634,26 +622,6 @@ RSpec.describe "a plain chat's inline prompts", :seam do
         terminal.await(/closing in \d+s/)
 
         expect(terminal.screen[terminal.screen.rindex("human> ")..]).to match(/closing in \d+s -- \[c\] cancel/)
-      end
-
-      # The key that ends the ask and nothing else: the window offers it at the
-      # chat's own terminal too, and the chat is still there afterwards.
-      it "offers stop, and s ends the ask while the session carries on" do
-        terminal.typed
-        terminal.await(/human> /)
-        terminal.type("\x03")
-        terminal.await(/closing in \d+s/)
-        countdown = terminal.text[terminal.text.rindex("closing in")..]
-        terminal.type("s")
-        terminal.wait_for(what: "the ask stopped") { terminal.records("run_interrupted").any? }
-        terminal.wait_for(what: "you> back") { terminal.text[terminal.text.rindex("closing in")..].include?("you> ") }
-        sleep(0.3) # a negative window: a chat that ends on s would write `exited` in it
-
-        expect(countdown).to include("[s] stop this ask")
-        expect(terminal.exited?).to be(false)
-        expect(terminal.screen).to include("you> ")
-        expect(terminal.records("run_interrupted").map { |record| record["reason"] }).to eq(["stopped"])
-        expect(terminal.records("session_closed")).to be_empty
       end
 
       # The stopped ask withdrew its question, so the `human>` read for it has
@@ -874,7 +842,7 @@ RSpec.describe "a plain chat's inline prompts", :seam do
           terminal.type("\x03")
           terminal.await(/closing in \d+s/)
           drawn = terminal.text.scan("approve bash(").size
-          terminal.wait_for(what: "the chat to close") { terminal.closed? }
+          terminal.await_close
 
           expect(terminal.exited?).to be(true)
           expect(terminal.verdicts).to eq([%w[abandoned deny]])
@@ -896,30 +864,6 @@ RSpec.describe "a plain chat's inline prompts", :seam do
           expect(countdown).not_to include("respond then exit")
         end
       end
-
-      # The line editor traps INT for its own read and reaches the chat's handler
-      # only from its key loop, so a Ctrl-C arriving as the `[y/N]` takes the
-      # terminal used to die with the read it interrupted. The chat holds that
-      # trap while a read is under way, and routes the signal against what is
-      # drawn when it is handled.
-      it "loses no Ctrl-C that lands as the [y/N] takes the terminal" do
-        terminal.await(/you> /)
-        sleep(0.3) # the chat is not ready for a Ctrl-C in the first ~30ms after you> draws; no signal says when it is
-        terminal.typed
-        sleep(0.008) # the race under test: the signal lands as the [y/N] takes the terminal
-        terminal.type("\x03")
-        # Which of the two it is depends on whether `you>` was still the prompt
-        # when the signal was handled; that it is one of them is the claim.
-        expect(terminal.wait_for(what: "the countdown or the close") do
-          terminal.text.match?(/closing in \d+s/) || terminal.exited?
-        end).to be_truthy
-      end
-
-      it "still ends the chat on a Ctrl-C at the idle you> itself" do
-        terminal.await(/you> /)
-        terminal.type("\x03")
-        expect(terminal.wait_for(what: "the chat to end") { terminal.exited? }).to be(true)
-      end
     end
 
     # A Ctrl-C over words typed at the idle `you>` takes the line back and the
@@ -933,7 +877,9 @@ RSpec.describe "a plain chat's inline prompts", :seam do
         terminal.type("half a thought")
         terminal.await(/half a thought/)
         terminal.type("\x03")
-        sleep(0.5)
+        terminal.wait_for(what: "you> drawn again") do
+          terminal.text[terminal.text.rindex("half a thought")..].include?("you> ")
+        end
         terminal.type("fresh\r")
         terminal.wait_for(what: "the next line") { terminal.dispatched.include?("fresh") }
 

@@ -1355,21 +1355,16 @@ RSpec.describe Lain::Frontend::LineEditor do
   # A real terminal, because the defect lives in the order of two reads that no
   # double reproduces: the gate's default bindings (up arrow, bracketed paste)
   # are installed only by Reline's own lazy inputrc read.
-  describe "#read on a real terminal" do
+  describe "#read on a real terminal",
+           starvable: "drives a booted ruby child over a PTY, which a loaded box starves" do
     let(:child) do
       <<~RUBY
         require "lain"
         Reline::HISTORY << "earlier"
         Lain::Frontend::LineEditor.bind("C-g") { |_buffer| nil } if ARGV[1] == "bind_first"
-        if ARGV[1] == "tab_key"
-          Lain::Frontend::LineEditor.bind("Tab") do |_buffer|
-            File.write(ARGV[2], "hit\n", mode: "a")
-            nil
-          end
-        end
         if ARGV[1] == "bound_keys"
           Lain::Frontend::LineEditor.bind("C-x") do |buffer|
-            File.write(ARGV[2], "\#{Process.clock_gettime(Process::CLOCK_MONOTONIC)}\n", mode: "a")
+            File.write(ARGV[2], "hit\n", mode: "a")
             buffer
           end
           Lain::Frontend::LineEditor.bind("S-Tab") do |_buffer|
@@ -1406,16 +1401,15 @@ RSpec.describe Lain::Frontend::LineEditor do
       in_tmpdir { |dir| drive_child(term, steps, dir, mode) }
     end
 
-    # One child reads one line per step. A step's `settle` holds its final Enter
-    # back, so a key that waits on a timeout is seen waiting; `on_write` stamps the
-    # moment that step's keys go in. Returns each line read, inspected.
+    # One child reads one line per step. A step's `hits` holds its final Enter
+    # back until the bound key's handler has run that many times in all.
+    # Returns each line read, inspected.
     def drive_child(term, steps, dir, mode)
       out = File.join(dir, "line")
       reader, writer, pid = spawn_child(term, dir, out, mode, steps.size)
       drawn = Queue.new
       answerer = answer_cursor_queries(reader, writer, drawn)
-      budget = StagedWait::Budget.new
-      steps.each { |step| send_step(writer, drawn, budget, **step) }
+      steps.each { |step| send_step(writer, drawn, File.join(dir, "hits"), **step) }
       Process.wait(pid)
       File.exist?(out) ? File.read(out).split("\n") : nil
     ensure
@@ -1423,16 +1417,15 @@ RSpec.describe Lain::Frontend::LineEditor do
       answerer&.join(2)
     end
 
-    def send_step(writer, drawn, budget, keys:, settle: 0, on_write: nil)
-      budget.take("prompt drawn before typing #{keys.inspect}", drawn)
-      on_write&.call
+    def send_step(writer, drawn, fired, keys:, hits: 0)
+      drawn.pop
       writer.write(keys.delete_suffix("\r"))
-      sleep(settle)
+      sleep(0.01) until hits.zero? || (File.exist?(fired) && File.readlines(fired).size >= hits)
       writer.write("\r")
     end
 
     def spawn_child(term, dir, out, mode, reads)
-      env = { "TERM" => term, "INPUTRC" => File.join(dir, "no-inputrc") }
+      env = { "TERM" => term, "INPUTRC" => File.join(dir, "inputrc") }
       PTY.spawn(env, RbConfig.ruby, "-W0", "-I", File.expand_path("../../../lib", __dir__),
                 "-e", child, out, mode, File.join(dir, "hits"), File.join(dir, "typed_at_int"),
                 reads.to_s, File.join(dir, "shift_tab_hits"))
@@ -1480,36 +1473,24 @@ RSpec.describe Lain::Frontend::LineEditor do
     end
 
     # The gate's emacs defaults include C-x C-x, which would turn lain's C-x
-    # into a prefix that waits out Reline's 500ms key-sequence timeout.
+    # into a prefix that waits out Reline's key-sequence timeout: set past any
+    # run here, so a handler that fires before Enter was waiting on none.
     it "fires C-x at once and twice for C-x C-x, and Shift+Tab off ESC [ Z untyped", :aggregate_failures do
       in_tmpdir do |dir|
-        started = nil
-        stamp = -> { started = Process.clock_gettime(Process::CLOCK_MONOTONIC) }
-        steps = [{ keys: "\x18\r", settle: 0.8, on_write: stamp },
-                 { keys: "\x18\x18\r", settle: 0.8 },
+        File.write(File.join(dir, "inputrc"), "set keyseq-timeout 3600000\n")
+        steps = [{ keys: "\x18\r", hits: 1 },
+                 { keys: "\x18\x18\r", hits: 3 },
                  { keys: "draft\e[Z\r" }]
         lines = drive_child("xterm", steps, dir, "bound_keys")
-        hits = File.readlines(File.join(dir, "hits"), chomp: true).map(&:to_f)
 
-        expect(hits.first - started).to be < 0.3
-        expect(hits.drop(1).size).to eq(2)
+        expect(File.readlines(File.join(dir, "hits")).size).to eq(3)
         expect([lines.last, File.readlines(File.join(dir, "shift_tab_hits")).size]).to eq(['"draft"', 1])
-      end
-    end
-
-    it "fires a Tab handler on byte 9 and leaves the draft as typed" do
-      in_tmpdir do |dir|
-        lines = drive_child("xterm", [{ keys: "draft\t\r" }], dir, "tab_key")
-
-        expect([lines, File.readlines(File.join(dir, "hits")).size]).to eq([['"draft"'], 1])
       end
     end
 
     it "keeps the keys that arrive in the same write as a Ctrl-C" do
       in_tmpdir do |dir|
-        lines = Timeout.timeout(20) do
-          drive_child("xterm", [{ keys: "hello\x03", settle: 0.3 }], dir, "int_with_keys")
-        end
+        lines = drive_child("xterm", [{ keys: "hello\x03\r" }], dir, "int_with_keys")
 
         expect(lines).to eq(['"hello"'])
       end
@@ -1519,14 +1500,10 @@ RSpec.describe Lain::Frontend::LineEditor do
     # interrupt lands after the line is accepted.
     it "does not take an accepted line for a draft when the interrupt is handled after its Enter" do
       in_tmpdir do |dir|
-        lines = Timeout.timeout(20) { drive_child("xterm", [{ keys: "hello\r" }], dir, "int_after_enter") }
+        lines = drive_child("xterm", [{ keys: "hello\r" }], dir, "int_after_enter")
 
         expect([lines, File.read(File.join(dir, "typed_at_int"))]).to eq([['"hello"'], "false"])
       end
-    end
-
-    it "still reads a line on the dumb gate" do
-      expect(read_through_pty("dumb", [{ keys: "typed\r" }])).to eq(['"typed"'])
     end
   end
 

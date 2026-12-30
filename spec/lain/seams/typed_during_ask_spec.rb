@@ -109,10 +109,11 @@ module TypedDuringAsk
       @warm.reap
     end
 
-    def settles(within: 20)
-      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + within
-      Enumerator.produce { sleep(0.02) && yield }
-                .find { |answer| !answer.nil? || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline }
+    # The watchdog is the only clock; its report gains the screen.
+    def settles
+      Enumerator.produce { sleep(0.02) && yield }.find { |answer| !answer.nil? }
+    rescue SpecWatchdog::Stuck => e
+      raise SpecWatchdog::Stuck, "the chat never settled; the screen was:\n#{screen}\n#{e.message}"
     end
 
     private
@@ -144,7 +145,8 @@ module TypedDuringAsk
   end
 end
 
-RSpec.describe "a line typed while an ask is in flight", :seam do
+RSpec.describe "a line typed while an ask is in flight", :seam,
+               starvable: "drives a booted ruby chat over a PTY, which a loaded box starves" do
   subject(:cockpit) { TypedDuringAsk::Cockpit.new(warm) }
 
   after { cockpit.close }

@@ -202,7 +202,8 @@ class ReplGoalTerminal
     env = { "TERM" => term, "INPUTRC" => File.join(dir, "no-inputrc") }
     @pid = ForkedChild.start(File.join(dir, "child.err")) { run_child(slave, env, script, [dir, shape, cap.to_s]) }
     slave.close
-    @output.winsize = [40, 200]
+    # Wide enough that the question, which names the checkout's path, does not wrap.
+    @output.winsize = [40, 1000]
     @pump = Thread.new { pump }
   end
 

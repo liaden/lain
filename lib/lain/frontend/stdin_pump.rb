@@ -56,10 +56,6 @@ module Lain
         # The generation a line typed at this drawing carries.
         def generation = carried.unfinished? ? prompt.generation - 1 : prompt.generation
       end
-      # How long the line editor is left to install its own interrupt handler
-      # before the chat takes it back ({#claim_interrupt}).
-      INTERRUPT_CLAIM = 0.05
-
       # How long {#exclusively} waits for an open read to end. Two seconds is
       # several withdrawals' worth on the one path that takes this lock and a
       # small fraction of the countdown that is waiting on it, so a borrower
@@ -316,32 +312,13 @@ module Lain
         delivered(draw, raced(draw))
       end
 
-      # The read, stopped the moment its prompt is withdrawn, with the
-      # terminal's interrupt claimed for the chat while it runs.
+      # The read, stopped the moment its prompt is withdrawn.
       def raced(draw)
         reading = Async::Task.current.async { read(draw) }
         watching = Async::Task.current.async { withdrawn_under(draw.prompt, reading) }
-        claiming = Async::Task.current.async { claim_interrupt }
         reading.wait
       ensure
         watching&.stop
-        claiming&.stop
-      end
-
-      # Reline traps INT for the length of its read and reaches lain's handler
-      # only from its own key loop, so a Ctrl-C arriving at a read that is being
-      # STOPPED -- a prompt taking the terminal from `you>` -- set Reline's flag
-      # and died with the read, doing nothing at all. The pump takes the trap
-      # back once the read is under way (Reline installs its own after the
-      # pre-input hook, so there is no earlier hook to do it from) and puts the
-      # interrupt on the rail, where the chat routes it as it routes an OS
-      # signal. Reline's own `finalize` puts the chat's handler back as the read
-      # ends, however it ends.
-      def claim_interrupt
-        return unless StdinPump.terminal?(@input)
-
-        Async::Task.current.sleep(INTERRUPT_CLAIM)
-        Signal.trap("INT") { @rail << Intake::Signal.new(name: :sigint) }
       end
 
       def withdrawn_under(prompt, reading)
@@ -384,7 +361,9 @@ module Lain
         line = @terminal.synchronize do
           typed_back = draw.prompt.answer? ? swept_ahead(draw) : take_unfinished.partial
           begin
-            LineEditor.before_first_draw(-> { opened(draw, typed_back) }) { editor_read(draw, typed_back) }
+            claiming_interrupt do
+              LineEditor.before_first_draw(-> { opened(draw, typed_back) }) { editor_read(draw, typed_back) }
+            end
           ensure
             carried_over(draw)
           end
@@ -392,6 +371,11 @@ module Lain
         line.nil? ? Intake::Eof.new : typed(draw, line)
       ensure
         @editing = @restored = NOT_EDITING
+      end
+
+      # A Ctrl-C at the terminal is the chat's to route, as an OS signal is.
+      def claiming_interrupt(&block)
+        LineEditor.on_interrupt(-> { @rail << Intake::Signal.new(name: :sigint) }, &block)
       end
 
       # Runs inside the terminal lock the read held, which {#keep} would wait on for ever.

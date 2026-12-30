@@ -53,10 +53,11 @@ class StdinPumpRaceTerminal
 
   private
 
-  def wait_for(reason, limit: 20)
-    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + limit
-    sleep(0.005) until yield || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-    raise "#{reason} never held within #{limit}s" unless yield
+  # The watchdog is the only clock; its report gains the screen.
+  def wait_for(reason)
+    sleep(0.005) until yield
+  rescue SpecWatchdog::Stuck => e
+    raise SpecWatchdog::Stuck, "#{reason} never held; the screen was:\n#{@screen}\n#{e.message}"
   end
 
   def pump
@@ -575,7 +576,8 @@ RSpec.describe Lain::Frontend::StdinPump do
   # then it is held and said to be -- or the stop reached the editor first and
   # the line died with the read, as it always did. Never an `n` reaching `you>`
   # with nobody told.
-  describe "a line entered at a [y/N] as it is withdrawn, over a real terminal", :seam do
+  describe "a line entered at a [y/N] as it is withdrawn, over a real terminal", :seam,
+           starvable: "drives a booted ruby child over a PTY, which a loaded box starves" do
     child = <<~'RUBY'
       require "lain"
 
@@ -635,6 +637,50 @@ RSpec.describe Lain::Frontend::StdinPump do
         expect(lines).to include('"after"')
         expect(screen).to include("held as your next prompt: n") if lines.include?('"n"')
       end
+    end
+  end
+
+  # Reline traps INT once its prompt is drawn and only notes it for its key
+  # loop, so a read withdrawn before that loop looks takes the signal with it.
+  describe "a Ctrl-C as a drawn prompt is withdrawn, over a real terminal", :seam,
+           starvable: "drives a booted ruby child over a PTY, which a loaded box starves" do
+    child = <<~'RUBY'
+      require "lain"
+
+      dir = ARGV.fetch(0)
+      $drawn = false
+      Reline::LineEditor.prepend(Module.new { def set_signal_handlers = super.tap { $drawn = true } })
+      log = ->(text) { File.write(File.join(dir, "lines"), "#{text}\n", mode: "a") }
+      sink = Class.new do
+        def initialize(log) = @log = log
+        def signal(name) = @log.call("signal:#{name}")
+        def ask_in_flight? = false
+      end.new(log)
+      trap("INT") { sink.signal(:unclaimed) }
+      tty = Lain::Frontend::TTY.new(channel: Lain::Channel.new, history_path: File.join(dir, "history"),
+                                    state_path: File.join(dir, "state.json"), pastel: Pastel.new(enabled: false))
+      rail = Lain::Frontend::Intake.new(screen: tty).route(sink)
+      Sync do |task|
+        pumping = Lain::Frontend::StdinPump.new(rail:, screen: tty).start(task)
+        reading = task.async { rail.read(:you, "you> ") }
+        task.sleep(0.001) until $drawn
+        Process.kill("INT", Process.pid)
+        reading.stop
+        task.sleep(0.05)
+        log.call("done")
+        pumping.stop
+      end
+    RUBY
+
+    warm_pool(:terminals) { WarmCockpit.terminal(prefix: "stdin-pump-int", script: child) }
+
+    it "reaches the rail" do
+      terminal = StdinPumpRaceTerminal.new(terminals.take)
+      terminal.await_lines(/done/)
+
+      expect(terminal.lines.lines(chomp: true)).to eq(%w[signal:sigint done])
+    ensure
+      terminal&.close
     end
   end
 
@@ -826,7 +872,8 @@ RSpec.describe Lain::Frontend::StdinPump do
   # takes only a whole line -- and never while the terminal is raw, which is the
   # countdown's window and its keys are not lines. Only a stop is acted on; the
   # rest waits where it always did, for the prompt that reads or sweeps it.
-  describe "a line typed while nothing is published, over a real terminal", :seam do
+  describe "a line typed while nothing is published, over a real terminal", :seam,
+           starvable: "drives a booted ruby child over a PTY, which a loaded box starves" do
     child = <<~'RUBY'
       require "lain"
 
@@ -847,7 +894,9 @@ RSpec.describe Lain::Frontend::StdinPump do
         task.sleep(0.02) until %w[raw quit].any? { |name| File.exist?(File.join(dir, name)) }
         if File.exist?(File.join(dir, "raw"))
           $stdin.raw!(intr: true)
-          task.sleep(0.4)
+          log.call("raw-on")
+          $stdin.wait_readable
+          task.sleep(0.2)
           log.call("key:#{$stdin.read_nonblock(1, exception: false).inspect}")
           $stdin.cooked!
         end
@@ -870,8 +919,7 @@ RSpec.describe Lain::Frontend::StdinPump do
     def logged(dir) = File.exist?(File.join(dir, "log")) ? File.read(File.join(dir, "log")) : ""
 
     def await_log(dir, pattern)
-      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 8
-      sleep(0.02) until logged(dir).match?(pattern) || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+      sleep(0.02) until logged(dir).match?(pattern)
     end
 
     it "delivers /stop as the signal it is and keeps every other line as typeahead, with no prompt open" do
@@ -924,7 +972,7 @@ RSpec.describe Lain::Frontend::StdinPump do
       terminal = StdinPumpRaceTerminal.new(warm)
       await_log(dir, /ready/)
       FileUtils.touch(File.join(dir, "raw"))
-      sleep(0.2)
+      await_log(dir, /raw-on/)
       terminal.type("c")
       await_log(dir, /key:/)
       FileUtils.touch(File.join(dir, "quit"))
