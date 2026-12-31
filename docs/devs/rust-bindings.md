@@ -50,8 +50,9 @@ Before binding, all 5 must hold. If any fails, keep it in Ruby.
    group's law names, the shared groups passing unchanged against the binding in
    `spec/lain/rust/*`, the old implementation's answers frozen first as a conformance corpus
    (`ext/lain/corpus/`, digests in `MANIFEST.json`, read by `cargo test` and by
-   `spec/conformance_corpus_spec.rb`), and a `cargo-mutants` sweep whose killed, unviable and
-   missed counts equal `ext/lain/mutants-baseline.txt` (`bundle exec rake rust:mutants`).
+   `spec/conformance_corpus_spec.rb`), and a `cargo-mutants` sweep run by hand
+   (`bundle exec rake rust:mutants`) whose every missed mutant is explained in
+   `ext/lain/mutants-survivors.md`.
    Dominance and causal ancestry have lived only in Rust since 2026-09-14, by ruling. Dominance
    is held to the shared law group. Both are held to fixtures whose expected answers are written down, plus a check
    read off the order's definition. That check is all causal ancestry has; its Rust type implements

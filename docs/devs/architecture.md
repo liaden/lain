@@ -2763,7 +2763,7 @@ the map. Until 2026-10-20 pure Ruby shipped first and stayed, because the proper
 pass unchanged against both implementations. That day the Ruby `Event`, `Store` and `Timeline`
 were deleted, and a port is now held to its laws natively in `cargo test`, to the shared groups
 in `spec/lain/rust/`, to a frozen conformance corpus of the old implementation's answers
-(`ext/lain/corpus/`), and to a `cargo-mutants` baseline (`docs/devs/rust-bindings.md`, rule 5).
+(`ext/lain/corpus/`), and to a `cargo-mutants` sweep run by hand (`docs/devs/rust-bindings.md`, rule 5).
 Dominance and causal ancestry have been Rust-only since 2026-09-14, held to written-down fixtures
 as well.
 

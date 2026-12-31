@@ -733,7 +733,7 @@ operation will look.
 
 A Rust port passes the same unchanged group through its binding. Since the Ruby DAG was deleted on
 2026-10-20, a port needs no Ruby twin passing beside it: a frozen corpus of the old
-implementation's answers and a `cargo-mutants` baseline take that place
+implementation's answers and a `cargo-mutants` sweep take that place
 (`docs/devs/rust-bindings.md`, rule 5). That is how a port is known to be a swap and no rewrite.
 
 `monoid_homomorphism.rb` is the first group whose negative form is asserted too. It ships 2

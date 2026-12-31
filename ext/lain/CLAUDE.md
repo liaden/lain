@@ -141,8 +141,10 @@ correct when 3 things hold, and the Ruby it replaces may then go:
   re-deriving from Ruby, and `divergences` lists every place the extension answers differently on
   purpose. Only the canonical vectors still have a Ruby to re-derive from.
 - **The tests constrain the code**, measured by `bundle exec rake rust:mutants`: `cargo-mutants`
-  over the address-computing and graph modules, failing unless the killed, unviable and missed
-  counts equal `ext/lain/mutants-baseline.txt`.
+  over the files the Rakefile's `MUTANT_FILES` names, listing each mutant no test caught. Nothing
+  gates on it. Run it by hand after changing one of those files, with
+  `LAIN_MUTANT_FILES=ext/lain/src/dag.rs` for 1 file, and add a test for each missed mutant that
+  `ext/lain/mutants-survivors.md` does not explain.
 
 > ⚠️ **A magnus-wrapped `TypedData` object is not `Ractor.shareable?` for free.** `Ractor.shareable?(turn)`
 > must stay `true` — it is the mechanical statement of "no reachable mutable state", and there is a

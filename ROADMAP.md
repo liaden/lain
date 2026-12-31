@@ -226,7 +226,7 @@ was worth removing.
   (`planning/specs/algebra-and-flip.md`): every Timeline, Store and stored event is built by
   `Dag::Factory` over `Lain::Ext`, the Ruby `Event`, `Store` and `Timeline` are deleted, and the
   Rust is held to native `proptest` laws, the shared groups, a frozen conformance corpus
-  (`ext/lain/corpus/`) and a `cargo-mutants` baseline in place of a second implementation.
+  (`ext/lain/corpus/`) and a `cargo-mutants` sweep in place of a second implementation.
   **✅ Done:** `planning/specs/rust-findings-resolution.md` — resolved the 2026-07-15 `ext/lain`
   findings (loud walks on corrupt chains, idiomatic errors via thiserror, FFI naming/dedup,
   Digest/Role domain types, edition 2024). (Stale "Planned" marker fixed 2026-07-17 — the plan

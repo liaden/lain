@@ -1,40 +1,55 @@
 # Mutation sweep: survivors and timeouts
 
-Baseline: 259 mutants over `canonical.rs`, `event.rs`, `digest.rs`, `dag.rs`, `graph.rs`, `nogvl.rs`,
-`bm25.rs` and `toml_table.rs`: 194 caught, 59 unviable, 4 missed, 2 timeouts counted as killed. The
-address and graph modules, the GVL helper and the BM25 index have no survivors; `dag.rs` and
-`graph.rs` kill 100% of the mutants that build. The gate compares each file's killed, unviable and
-missed counts to `mutants-baseline.txt`.
+`bundle exec rake rust:mutants` changes the Rust 1 small edit at a time and lists each edit that no
+`cargo test` caught. It is run by hand; nothing gates on it. A missed mutant that is not explained
+below is a test to write.
 
-| File | Caught | Unviable | Timeout | Missed |
+The sweep of 2026-12-31 made 524 mutants over 11 files: 406 caught, 4 timed out, 108 did not
+compile, 6 missed. The `ffi` modules are left out: they are compiled only into the Ruby extension, so
+`cargo test` never builds them and the Ruby specs are what hold them.
+
+| File | Caught | Timeout | Unviable | Missed |
 |---|---|---|---|---|
-| `canonical.rs` | 20 | 3 | 1 | 0 |
-| `event.rs` | 34 | 7 | 0 | 0 |
-| `digest.rs` | 9 | 1 | 0 | 0 |
-| `dag.rs` | 40 | 11 | 1 | 0 |
-| `graph.rs` | 19 | 6 | 0 | 0 |
-| `nogvl.rs` | 33 | 28 | 0 | 0 |
-| `bm25.rs` | 37 | 1 | 0 | 0 |
-| `toml_table.rs` | 2 | 2 | 0 | 4 |
+| `canonical.rs` | 20 | 1 | 3 | 0 |
+| `event.rs` | 27 | 0 | 14 | 0 |
+| `digest.rs` | 8 | 1 | 1 | 0 |
+| `dag.rs` | 36 | 0 | 16 | 0 |
+| `graph.rs` | 14 | 0 | 11 | 0 |
+| `nogvl.rs` | 30 | 0 | 31 | 0 |
+| `bm25.rs` | 37 | 0 | 1 | 0 |
+| `toml_table.rs` | 1 | 0 | 3 | 0 |
+| `entropy.rs` | 67 | 0 | 0 | 2 |
+| `recurrences.rs` | 27 | 2 | 0 | 3 |
+| `regions/decide.rs` | 139 | 0 | 28 | 1 |
+
+CI compared these counts to a baseline file until 2026-12-31. No run that GitHub still listed had
+passed: a mutant with endless memory use took the runner down, and the recorded counts were wrong.
+They came from a sweep whose parallel jobs shared 1 `CARGO_TARGET_DIR`, so mutants that do not
+compile were tested against another job's binary and scored as caught.
 
 ## Survivors
 
-Only `toml_table.rs` has any: 4 missed mutants, each replacing an `ffi` function body with an empty
-success (`parse_toml`, `table_to_ruby`, `setting_to_ruby` and `define`). That code is compiled only
-into the Ruby extension, so `cargo test` never builds it and the Ruby specs are what kill them. The
-misses are permanent and the baseline records them. Every other file has none.
+All 6 are equivalent: the changed code gives the same answer.
 
-## Timeouts (scored as killed)
+- `entropy.rs`: `byte_width` returning 0, and the ASCII arm of `utf8_width` deleted. A clamp or the
+  fallback arm meets both.
+- `recurrences.rs`: `AUTOMATON_FROM`'s `*` as `+` and as `/`, and `find`'s `>=` as `<`. They only move
+  which strategy answers, and both answer alike.
+- `regions/decide.rs`: `covered`'s empty-span guard with `<=`, since an empty value never qualifies by
+  its shape.
 
-A mutated `dump`, `digest` or `Digest` display makes the property tests fail on every generated
-case, and proptest then shrinks each failure for minutes. They fail, but whether a run reports
-caught or timeout depends on machine load. The recorded sweep, at a 300 second limit, timed out on
-`canonical.rs` `digest` with `"xyzzy".into()` and on `dag.rs` `ancestor_of` with `Ok(false)`. The gate adds
-timeouts to caught, so the split cannot flake it.
+## Timeouts
+
+A timeout means the tests did not pass on the mutant, so it counts as caught. A mutated `dump`,
+`digest` or `Digest` display fails the property tests on every generated case, and proptest then
+shrinks each failure for minutes, so whether a run reports caught or timeout depends on machine load.
+The 2 in `recurrences.rs` change the step that moves `scan` forward.
 
 ## Killed by a test added for the sweep
 
 - `event.rs` `EventData::root -> bool` with `true`: `a_child_with_a_render_parent_is_not_a_root`.
+- `regions/decide.rs` `Decider::identifier`, `<` as `<=` and `&&` as `||`: 2 tokens added to
+  `a_run_with_a_random_piece_is_not_an_identifier`.
 
 ## Weakened property check
 
