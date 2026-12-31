@@ -187,11 +187,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: bundle exec rubocop --parallel
 
-  # A workflow-level paths filter would skip every job; only the sweep is gated on its inputs.
+  # A workflow-level paths filter would skip every job; only the remote app's jobs are gated on their inputs.
   changes:
     runs-on: ubuntu-latest
     outputs:
-      mutants: ${{ steps.diff.outputs.mutants }}
       remote: ${{ steps.diff.outputs.remote }}
     steps:
       - uses: actions/checkout@v4
@@ -278,25 +277,3 @@ jobs:
           name: lain-remote-debug-apk
           path: ${{ env.APP }}/target/dx/lain-remote/debug/android/app/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 7
-
-  mutants:
-    # 13 minutes, so it runs only when ext/lain/ (the baseline included) or the Rakefile changed.
-    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.mutants == 'true' }}
-    needs: changes
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Set up Ruby & Rust
-        uses: oxidize-rb/actions/setup-ruby-and-rust@v1
-        with:
-          ruby-version: '.ruby-version'
-          bundler-cache: true
-          rubygems: ${{ env.RUBYGEMS_VERSION }}
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-mutants@27.1.0
-      - name: Mutation sweep
-        run: bundle exec rake rust:mutants

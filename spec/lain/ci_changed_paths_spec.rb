@@ -47,56 +47,49 @@ RSpec.describe "bin/ci/changed-paths", :seam do
     commit_touching("README")
   end
 
-  it "trips mutants only for a change under ext/lain" do
-    base = base_commit
-    head = commit_touching("ext/lain/src/dag.rs")
-
-    expect(report(base, head)).to eq(%w[mutants=true remote=false])
-  end
-
   it "runs everything when the base is 40 zeros" do
     base_commit
     head = commit_touching("docs/x.md")
 
-    expect(report(zeros, head)).to eq(%w[mutants=true remote=true])
+    expect(report(zeros, head)).to eq(%w[remote=true])
   end
 
   it "runs everything when the base is empty" do
     base_commit
     head = commit_touching("docs/x.md")
 
-    expect(report("", head)).to eq(%w[mutants=true remote=true])
+    expect(report("", head)).to eq(%w[remote=true])
   end
 
   it "trips remote only for a change to an extracted remote script" do
     base = base_commit
     head = commit_touching("bin/ci/build-apk")
 
-    expect(report(base, head)).to eq(%w[mutants=false remote=true])
+    expect(report(base, head)).to eq(%w[remote=true])
   end
 
   it "runs everything when the filter itself changes" do
     base = base_commit
     head = commit_touching("bin/ci/changed-paths")
 
-    expect(report(base, head)).to eq(%w[mutants=true remote=true])
+    expect(report(base, head)).to eq(%w[remote=true])
   end
 
-  it "reports both false for an unrelated change" do
+  it "reports remote false for an unrelated change" do
     base = base_commit
     head = commit_touching("docs/x.md")
 
-    expect(report(base, head)).to eq(%w[mutants=false remote=false])
+    expect(report(base, head)).to eq(%w[remote=false])
   end
 
   it "appends to GITHUB_OUTPUT when it is set" do
     base = base_commit
-    head = commit_touching("ext/lain/a.rs")
+    head = commit_touching("bin/ci/build-apk")
     output = File.join(@repo, "..", "gh-output-#{Process.pid}")
     _out, _err, status = Open3.capture3(scrubbed_env.merge("GITHUB_OUTPUT" => output), script, base, head,
                                         chdir: @repo)
 
-    expect([status.success?, File.readlines(output).map(&:strip).sort]).to eq([true, %w[mutants=true remote=false]])
+    expect([status.success?, File.readlines(output).map(&:strip).sort]).to eq([true, %w[remote=true]])
   ensure
     FileUtils.rm_f(output)
   end

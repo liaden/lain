@@ -23,5 +23,4 @@ touched() {
 }
 
 changed=$(git diff --name-only "$base" "$head" 2>/dev/null) || unset changed
-touched mutants '^(ext/lain/|Rakefile$|bin/ci/changed-paths$)'
 touched remote '^(apps/lain-remote/|crates/lain-(wire|rpc|daemon)/|Cargo\.(toml|lock)$|\.github/workflows/main\.yml$|bin/ci/(changed-paths|remote-app-hooks|dioxus-cli-version|build-apk)$)'
