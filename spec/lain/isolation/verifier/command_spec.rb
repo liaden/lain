@@ -350,7 +350,8 @@ RSpec.describe Lain::Isolation::Verifier::Command, :seam do
         FileUtils.cp_r(File.join(source, entry), File.join(lain, entry))
       end
       counted = File.join(lain, "verify-box-count.out")
-      script = "bundle exec rspec spec/lain/canonical_spec.rb > #{counted} 2>&1"
+      # super_diff colours rspec's summary whenever CI is set, whatever --no-color says, and CI crosses into the box.
+      script = "env -u CI bundle exec rspec spec/lain/canonical_spec.rb > #{counted} 2>&1"
 
       verification = verifier(["sh", "-c", script]).call(Lain::Isolation::Candidate.new(sha:, path: lain))
 

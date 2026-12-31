@@ -68,6 +68,8 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
   # than nil: msgpack round-trips a bare nil array element as `vim.NIL`
   # (TRUTHY in Lua), so `cursor[1]` -- nil on an empty table -- is the
   # reliable "no cursor given" test.
+  # `t`, because nvim ends an undo block at a typed key: without it a tick can share one with the render before
+  # it, and `u` then empties the buffer.
   def feed(bufname, keys, cursor: [])
     inspector.exec_lua(<<~LUA, [bufname, keys, cursor])
       local bufname, keys, cursor = ...
@@ -75,7 +77,7 @@ RSpec.describe Lain::Frontend::Neovim, :nvim do
       if cursor[1] then
         vim.api.nvim_win_set_cursor(0, cursor)
       end
-      vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(keys, true, false, true), "x", false)
+      vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(keys, true, false, true), "xt", false)
       return vim.api.nvim_win_get_cursor(0)
     LUA
   end

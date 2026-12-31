@@ -101,6 +101,9 @@ RSpec.describe "the approval key in an input pane", :seam do
 
   def screen = tmux("capture-pane", "-p").first
 
+  # Wrapped rows joined, for a line whose length follows the path it names.
+  def unwrapped_screen = tmux("capture-pane", "-p", "-J").first
+
   # The chat, then the pane typing into it, up to the pane drawing `prompt`.
   def cockpit(shape, approval:, prompt:)
     start_chat(shape, approval)
@@ -299,7 +302,7 @@ RSpec.describe "the approval key in an input pane", :seam do
       wait_for { File.exist?(File.join(dir, "bound")) }
       tmux("new-session", "-d", "-x", "100", "-y", "20", "-c", repo,
            "#{RbConfig.ruby} -I lib exe/lain input --socket #{path}; sleep 30")
-      wait_for { screen.include?("completion key") }
+      wait_for { unwrapped_screen.include?("completion key") }
 
       expect([screen.include?("you>"), flips]).to eq([false, []])
     end
