@@ -1450,8 +1450,10 @@ mod tests {
     #[test]
     fn a_run_with_a_random_piece_is_not_an_identifier() {
         let decider = decider();
-        let tokens: [&[u8]; 6] = [
+        let tokens: [&[u8]; 8] = [
             b"a8f3k2m9_x1z7q4w2_p0o9i8u7_y6t5r4e3",
+            b"a8f3k2m9_x1z7q4w2_p0o9i8u7",
+            b"a8f3k2m9_x1z7q4w2_p0o9i8u7_ab_cd",
             b"kai_matmul_9x8c7v6_p3o2i1u4_a1s2d3f4_k5j6h7g8",
             b"YixTuInEiNLBF5AfyaGdwq8Kkd",
             b"Qm9vT2s3x9_ZpL1aBc7Yw2_RtUv5NhGd8E_kJ4mQ6xP",
